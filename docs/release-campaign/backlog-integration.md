@@ -76,7 +76,12 @@ REJECTED: #370 per-scenario wall-clock timings in receipts (violates
 determinism invariant); #351 DIM de-activation (opposite of tree).
 DEFERRED: #279 god-object refactor (blast radius, zero functional gain).
 Pending: #389 + #380 (joint regen), #403 (after #389), #417 (after #403),
-#371 caution review, #247 salvage slices, #426 handlers, Batch B.
+#371 caution review, #247 salvage slices.
+DONE this train: #426 negative-value BDD seam (all 5 NEGATIVE scenarios
+pass; @alpha-candidate); Batch B (#367 quoted parsing, #368 prefix
+or_else merge, #382 test_fixtures module, #383 load_fixture_schema;
+#433 closed as duplicate of #368). #371 DEFERRED (needs the
+writer-invalidation audit; perf-only).
 
 ### Lane D - rules/validation/dimensional chain
 

@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use taxonomy_dimensions::{Dimension, DimensionTaxonomy, Domain, DomainMember};
 use xbrl_contexts::{DimensionMember, DimensionalContainer, EntityIdentifier, Period};
 
+mod test_fixtures;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     pub text: String,
@@ -29,6 +31,7 @@ pub struct World {
     pub execution: Option<ScenarioExecution>,
     pub dimension_context: DimensionContext,
     pub context_completeness_context: ContextCompletenessContext,
+    pub numeric_validation_context: NumericValidationContext,
     pub finding_constructor_context: FindingConstructorContext,
     pub streaming_state: BddWorldState,
     pub taxonomy_loader_context: TaxonomyLoaderContext,
@@ -74,6 +77,13 @@ pub struct ContextCompletenessContext {
 }
 
 #[derive(Debug, Clone, Default)]
+pub struct NumericValidationContext {
+    pub facts: Vec<xbrl_report_types::Fact>,
+    pub findings: Vec<xbrl_report_types::ValidationFinding>,
+    pub current_finding: Option<xbrl_report_types::ValidationFinding>,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct FindingConstructorContext {
     pub fact: Option<xbrl_report_types::Fact>,
     pub dimension: Option<String>,
@@ -114,6 +124,7 @@ impl World {
             execution: None,
             dimension_context: DimensionContext::default(),
             context_completeness_context: ContextCompletenessContext::default(),
+            numeric_validation_context: NumericValidationContext::default(),
             finding_constructor_context: FindingConstructorContext::default(),
             streaming_state: BddWorldState::default(),
             taxonomy_loader_context: TaxonomyLoaderContext::default(),
@@ -127,6 +138,14 @@ impl World {
             cli_json_output: None,
             cli_exit_code: None,
         }
+    }
+
+    /// Points the taxonomy loader at the shared standard-location fixture.
+    /// Used by Given steps that need a schema-bearing taxonomy on disk.
+    pub fn load_fixture_schema(&mut self) {
+        self.taxonomy_loader_context.schema_path =
+            Some("fixtures/synthetic/taxonomy/standard-location-01/schema.xsd".to_string());
+        self.taxonomy_loader_context.loader = Some(taxonomy_loader::TaxonomyLoader::new());
     }
 }
 
@@ -311,6 +330,25 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
         return Ok(true);
     }
 
+    if step.text.starts_with("an inline XBRL document with fact ") {
+        let (concept, value) = parse_inline_fact_step(&step.text)?;
+        world.numeric_validation_context.facts.clear();
+        world.numeric_validation_context.findings.clear();
+        world.numeric_validation_context.current_finding = None;
+        world
+            .numeric_validation_context
+            .facts
+            .push(xbrl_report_types::Fact {
+                concept,
+                context_ref: "ctx-1".to_string(),
+                unit_ref: None,
+                decimals: None,
+                value,
+                member: String::new(),
+            });
+        return Ok(true);
+    }
+
     if let Some(fixture) = step
         .text
         .strip_prefix("the fixture directory \"")
@@ -346,31 +384,27 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
         return Ok(true);
     }
 
-    if let Some(dimension) = step.text.strip_prefix("a context with dimension \"") {
-        world.dimension_context.dimension = Some(dimension.trim_end_matches('"').to_string());
-        return Ok(true);
-    }
-
     if let Some(dimension) = step
         .text
-        .strip_prefix("a context with unknown dimension \"")
+        .strip_prefix("a context with dimension \"")
+        .or_else(|| {
+            step.text
+                .strip_prefix("a context with unknown dimension \"")
+        })
     {
         world.dimension_context.dimension = Some(dimension.trim_end_matches('"').to_string());
         return Ok(true);
     }
 
-    if let Some(member) = step.text.strip_prefix("the member \"") {
+    if let Some(member) = step
+        .text
+        .strip_prefix("the member \"")
+        .or_else(|| step.text.strip_prefix("an invalid member \""))
+    {
         let member = member.trim_end_matches('"').to_string();
         world.dimension_context.member = Some(member.clone());
         // Keep the explicit member addressable after a later typed value
         // overwrites the shared `member` field (mixed explicit+typed contexts).
-        world.dimension_context.explicit_member = Some(member);
-        return Ok(true);
-    }
-
-    if let Some(member) = step.text.strip_prefix("an invalid member \"") {
-        let member = member.trim_end_matches('"').to_string();
-        world.dimension_context.member = Some(member.clone());
         world.dimension_context.explicit_member = Some(member);
         return Ok(true);
     }
@@ -544,13 +578,8 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
     if step.text.starts_with("an XBRL report with context ") {
         // Parse contexts from the step text
         // Format: "an XBRL report with context \"ctx-1\"" or "an XBRL report with contexts \"ctx-1\" and \"ctx-2\""
-        let text = &step.text;
-        let contexts: Vec<String> = text
-            .split('"')
-            .enumerate()
-            .filter(|(i, _)| i % 2 == 1)
-            .map(|(_, s)| s.to_string())
-            .collect();
+        let contexts = parse_quoted_strings(&step.text)
+            .context("invalid context specification: unbalanced quotes")?;
 
         for ctx_id in contexts {
             let context = xbrl_contexts::Context {
@@ -570,31 +599,17 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
 
     if step.text.starts_with("a fact referencing concept ") {
         // Parse: "a fact referencing concept \"us-gaap:Revenue\" with context \"ctx-1\""
-        let text = &step.text;
-        if let Some(concept_start) = text.find('\"') {
-            let concept_end = text[concept_start + 1..]
-                .find('\"')
-                .map(|i| concept_start + 1 + i);
-            if let Some(concept_end) = concept_end {
-                let concept = &text[concept_start + 1..concept_end];
-                if let Some(ctx_start) = text[concept_end + 1..].find('\"') {
-                    let ctx_start = concept_end + 1 + ctx_start;
-                    let ctx_end = text[ctx_start + 1..].find('\"').map(|i| ctx_start + 1 + i);
-                    if let Some(ctx_end) = ctx_end {
-                        let context_ref = &text[ctx_start + 1..ctx_end];
-                        let fact = xbrl_report_types::Fact {
-                            concept: concept.to_string(),
-                            context_ref: context_ref.to_string(),
-                            unit_ref: None,
-                            decimals: None,
-                            value: "1000".to_string(),
-                            member: String::new(),
-                        };
-                        world.context_completeness_context.facts.push(fact);
-                        return Ok(true);
-                    }
-                }
-            }
+        if let Some((concept, context_ref)) = parse_fact_concept_and_context(&step.text) {
+            let fact = xbrl_report_types::Fact {
+                concept,
+                context_ref,
+                unit_ref: None,
+                decimals: None,
+                value: "1000".to_string(),
+                member: String::new(),
+            };
+            world.context_completeness_context.facts.push(fact);
+            return Ok(true);
         }
         anyhow::bail!("invalid fact specification: {}", step.text);
     }
@@ -603,13 +618,8 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
         // Parse: "facts referencing concepts \"us-gaap:Revenue\" and \"us-gaap:Assets\" with contexts \"ctx-1\" and \"ctx-2\""
         // For simplicity, we'll create facts for each concept-context pair
         // Parse all quoted strings
-        let quoted: Vec<String> = step
-            .text
-            .split('\"')
-            .enumerate()
-            .filter(|(i, _)| i % 2 == 1)
-            .map(|(_, s)| s.to_string())
-            .collect();
+        let quoted = parse_quoted_strings(&step.text)
+            .context("invalid fact specification: unbalanced quotes")?;
 
         if quoted.len() >= 2 {
             // First half are concepts, second half are contexts
@@ -644,13 +654,8 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
         world.context_completeness_context.findings.clear();
 
         // Parse: "a numeric fact with value "1234.56" and decimals "INF""
-        let quoted: Vec<String> = step
-            .text
-            .split('"')
-            .enumerate()
-            .filter(|(i, _)| i % 2 == 1)
-            .map(|(_, s)| s.to_string())
-            .collect();
+        let quoted = parse_quoted_strings(&step.text)
+            .context("invalid numeric fact specification: unbalanced quotes")?;
 
         if quoted.len() >= 2 {
             let value = &quoted[0];
@@ -749,31 +754,22 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
     }
 
     if step.text == "a taxonomy schema with dimension elements" {
-        // Use a fixture path or create synthetic schema
-        world.taxonomy_loader_context.schema_path =
-            Some("fixtures/synthetic/taxonomy/standard-location-01/schema.xsd".to_string());
-        world.taxonomy_loader_context.loader = Some(taxonomy_loader::TaxonomyLoader::new());
+        world.load_fixture_schema();
         return Ok(true);
     }
 
     if step.text == "a taxonomy definition linkbase with domain members" {
-        world.taxonomy_loader_context.schema_path =
-            Some("fixtures/synthetic/taxonomy/standard-location-01/schema.xsd".to_string());
-        world.taxonomy_loader_context.loader = Some(taxonomy_loader::TaxonomyLoader::new());
+        world.load_fixture_schema();
         return Ok(true);
     }
 
     if step.text == "a taxonomy with typed dimensions" {
-        world.taxonomy_loader_context.schema_path =
-            Some("fixtures/synthetic/taxonomy/standard-location-01/schema.xsd".to_string());
-        world.taxonomy_loader_context.loader = Some(taxonomy_loader::TaxonomyLoader::new());
+        world.load_fixture_schema();
         return Ok(true);
     }
 
     if step.text == "a taxonomy with hypercube elements" {
-        world.taxonomy_loader_context.schema_path =
-            Some("fixtures/synthetic/taxonomy/standard-location-01/schema.xsd".to_string());
-        world.taxonomy_loader_context.loader = Some(taxonomy_loader::TaxonomyLoader::new());
+        world.load_fixture_schema();
         return Ok(true);
     }
 
@@ -795,42 +791,13 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
     }
 
     if step.text == "a taxonomy schema that imports another schema" {
-        world.taxonomy_loader_context.schema_path =
-            Some("fixtures/synthetic/taxonomy/standard-location-01/schema.xsd".to_string());
-        world.taxonomy_loader_context.loader = Some(taxonomy_loader::TaxonomyLoader::new());
+        world.load_fixture_schema();
         return Ok(true);
     }
 
     if step.text == "a loaded taxonomy with dimension definitions" {
         // Simulate loading a taxonomy with dimensions
-        let mut taxonomy = DimensionTaxonomy::new();
-
-        // Add a domain
-        let mut domain = Domain::new("us-gaap:ScenarioDomain");
-        domain.add_member(DomainMember {
-            qname: "us-gaap:ScenarioActualMember".to_string(),
-            parent: None,
-            order: 1,
-            label: None,
-        });
-        domain.add_member(DomainMember {
-            qname: "us-gaap:ScenarioForecastMember".to_string(),
-            parent: None,
-            order: 2,
-            label: None,
-        });
-        taxonomy.add_domain(domain);
-
-        // Add an explicit dimension
-        taxonomy.add_dimension(Dimension::Explicit {
-            qname: "us-gaap:StatementScenarioAxis".to_string(),
-            default_domain: Some("us-gaap:ScenarioDomain".to_string()),
-            required: false,
-        });
-        taxonomy.dimension_domains.insert(
-            "us-gaap:StatementScenarioAxis".to_string(),
-            "us-gaap:ScenarioDomain".to_string(),
-        );
+        let taxonomy = test_fixtures::scenario_taxonomy();
 
         world.taxonomy_loader_context.taxonomy = Some(taxonomy);
         world.taxonomy_loader_context.loaded = true;
@@ -903,6 +870,14 @@ fn synthesize_dimension_context_xml(ctx: &DimensionContext) -> String {
 
 #[allow(clippy::too_many_lines)]
 fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> anyhow::Result<bool> {
+    if step.text == "the document is validated" {
+        assert_declared_inputs_match(world, scenario)?;
+        world.numeric_validation_context.findings =
+            numeric_rules::validate_negative_values(&world.numeric_validation_context.facts, &[]);
+        world.numeric_validation_context.current_finding = None;
+        return Ok(true);
+    }
+
     if matches!(
         step.text.as_str(),
         "I validate the filing" | "I validate duplicate facts" | "I resolve the DTS"
@@ -1386,6 +1361,21 @@ fn ensure_empty_findings<T: std::fmt::Debug>(
 
 #[allow(clippy::too_many_lines)]
 fn handle_then(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> anyhow::Result<()> {
+    if step.text == "the validation report has no findings with severity \"error\"" {
+        if world
+            .numeric_validation_context
+            .findings
+            .iter()
+            .any(|finding| finding.severity == "error")
+        {
+            anyhow::bail!(
+                "expected no error findings but got: {:?}",
+                world.numeric_validation_context.findings
+            );
+        }
+        return Ok(());
+    }
+
     if let Some(rest) = step
         .text
         .strip_prefix("the fact finding serializes member \"")
@@ -1709,7 +1699,7 @@ fn handle_then(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
 }
 
 #[allow(clippy::too_many_lines)]
-fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<()> {
+fn handle_parameterized_assertion(world: &mut World, step: &Step) -> anyhow::Result<()> {
     if handle_report_assertion(world, step)? {
         return Ok(());
     }
@@ -1732,7 +1722,60 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
 }
 
 #[allow(clippy::too_many_lines)]
-fn handle_report_assertion(world: &World, step: &Step) -> anyhow::Result<bool> {
+fn handle_report_assertion(world: &mut World, step: &Step) -> anyhow::Result<bool> {
+    if let Some(rule_id) = step
+        .text
+        .strip_prefix("the validation report contains a finding with rule ID containing \"")
+    {
+        let expected = rule_id.trim_end_matches('"');
+        let finding = world
+            .numeric_validation_context
+            .findings
+            .iter()
+            .find(|finding| finding.rule_id.contains(expected))
+            .cloned()
+            .with_context(|| {
+                format!(
+                    "expected a finding with rule ID containing {expected}, got {:?}",
+                    world.numeric_validation_context.findings
+                )
+            })?;
+        world.numeric_validation_context.current_finding = Some(finding);
+        return Ok(true);
+    }
+
+    if let Some(severity) = step.text.strip_prefix("the finding severity is \"") {
+        let expected = severity.trim_end_matches('"');
+        let finding = world
+            .numeric_validation_context
+            .current_finding
+            .as_ref()
+            .context("finding severity assertion requires a prior finding assertion")?;
+        if finding.severity != expected {
+            anyhow::bail!(
+                "expected finding severity {expected}, got {}",
+                finding.severity
+            );
+        }
+        return Ok(true);
+    }
+
+    if let Some(subject) = step.text.strip_prefix("the finding subject is \"") {
+        let expected = subject.trim_end_matches('"');
+        let finding = world
+            .numeric_validation_context
+            .current_finding
+            .as_ref()
+            .context("finding subject assertion requires a prior finding assertion")?;
+        if finding.subject.as_deref() != Some(expected) {
+            anyhow::bail!(
+                "expected finding subject {expected}, got {:?}",
+                finding.subject
+            );
+        }
+        return Ok(true);
+    }
+
     if let Some(rule_id) = step
         .text
         .strip_prefix("the validation report contains rule \"")
@@ -2088,32 +2131,7 @@ fn handle_taxonomy_storage_assertion(world: &World, step: &Step) -> anyhow::Resu
 
 /// Create a synthetic taxonomy for testing when fixture files don't exist
 fn create_synthetic_taxonomy() -> DimensionTaxonomy {
-    let mut taxonomy = DimensionTaxonomy::new();
-
-    let mut scenario_domain = Domain::new("us-gaap:ScenarioDomain");
-    scenario_domain.add_member(DomainMember {
-        qname: "us-gaap:ScenarioActualMember".to_string(),
-        parent: None,
-        order: 1,
-        label: None,
-    });
-    scenario_domain.add_member(DomainMember {
-        qname: "us-gaap:ScenarioForecastMember".to_string(),
-        parent: None,
-        order: 2,
-        label: None,
-    });
-    taxonomy.add_domain(scenario_domain);
-
-    taxonomy.add_dimension(Dimension::Explicit {
-        qname: "us-gaap:StatementScenarioAxis".to_string(),
-        default_domain: Some("us-gaap:ScenarioDomain".to_string()),
-        required: false,
-    });
-    taxonomy.dimension_domains.insert(
-        "us-gaap:StatementScenarioAxis".to_string(),
-        "us-gaap:ScenarioDomain".to_string(),
-    );
+    let mut taxonomy = test_fixtures::scenario_taxonomy();
 
     taxonomy.add_dimension(Dimension::Typed {
         qname: "dim:CustomerAxis".to_string(),
@@ -2135,7 +2153,51 @@ fn parse_count_suffix(step: &str, prefix: &str, noun_stem: &str) -> Option<usize
     if noun == noun_stem { Some(count) } else { None }
 }
 
+fn parse_inline_fact_step(step: &str) -> anyhow::Result<(String, String)> {
+    let remainder = step
+        .strip_prefix("an inline XBRL document with fact ")
+        .context("inline fact step has an invalid prefix")?;
+    let (concept, value) = remainder
+        .split_once("\" valued \"")
+        .context("inline fact step must contain a quoted concept and value")?;
+    let concept = concept
+        .strip_prefix('"')
+        .context("inline fact concept must be quoted")?;
+    let value = value
+        .strip_suffix('"')
+        .context("inline fact value must be quoted")?;
+    if concept.is_empty() || value.is_empty() {
+        anyhow::bail!("inline fact concept and value must not be empty");
+    }
+    Ok((concept.to_string(), value.to_string()))
+}
+
 /// Select scenarios matching a selector (`scenario_id`, `ac_id`, `req_id`, or tag)
+/// Extracts balanced double-quoted substrings in order. Unbalanced quotes
+/// are an error rather than silently producing shifted fields.
+fn parse_quoted_strings(text: &str) -> anyhow::Result<Vec<String>> {
+    let mut quoted = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('"') {
+        let after_open = &rest[start + 1..];
+        let Some(end) = after_open.find('"') else {
+            anyhow::bail!("invalid quoted specification (unbalanced quotes): {text}");
+        };
+        quoted.push(after_open[..end].to_string());
+        rest = &after_open[end + 1..];
+    }
+    Ok(quoted)
+}
+
+/// Splits `a fact referencing concept "C" with context "R"` into its parts.
+fn parse_fact_concept_and_context(text: &str) -> Option<(String, String)> {
+    let quoted = parse_quoted_strings(text).ok()?;
+    if quoted.len() < 2 {
+        return None;
+    }
+    Some((quoted[0].clone(), quoted[1].clone()))
+}
+
 fn select_matching_scenarios(grid: &FeatureGrid, selector: &str) -> Vec<ScenarioRecord> {
     grid.scenarios
         .iter()
@@ -2356,5 +2418,112 @@ mod tests {
             "symlinked fixture path must not resolve inside the root"
         );
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn parse_inline_fact_step_splits_concept_and_value() {
+        let (concept, value) = parse_inline_fact_step(
+            "an inline XBRL document with fact \"dei:EntityCommonStockSharesOutstanding\" valued \"-1000\"",
+        )
+        .expect("valid inline fact step");
+        assert_eq!(concept, "dei:EntityCommonStockSharesOutstanding");
+        assert_eq!(value, "-1000");
+    }
+
+    #[test]
+    fn parse_inline_fact_step_rejects_malformed_steps() {
+        for step in [
+            "an inline XBRL document with fact dei:Concept valued \"1\"",
+            "an inline XBRL document with fact \"dei:Concept\" valued 1",
+            "an inline XBRL document with fact \"\" valued \"1\"",
+            "an inline XBRL document with fact \"dei:Concept\" valued \"\"",
+        ] {
+            assert!(
+                parse_inline_fact_step(step).is_err(),
+                "malformed step unexpectedly parsed: {step}"
+            );
+        }
+    }
+
+    fn run_given(world: &mut World, text: &str) {
+        let handled = handle_given(
+            world,
+            &ScenarioRecord::default(),
+            &Step {
+                text: text.to_string(),
+                table: Vec::new(),
+            },
+        )
+        .expect("given step must not error");
+        assert!(handled, "step was not handled: {text}");
+    }
+
+    #[test]
+    fn document_validation_records_negative_value_findings() {
+        let mut world = World::new(PathBuf::from("."), FeatureGrid::default());
+        let scenario = ScenarioRecord::default();
+        run_given(
+            &mut world,
+            "an inline XBRL document with fact \"us-gaap:CommonStockSharesOutstanding\" valued \"-100\"",
+        );
+        let handled = handle_when(
+            &mut world,
+            &scenario,
+            &Step {
+                text: "the document is validated".to_string(),
+                table: Vec::new(),
+            },
+        )
+        .expect("validation step must not error");
+        assert!(handled);
+        assert!(
+            world
+                .numeric_validation_context
+                .findings
+                .iter()
+                .any(|f| f.rule_id.contains("NEGATIVE_VALUE")),
+            "expected a negative-value finding, got {:?}",
+            world.numeric_validation_context.findings
+        );
+    }
+
+    #[test]
+    fn dimension_and_member_prefix_variants_update_context() {
+        let mut world = World::new(PathBuf::from("."), FeatureGrid::default());
+
+        run_given(&mut world, "a context with dimension \"us-gaap:Axis\"");
+        assert_eq!(
+            world.dimension_context.dimension.as_deref(),
+            Some("us-gaap:Axis")
+        );
+
+        run_given(
+            &mut world,
+            "a context with unknown dimension \"custom:Axis\"",
+        );
+        assert_eq!(
+            world.dimension_context.dimension.as_deref(),
+            Some("custom:Axis")
+        );
+
+        run_given(&mut world, "the member \"us-gaap:Member\"");
+        assert_eq!(
+            world.dimension_context.member.as_deref(),
+            Some("us-gaap:Member")
+        );
+        assert_eq!(
+            world.dimension_context.explicit_member.as_deref(),
+            Some("us-gaap:Member")
+        );
+
+        run_given(&mut world, "an invalid member \"custom:BadMember\"");
+        assert_eq!(
+            world.dimension_context.member.as_deref(),
+            Some("custom:BadMember")
+        );
+        assert_eq!(
+            world.dimension_context.explicit_member.as_deref(),
+            Some("custom:BadMember")
+        );
     }
 }
