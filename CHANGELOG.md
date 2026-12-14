@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+### 0.1.0-alpha.3 (release candidate, not yet published)
+
+- Toolchain baseline moved to Rust stable **1.100.1** (MSRV, clippy policy, CI,
+  release and coverage workflows); `anyhow`, `tokio` and `rustix` moved to
+  advisory-fixed versions so `cargo audit` and `cargo deny check` pass.
+- Package graph consolidated to **18 workspace members / 11 public packages**:
+  `xbrlkit-report-types`, `xbrlkit-receipts`, `xbrlkit-profiles`,
+  `xbrlkit-contexts`, `xbrlkit-stream`, `xbrlkit-inline`,
+  `xbrlkit-taxonomy-types`, `xbrlkit-taxonomy-loader`, `xbrlkit-validation`,
+  `xbrlkit-rs`, `xbrlkit-cli`. `xbrlkit-edgar` and the scenario/BDD tooling are
+  private. Placeholder packages (`xbrlkit-test-grid`, `xbrlkit-interop-tests`,
+  `xbrlkit-render-json`, `xbrlkit-conform`, `xbrlkit-corpus-fs`,
+  `xbrlkit-cockpit-export`) are folded into their owners or removed.
+- Streaming parser preserves text across entity/CDATA/comment/PI boundaries
+  (per-event trimming removed) and now emits real context payloads (entity
+  scheme/value, instant/duration periods) and unit measures.
+- XBRL context identity is **case-sensitive** (XML `ID`/`IDREF`): a wrong-case
+  `contextRef` is reported as a missing context.
+- Taxonomy loader: `domain-member` arcs whose parent is a member now keep the
+  parent link; typed dimensions parse from `xbrldt:typedDomainRef`; HTTP is an
+  opt-in `http` feature and `TaxonomyLoader::offline()` refuses network access
+  while still serving local paths, the cache and deterministic content.
+- Acceptance evidence replaced: streaming scenarios parse a generated document
+  through the production reader with bounded reads and assert exact handler
+  output; six taxonomy scenarios load a real schema/linkbase/import fixture;
+  cache and import observations come from the loader; every scenario runs in a
+  fresh world; duplicate scenario IDs fail before dispatch.
+- CLI uses its packaged profile by default and only reads a profile directory
+  with an explicit `--profile-root`; `inspect-taxonomy` needs `--allow-network`
+  to fetch remotely. The facade exports the context/taxonomy/DTS types needed to
+  build a real workflow (verified with an external consumer crate).
+- `cargo xtask package-check` now reports archive inventory rather than
+  claiming archives were built; archive verification is
+  `cargo publish --workspace --dry-run --locked --registry crates-io`.
 ## 0.1.0-alpha.2 - 2026-12-13
 
 - Fixed `cargo fmt` and clippy (`manual_string_new`) gate failures so the exact CI lint commands pass.

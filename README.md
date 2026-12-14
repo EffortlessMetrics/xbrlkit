@@ -35,7 +35,7 @@ This workspace is designed as a governed foundation for a validating processor a
 
 Working today:
 
-- profile-pack loading from disk for `profiles/sec/efm-77/opco`
+- profile-pack loading from disk for `profiles/sec/efm-77/opco`, with the same pack embedded in the CLI for installed use
 - `cargo run -p xbrlkit-cli -- describe-profile --profile sec/efm-77/opco --json`
 - `cargo run -p xbrlkit-cli -- validate-fixture --profile sec/efm-77/opco [--json] <files...>`
 - `cargo xtask doctor`
@@ -67,7 +67,7 @@ cargo xtask doctor
 cargo xtask feature-grid
 cargo xtask schema-check
 cargo xtask bdd --tags @alpha-active
-cargo xtask impact --changed crates/ixds-assemble/src/lib.rs
+cargo xtask impact --changed crates/validation-run/src/lib.rs
 cargo xtask test-ac AC-XK-IXDS-002
 cargo xtask alpha-check
 cargo run -p xbrlkit-cli -- describe-profile --profile sec/efm-77/opco --json
