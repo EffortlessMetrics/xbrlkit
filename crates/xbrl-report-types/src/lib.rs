@@ -1,6 +1,95 @@
 //! Canonical internal report model.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::fmt;
+use std::str::FromStr;
+
+/// An XML expanded name: an optional namespace URI and a local name.
+///
+/// The semantic identity of an XBRL element or `QName` value is independent of
+/// the document prefix used to write it. [`ExpandedName::key`] and [`Display`]
+/// render the canonical Clark-style form (`{namespace}local`, or bare `local`
+/// when unqualified), which is the string stored in map keys and the context
+/// model.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub struct ExpandedName {
+    pub namespace: Option<String>,
+    pub local: String,
+}
+
+impl ExpandedName {
+    /// Create a namespaced expanded name.
+    #[must_use]
+    pub fn new(namespace: impl Into<String>, local: impl Into<String>) -> Self {
+        Self {
+            namespace: Some(namespace.into()),
+            local: local.into(),
+        }
+    }
+
+    /// Create an unqualified expanded name (no namespace).
+    #[must_use]
+    pub fn unqualified(local: impl Into<String>) -> Self {
+        Self {
+            namespace: None,
+            local: local.into(),
+        }
+    }
+
+    /// Return the canonical identity key: `{namespace}local`, or bare `local`
+    /// when there is no namespace.
+    #[must_use]
+    pub fn key(&self) -> String {
+        match &self.namespace {
+            Some(namespace) => format!("{{{namespace}}}{}", self.local),
+            None => self.local.clone(),
+        }
+    }
+}
+
+impl fmt::Display for ExpandedName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.namespace {
+            Some(namespace) => write!(formatter, "{{{namespace}}}{}", self.local),
+            None => formatter.write_str(&self.local),
+        }
+    }
+}
+
+impl FromStr for ExpandedName {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        if let Some(rest) = value.strip_prefix('{') {
+            let Some((namespace, local)) = rest.split_once('}') else {
+                return Err(());
+            };
+            Ok(Self::new(namespace, local))
+        } else {
+            Ok(Self::unqualified(value))
+        }
+    }
+}
+
+impl Serialize for ExpandedName {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(&self.key())
+    }
+}
+
+impl<'de> Deserialize<'de> for ExpandedName {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        Self::from_str(&value)
+            .map_err(|()| serde::de::Error::custom("invalid expanded name: missing closing brace"))
+    }
+}
 
 /// Sanitizes a value for use as a rule-ID component: ASCII alphanumerics
 /// are uppercased, everything else becomes `_`. Shared so rule families
@@ -236,4 +325,51 @@ pub struct CanonicalReport {
     pub facts: Vec<Fact>,
     #[serde(default)]
     pub findings: Vec<ValidationFinding>,
+}
+
+#[cfg(test)]
+mod expanded_name_tests {
+    use super::ExpandedName;
+
+    #[test]
+    fn equivalent_expanded_names_are_equal() {
+        let from_schema = ExpandedName::new("http://example.com/demo", "ScenarioAxis");
+        let from_instance = ExpandedName::new("http://example.com/demo", "ScenarioAxis");
+        assert_eq!(from_schema, from_instance);
+        assert_eq!(from_schema.key(), "{http://example.com/demo}ScenarioAxis");
+        assert_eq!(from_schema.to_string(), from_schema.key());
+    }
+
+    #[test]
+    fn same_local_different_namespace_is_unequal() {
+        let demo = ExpandedName::new("http://example.com/demo", "ScenarioAxis");
+        let other = ExpandedName::new("http://example.com/other", "ScenarioAxis");
+        assert_ne!(demo, other);
+        assert_ne!(demo.key(), other.key());
+    }
+
+    #[test]
+    fn unqualified_is_distinct_from_namespaced() {
+        let unqualified = ExpandedName::unqualified("ScenarioAxis");
+        let namespaced = ExpandedName::new("http://example.com/demo", "ScenarioAxis");
+        assert_ne!(unqualified, namespaced);
+        assert_eq!(unqualified.key(), "ScenarioAxis");
+        assert_eq!(unqualified.to_string(), "ScenarioAxis");
+        assert_eq!(unqualified.namespace, None);
+    }
+
+    #[test]
+    fn serde_round_trips_canonical_string() {
+        let namespaced = ExpandedName::new("http://example.com/demo", "ScenarioAxis");
+        let json = serde_json::to_string(&namespaced).expect("serialize");
+        assert_eq!(json, "\"{http://example.com/demo}ScenarioAxis\"");
+        let restored: ExpandedName = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(restored, namespaced);
+
+        let unqualified = ExpandedName::unqualified("LocalOnly");
+        let json = serde_json::to_string(&unqualified).expect("serialize");
+        assert_eq!(json, "\"LocalOnly\"");
+        let restored: ExpandedName = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(restored, unqualified);
+    }
 }

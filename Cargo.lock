@@ -1837,6 +1837,7 @@ dependencies = [
  "roxmltree",
  "serde",
  "thiserror",
+ "xbrlkit-report-types",
 ]
 
 [[package]]
@@ -1891,6 +1892,7 @@ name = "xbrlkit-report-types"
 version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1951,6 +1953,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "url",
+ "xbrlkit-report-types",
  "xbrlkit-taxonomy-types",
 ]
 
@@ -1968,12 +1971,14 @@ version = "0.1.0-alpha.4"
 dependencies = [
  "anyhow",
  "regex",
+ "tempfile",
  "xbrlkit-contexts",
  "xbrlkit-inline",
  "xbrlkit-profiles",
  "xbrlkit-receipts",
  "xbrlkit-report-types",
  "xbrlkit-stream",
+ "xbrlkit-taxonomy-loader",
  "xbrlkit-taxonomy-types",
 ]
 

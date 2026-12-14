@@ -9,13 +9,18 @@ use crate::error::TaxonomyLoaderError;
 use crate::xml_util;
 use roxmltree::{Document, Node};
 use std::collections::HashMap;
+use xbrlkit_report_types::ExpandedName;
 use xbrlkit_taxonomy_types::{Dimension, Hypercube};
 
 /// Parses an XSD schema file and extracts dimension elements.
+///
+/// Returns an index from each declared element's `id` (or `name` when no `id`
+/// is present) to its canonical expanded-name key, so linkbase locators can
+/// resolve fragments that do not encode `QNames`.
 pub fn parse_schema(
     content: &str,
     taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
-) -> Result<(), TaxonomyLoaderError> {
+) -> Result<HashMap<String, String>, TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
 
     // Extract namespace prefixes
@@ -27,14 +32,16 @@ pub fn parse_schema(
         .attribute("targetNamespace")
         .unwrap_or("");
 
+    let mut element_index = HashMap::new();
+
     // Parse elements
     for node in doc.root_element().children() {
         if node.tag_name().name() == "element" {
-            parse_element(node, target_ns, &ns_map, taxonomy);
+            parse_element(node, target_ns, &ns_map, taxonomy, &mut element_index);
         }
     }
 
-    Ok(())
+    Ok(element_index)
 }
 
 /// Parses an individual element definition.
@@ -43,9 +50,9 @@ fn parse_element(
     target_ns: &str,
     ns_map: &HashMap<String, String>,
     taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
+    element_index: &mut HashMap<String, String>,
 ) {
     let name = node.attribute("name").unwrap_or("");
-    let _id = node.attribute("id").unwrap_or(name);
     let substitution_group = node.attribute("substitutionGroup").unwrap_or("");
     let type_attr = node.attribute("type").unwrap_or("");
 
@@ -54,16 +61,20 @@ fn parse_element(
         return;
     }
 
-    // Build full QName
+    // Canonical identity is targetNamespace + local name, never a document
+    // prefix. An unprefixed schema declaration has no namespace.
     let qname = if target_ns.is_empty() {
-        name.to_string()
+        ExpandedName::unqualified(name).key()
     } else {
-        format!(
-            "{}:{}",
-            prefix_for_ns(ns_map, target_ns).unwrap_or(""),
-            name
-        )
+        ExpandedName::new(target_ns, name).key()
     };
+
+    // Index by schema element id when present, otherwise by local name.
+    let element_id = node
+        .attribute("id")
+        .filter(|id| !id.is_empty())
+        .unwrap_or(name);
+    element_index.insert(element_id.to_string(), qname.clone());
 
     // Check for hypercubeItem
     if is_hypercube_item(substitution_group, ns_map) {
@@ -153,21 +164,6 @@ fn resolve_qname(qname: &str, ns_map: &HashMap<String, String>) -> Option<(Strin
     }
 }
 
-/// Finds a prefix for a given namespace URI.
-///
-/// A named prefix is preferred over the default prefix: when a schema maps its
-/// target namespace as both `xmlns="…"` and `xmlns:tns="…"`, instances refer
-/// to `tns:Name`, so the stored identity must be `tns:Name` rather than
-/// `:Name`. Among named prefixes the lexicographically smallest wins, which
-/// keeps repeated parses deterministic.
-fn prefix_for_ns<'a>(ns_map: &'a HashMap<String, String>, ns_uri: &str) -> Option<&'a str> {
-    ns_map
-        .iter()
-        .filter(|(_, v)| *v == ns_uri)
-        .map(|(k, _)| k.as_str())
-        .min_by_key(|prefix| (prefix.is_empty(), *prefix))
-}
-
 /// Extracts schema import/include references from the schema.
 pub fn extract_import_refs(
     content: &str,
@@ -233,7 +229,11 @@ mod tests {
         // Debug output
         // eprintln!("Hypercubes: {:?}", taxonomy.hypercubes.keys().collect::<Vec<_>>());
 
-        assert!(taxonomy.hypercubes.contains_key("us-gaap:StatementTable"));
+        assert!(
+            taxonomy
+                .hypercubes
+                .contains_key("{http://fasb.org/us-gaap/2024}StatementTable")
+        );
         assert_eq!(taxonomy.hypercubes.len(), 1);
     }
 
@@ -245,7 +245,7 @@ mod tests {
         assert!(
             taxonomy
                 .dimensions
-                .contains_key("us-gaap:StatementScenarioAxis")
+                .contains_key("{http://fasb.org/us-gaap/2024}StatementScenarioAxis")
         );
         assert_eq!(taxonomy.dimensions.len(), 1);
     }
@@ -266,7 +266,10 @@ mod tests {
         let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
         parse_schema(&content, &mut taxonomy).expect("schema parse");
 
-        match taxonomy.dimensions.get("demo:CustomerAxis") {
+        match taxonomy
+            .dimensions
+            .get("{http://example.com/demo}CustomerAxis")
+        {
             Some(Dimension::Typed { value_type, .. }) => {
                 assert_eq!(value_type, "xs:string", "typed dimension value space");
             }
@@ -274,18 +277,24 @@ mod tests {
         }
         assert!(
             matches!(
-                taxonomy.dimensions.get("demo:ScenarioAxis"),
+                taxonomy
+                    .dimensions
+                    .get("{http://example.com/demo}ScenarioAxis"),
                 Some(Dimension::Explicit { .. })
             ),
             "ScenarioAxis stays explicit"
         );
-        assert!(taxonomy.hypercubes.contains_key("demo:StatementTable"));
+        assert!(
+            taxonomy
+                .hypercubes
+                .contains_key("{http://example.com/demo}StatementTable")
+        );
     }
 
     #[test]
-    fn named_prefix_wins_when_target_namespace_is_also_default() {
-        // Instances refer to tns:Axis when the schema declares both
-        // xmlns="…" and xmlns:tns="…"; the stored identity must match that.
+    fn target_namespace_identity_ignores_named_and_default_prefixes() {
+        // Both xmlns="…" and xmlns:tns="…" map the target namespace; identity
+        // is the expanded name, not either document prefix.
         let schema = r#"<?xml version="1.0"?>
 <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
             xmlns:xbrldt="http://xbrl.org/2005/xbrldt"
@@ -296,15 +305,42 @@ mod tests {
                substitutionGroup="xbrldt:dimensionItem" type="xsd:string"/>
 </xsd:schema>"#;
         let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
-        parse_schema(schema, &mut taxonomy).expect("schema parse");
+        let index = parse_schema(schema, &mut taxonomy).expect("schema parse");
         assert!(
-            taxonomy.dimensions.contains_key("tns:Axis"),
-            "expected tns:Axis, got {:?}",
+            taxonomy
+                .dimensions
+                .contains_key("{http://example.com/tns}Axis"),
+            "expected expanded name, got {:?}",
             taxonomy.dimensions.keys().collect::<Vec<_>>()
         );
         assert!(
+            !taxonomy.dimensions.contains_key("tns:Axis"),
+            "document prefix must not appear in semantic identity"
+        );
+        assert!(
             !taxonomy.dimensions.contains_key(":Axis"),
-            "empty-prefix identity must not be produced when a named prefix exists"
+            "empty-prefix identity must not be produced"
+        );
+        assert_eq!(
+            index.get("tns_Axis").map(String::as_str),
+            Some("{http://example.com/tns}Axis")
+        );
+    }
+
+    #[test]
+    fn schema_index_uses_name_when_element_has_no_id() {
+        let schema = r#"<?xml version="1.0"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            xmlns:xbrldt="http://xbrl.org/2005/xbrldt"
+            targetNamespace="http://example.com/noid">
+  <xsd:element name="Axis"
+               substitutionGroup="xbrldt:dimensionItem" type="xsd:string"/>
+</xsd:schema>"#;
+        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
+        let index = parse_schema(schema, &mut taxonomy).expect("schema parse");
+        assert_eq!(
+            index.get("Axis").map(String::as_str),
+            Some("{http://example.com/noid}Axis")
         );
     }
 }

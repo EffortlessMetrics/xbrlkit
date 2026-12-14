@@ -416,7 +416,9 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
                 .strip_prefix("a context with unknown dimension \"")
         })
     {
-        world.dimension_context.dimension = Some(dimension.trim_end_matches('"').to_string());
+        world.dimension_context.dimension = Some(test_fixtures::expand_test_qname(
+            dimension.trim_end_matches('"'),
+        ));
         return Ok(true);
     }
 
@@ -425,7 +427,7 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
         .strip_prefix("the member \"")
         .or_else(|| step.text.strip_prefix("an invalid member \""))
     {
-        let member = member.trim_end_matches('"').to_string();
+        let member = test_fixtures::expand_test_qname(member.trim_end_matches('"'));
         world.dimension_context.member = Some(member.clone());
         // Keep the explicit member addressable after a later typed value
         // overwrites the shared `member` field (mixed explicit+typed contexts).
@@ -472,8 +474,9 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
     }
 
     if let Some(dimension) = step.text.strip_prefix("the concept requires dimension \"") {
-        world.dimension_context.required_dimension =
-            Some(dimension.trim_end_matches('"').to_string());
+        world.dimension_context.required_dimension = Some(test_fixtures::expand_test_qname(
+            dimension.trim_end_matches('"'),
+        ));
         return Ok(true);
     }
 
@@ -489,14 +492,17 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
         .strip_prefix("a context with typed dimension \"")
         .and_then(|rest| rest.strip_suffix("\" in segment"))
     {
-        world.dimension_context.dimension = Some(dimension.to_string());
-        world.dimension_context.typed_dimension = Some(dimension.to_string());
+        let dimension = test_fixtures::expand_test_qname(dimension);
+        world.dimension_context.dimension = Some(dimension.clone());
+        world.dimension_context.typed_dimension = Some(dimension);
         world.dimension_context.typed_in_segment = true;
         return Ok(true);
     }
 
     if let Some(dimension) = step.text.strip_prefix("a typed dimension \"") {
-        world.dimension_context.typed_dimension = Some(dimension.trim_end_matches('"').to_string());
+        world.dimension_context.typed_dimension = Some(test_fixtures::expand_test_qname(
+            dimension.trim_end_matches('"'),
+        ));
         return Ok(true);
     }
 
@@ -504,12 +510,14 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
         let rest = dimension.trim_end_matches('"');
         // Handle "dim:Axis" of type "xs:type" format
         if let Some((dim, type_part)) = rest.split_once("\" of type \"") {
-            world.dimension_context.dimension = Some(dim.to_string());
-            world.dimension_context.typed_dimension = Some(dim.to_string());
+            let dim = test_fixtures::expand_test_qname(dim);
+            world.dimension_context.dimension = Some(dim.clone());
+            world.dimension_context.typed_dimension = Some(dim);
             world.dimension_context.typed_value_type = Some(type_part.to_string());
         } else {
-            world.dimension_context.dimension = Some(rest.to_string());
-            world.dimension_context.typed_dimension = Some(rest.to_string());
+            let dimension = test_fixtures::expand_test_qname(rest);
+            world.dimension_context.dimension = Some(dimension.clone());
+            world.dimension_context.typed_dimension = Some(dimension);
         }
         return Ok(true);
     }
@@ -942,6 +950,52 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
     Ok(false)
 }
 
+/// Converts a stored canonical key back to a lexical XML `QName` for the
+/// synthesized context document. Unknown namespaces receive deterministic
+/// `nsN` prefixes recorded in `extra_namespaces`; unresolved `?prefix:local`
+/// values become `prefix:local` with no declaration so the parser reproduces
+/// the explicit unresolved marker.
+fn lexical_qname_for_xml(
+    key: &str,
+    extra_namespaces: &mut std::collections::BTreeMap<String, String>,
+) -> String {
+    if let Some(raw) = key.strip_prefix('?') {
+        return raw.to_string();
+    }
+    if let Some(rest) = key.strip_prefix('{')
+        && let Some((namespace, local)) = rest.split_once('}')
+    {
+        if let Some((prefix, _)) = test_fixtures::TEST_PREFIX_NAMESPACES
+            .iter()
+            .find(|(_, uri)| *uri == namespace)
+        {
+            return format!("{prefix}:{local}");
+        }
+        if let Some((prefix, _)) = extra_namespaces
+            .iter()
+            .find(|(_, uri)| uri.as_str() == namespace)
+        {
+            return format!("{prefix}:{local}");
+        }
+        let mut index = extra_namespaces.len() + 1;
+        let prefix = loop {
+            let candidate = format!("ns{index}");
+            let used = candidate == "xbrli"
+                || test_fixtures::TEST_PREFIX_NAMESPACES
+                    .iter()
+                    .any(|(known, _)| *known == candidate)
+                || extra_namespaces.contains_key(&candidate);
+            if !used {
+                break candidate;
+            }
+            index += 1;
+        };
+        extra_namespaces.insert(prefix.clone(), namespace.to_string());
+        return format!("{prefix}:{local}");
+    }
+    key.to_string()
+}
+
 /// Builds the XBRL context XML described by the Given steps so the
 /// `I parse the context dimensions` step can run the real engine parser
 /// against it. Explicit members go in the scenario container; the typed
@@ -955,6 +1009,7 @@ fn synthesize_dimension_context_xml(ctx: &DimensionContext) -> String {
             .replace('>', "&gt;")
             .replace('"', "&quot;")
     }
+    let mut extra_namespaces = std::collections::BTreeMap::new();
     let mut members_xml = String::new();
     // Typed-only scenarios reuse the `dimension` field for the typed axis
     // (see the `a context with typed dimension` handler), so only emit an
@@ -962,20 +1017,23 @@ fn synthesize_dimension_context_xml(ctx: &DimensionContext) -> String {
     if let (Some(axis), Some(member)) = (&ctx.dimension, &ctx.explicit_member)
         && Some(axis) != ctx.typed_dimension.as_ref()
     {
+        let axis = lexical_qname_for_xml(axis, &mut extra_namespaces);
+        let member = lexical_qname_for_xml(member, &mut extra_namespaces);
         let _ = write!(
             members_xml,
             "<xbrli:explicitMember dimension=\"{}\">{}</xbrli:explicitMember>",
-            escape(axis),
-            escape(member)
+            escape(&axis),
+            escape(&member)
         );
     }
     let mut typed_xml = String::new();
     if let Some(axis) = &ctx.typed_dimension {
+        let axis = lexical_qname_for_xml(axis, &mut extra_namespaces);
         let value = ctx.member.as_deref().unwrap_or("");
         let _ = write!(
             typed_xml,
             "<xbrli:typedMember dimension=\"{}\"><xbrli:value>{}</xbrli:value></xbrli:typedMember>",
-            escape(axis),
+            escape(&axis),
             escape(value)
         );
     }
@@ -990,8 +1048,15 @@ fn synthesize_dimension_context_xml(ctx: &DimensionContext) -> String {
             format!("<xbrli:scenario>{members_xml}{typed_xml}</xbrli:scenario>"),
         )
     };
+    let mut xmlns = String::from("xmlns:xbrli=\"http://www.xbrl.org/2003/instance\"");
+    for (prefix, namespace) in test_fixtures::TEST_PREFIX_NAMESPACES {
+        let _ = write!(xmlns, " xmlns:{prefix}=\"{namespace}\"");
+    }
+    for (prefix, namespace) in &extra_namespaces {
+        let _ = write!(xmlns, " xmlns:{prefix}=\"{namespace}\"");
+    }
     format!(
-        "<xbrl xmlns:xbrli=\"http://www.xbrl.org/2003/instance\">\
+        "<xbrl {xmlns}>\
         <xbrli:context id=\"bdd-dim\">\
         <xbrli:entity>\
         <xbrli:identifier scheme=\"http://www.sec.gov/CIK\">0000000000</xbrli:identifier>\
@@ -1110,17 +1175,20 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
         let dimension = world.dimension_context.dimension.as_deref().unwrap_or("");
         let member = world.dimension_context.member.as_deref().unwrap_or("");
 
-        // Build minimal taxonomy with StatementScenarioAxis
+        // Build minimal taxonomy with StatementScenarioAxis. Stored keys are
+        // canonical expanded names, matching the expanded context values.
         let mut taxonomy = DimensionTaxonomy::new();
-        let mut scenario_domain = Domain::new("us-gaap:ScenarioDomain");
+        let domain_key = test_fixtures::expand_test_qname("us-gaap:ScenarioDomain");
+        let axis_key = test_fixtures::expand_test_qname("us-gaap:StatementScenarioAxis");
+        let mut scenario_domain = Domain::new(domain_key.clone());
         scenario_domain.add_member(DomainMember {
-            qname: "us-gaap:ScenarioActualMember".to_string(),
+            qname: test_fixtures::expand_test_qname("us-gaap:ScenarioActualMember"),
             parent: None,
             order: 1,
             label: None,
         });
         scenario_domain.add_member(DomainMember {
-            qname: "us-gaap:ScenarioForecastMember".to_string(),
+            qname: test_fixtures::expand_test_qname("us-gaap:ScenarioForecastMember"),
             parent: None,
             order: 2,
             label: None,
@@ -1128,14 +1196,11 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
         taxonomy.add_domain(scenario_domain);
 
         taxonomy.add_dimension(Dimension::Explicit {
-            qname: "us-gaap:StatementScenarioAxis".to_string(),
-            default_domain: Some("us-gaap:ScenarioDomain".to_string()),
+            qname: axis_key.clone(),
+            default_domain: Some(domain_key.clone()),
             required: false,
         });
-        taxonomy.dimension_domains.insert(
-            "us-gaap:StatementScenarioAxis".to_string(),
-            "us-gaap:ScenarioDomain".to_string(),
-        );
+        taxonomy.dimension_domains.insert(axis_key, domain_key);
 
         // Build context with dimensional information in scenario
         let mut context = xbrlkit_contexts::Context {
@@ -1610,11 +1675,11 @@ fn handle_then(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
         .text
         .strip_prefix("the explicit dimension should have member \"")
     {
-        let expected = expected.trim_end_matches('"');
+        let expected = test_fixtures::expand_test_qname(expected.trim_end_matches('"'));
         // The explicit member lives in its own field: a later typed value
         // overwrites the shared `member` field, so comparing against it
         // would assert nothing about the explicit member.
-        if world.dimension_context.explicit_member.as_deref() != Some(expected) {
+        if world.dimension_context.explicit_member.as_deref() != Some(expected.as_str()) {
             anyhow::bail!(
                 "expected explicit member {expected:?}, got {:?}",
                 world.dimension_context.explicit_member
@@ -1625,7 +1690,7 @@ fn handle_then(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
             .dimension_context
             .parsed_explicit_members
             .iter()
-            .any(|(_, m)| m == expected)
+            .any(|(_, m)| m == &expected)
         {
             anyhow::bail!(
                 "explicit member {expected:?} missing from parsed context: {:?}",
@@ -2506,19 +2571,24 @@ mod tests {
     use super::*;
 
     fn typed_only_context() -> DimensionContext {
+        let axis = test_fixtures::expand_test_qname("dim:CustomerAxis");
         DimensionContext {
-            dimension: Some("dim:CustomerAxis".to_string()),
+            dimension: Some(axis.clone()),
             member: Some("CUST-12345".to_string()),
-            typed_dimension: Some("dim:CustomerAxis".to_string()),
+            typed_dimension: Some(axis),
             ..DimensionContext::default()
         }
     }
 
     fn mixed_context() -> DimensionContext {
         DimensionContext {
-            dimension: Some("us-gaap:StatementScenarioAxis".to_string()),
-            explicit_member: Some("us-gaap:ScenarioActualMember".to_string()),
-            typed_dimension: Some("dim:ProductAxis".to_string()),
+            dimension: Some(test_fixtures::expand_test_qname(
+                "us-gaap:StatementScenarioAxis",
+            )),
+            explicit_member: Some(test_fixtures::expand_test_qname(
+                "us-gaap:ScenarioActualMember",
+            )),
+            typed_dimension: Some(test_fixtures::expand_test_qname("dim:ProductAxis")),
             member: Some("PROD-789".to_string()),
             ..DimensionContext::default()
         }
@@ -2533,7 +2603,10 @@ mod tests {
         let members = xbrlkit_contexts::get_dimensional_members(contexts[0]);
         assert_eq!(members.len(), 1);
         assert!(members[0].is_typed);
-        assert_eq!(members[0].dimension, "dim:CustomerAxis");
+        assert_eq!(
+            members[0].dimension,
+            test_fixtures::expand_test_qname("dim:CustomerAxis")
+        );
         assert_eq!(members[0].typed_value, Some("CUST-12345".to_string()));
     }
 
@@ -2548,16 +2621,25 @@ mod tests {
             .find(|m| !m.is_typed)
             .expect("explicit member");
         let typed = members.iter().find(|m| m.is_typed).expect("typed member");
-        assert_eq!(explicit.dimension, "us-gaap:StatementScenarioAxis");
-        assert_eq!(explicit.member, "us-gaap:ScenarioActualMember");
-        assert_eq!(typed.dimension, "dim:ProductAxis");
+        assert_eq!(
+            explicit.dimension,
+            test_fixtures::expand_test_qname("us-gaap:StatementScenarioAxis")
+        );
+        assert_eq!(
+            explicit.member,
+            test_fixtures::expand_test_qname("us-gaap:ScenarioActualMember")
+        );
+        assert_eq!(
+            typed.dimension,
+            test_fixtures::expand_test_qname("dim:ProductAxis")
+        );
         assert_eq!(typed.typed_value, Some("PROD-789".to_string()));
     }
 
     #[test]
     fn synthesized_segment_context_places_typed_member_in_segment() {
         let mut ctx = typed_only_context();
-        ctx.typed_dimension = Some("dim:EntityIdentifierAxis".to_string());
+        ctx.typed_dimension = Some(test_fixtures::expand_test_qname("dim:EntityIdentifierAxis"));
         ctx.member = Some("ENT-98765".to_string());
         ctx.typed_in_segment = true;
         let xml = synthesize_dimension_context_xml(&ctx);
@@ -2815,7 +2897,7 @@ mod tests {
         run_given(&mut world, "a context with dimension \"us-gaap:Axis\"");
         assert_eq!(
             world.dimension_context.dimension.as_deref(),
-            Some("us-gaap:Axis")
+            Some(test_fixtures::expand_test_qname("us-gaap:Axis").as_str())
         );
 
         run_given(
@@ -2824,27 +2906,27 @@ mod tests {
         );
         assert_eq!(
             world.dimension_context.dimension.as_deref(),
-            Some("custom:Axis")
+            Some(test_fixtures::expand_test_qname("custom:Axis").as_str())
         );
 
         run_given(&mut world, "the member \"us-gaap:Member\"");
         assert_eq!(
             world.dimension_context.member.as_deref(),
-            Some("us-gaap:Member")
+            Some(test_fixtures::expand_test_qname("us-gaap:Member").as_str())
         );
         assert_eq!(
             world.dimension_context.explicit_member.as_deref(),
-            Some("us-gaap:Member")
+            Some(test_fixtures::expand_test_qname("us-gaap:Member").as_str())
         );
 
         run_given(&mut world, "an invalid member \"custom:BadMember\"");
         assert_eq!(
             world.dimension_context.member.as_deref(),
-            Some("custom:BadMember")
+            Some(test_fixtures::expand_test_qname("custom:BadMember").as_str())
         );
         assert_eq!(
             world.dimension_context.explicit_member.as_deref(),
-            Some("custom:BadMember")
+            Some(test_fixtures::expand_test_qname("custom:BadMember").as_str())
         );
     }
 }

@@ -28,5 +28,9 @@ xbrlkit-stream.workspace = true
 anyhow = "1.0"
 regex = { version = "1.10", optional = true }
 
+[dev-dependencies]
+taxonomy-loader.workspace = true
+tempfile = "3"
+
 [lints]
 workspace = true

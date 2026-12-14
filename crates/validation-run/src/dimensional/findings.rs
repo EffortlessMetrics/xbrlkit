@@ -2,7 +2,11 @@
 //!
 //! All five shapes below mirror the diagnostics the engine has always
 //! emitted (same rule IDs, severities, messages, and member/subject
-//! mapping); they exist so call sites cannot drift apart.
+//! mapping); they exist so call sites cannot drift apart. Dimension and
+//! member names embedded in messages or finding fields are canonical
+//! expanded-name keys (`{namespace}local`) when validation receives canonical
+//! context and taxonomy identities; rule IDs and message templates are
+//! unchanged.
 
 use xbrlkit_report_types::ValidationFinding;
 

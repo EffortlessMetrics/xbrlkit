@@ -10,6 +10,7 @@ use crate::error::TaxonomyLoaderError;
 use crate::xml_util;
 use roxmltree::{Document, Node};
 use std::collections::HashMap;
+use xbrlkit_report_types::ExpandedName;
 use xbrlkit_taxonomy_types::{Domain, DomainMember, Hypercube};
 
 /// Arc role URIs for dimension relationships.
@@ -23,7 +24,7 @@ pub const ARCROLE_NOT_ALL: &str = "http://xbrl.org/int/dim/arcrole/notAll";
 pub fn parse_definition_linkbase(
     content: &str,
     taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
-    canonical_prefixes: &HashMap<String, String>,
+    element_index: &HashMap<String, String>,
 ) -> Result<(), TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
 
@@ -34,7 +35,7 @@ pub fn parse_definition_linkbase(
     // Process all link:definitionLink elements
     for node in doc.root_element().descendants() {
         if node.tag_name().name() == "definitionLink" {
-            parse_definition_link(node, &ns_map, taxonomy, canonical_prefixes);
+            parse_definition_link(node, &ns_map, taxonomy, element_index);
         }
     }
     Ok(())
@@ -45,10 +46,10 @@ fn parse_definition_link(
     link_node: Node<'_, '_>,
     ns_map: &HashMap<String, String>,
     taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
-    canonical_prefixes: &HashMap<String, String>,
+    element_index: &HashMap<String, String>,
 ) {
-    // Collect all locators (xlink:href -> QName mappings)
-    let locators = extract_locators(link_node, ns_map, canonical_prefixes);
+    // Collect all locators (xlink:href -> canonical expanded-name mappings)
+    let locators = extract_locators(link_node, ns_map, element_index);
 
     // Collect all arcs
     for node in link_node.children() {
@@ -59,11 +60,11 @@ fn parse_definition_link(
     }
 }
 
-/// Extracts locator elements mapping xlink:label to `QName`.
+/// Extracts locator elements mapping xlink:label to canonical expanded names.
 fn extract_locators(
     link_node: Node<'_, '_>,
     ns_map: &HashMap<String, String>,
-    canonical_prefixes: &HashMap<String, String>,
+    element_index: &HashMap<String, String>,
 ) -> HashMap<String, String> {
     let mut locators = HashMap::new();
 
@@ -82,7 +83,7 @@ fn extract_locators(
             }
 
             if let (Some(label), Some(href)) = (label, href) {
-                let qname = extract_qname_from_href(href, ns_map, canonical_prefixes);
+                let qname = extract_qname_from_href(href, ns_map, element_index);
                 locators.insert(label.to_string(), qname);
             }
         }
@@ -91,40 +92,37 @@ fn extract_locators(
     locators
 }
 
-/// Extracts `QName` from href like "schema.xsd#us-gaap_StatementTable".
+/// Extracts a canonical expanded-name key from an href like
+/// `schema.xsd#us-gaap_StatementTable` or `schema.xsd#some_element_id`.
 ///
-/// The identity must agree with the schema parser. The fragment prefix is
-/// resolved to a namespace URI, then mapped through the canonical prefixes the
-/// loader learned from the schemas, so a linkbase that declares a different
-/// prefix for the same namespace still yields the schema's identity. The
-/// linkbase's own named prefix and finally the URI's last segment are
-/// fallbacks.
+/// Resolution order:
+/// 1. Look up the fragment as a schema element `id` (or `name`) in the index
+///    built while parsing schemas. This handles IDs that do not encode `QNames`
+///    and IDs whose encoded prefix the linkbase does not declare.
+/// 2. Otherwise fall back to the `prefix_local` convention: resolve the
+///    fragment prefix against the linkbase document's in-scope prefixes and
+///    build the canonical expanded name from the resolved namespace URI.
+/// 3. An unresolvable prefix stays visibly unresolved as `?prefix:local`
+///    rather than pretending to be a namespaced identity.
+///
+/// A fragment with no underscore and no index entry is treated as an
+/// unqualified local name.
 fn extract_qname_from_href(
     href: &str,
     ns_map: &HashMap<String, String>,
-    canonical_prefixes: &HashMap<String, String>,
+    element_index: &HashMap<String, String>,
 ) -> String {
-    // Parse the fragment identifier
     if let Some((_schema, fragment)) = href.split_once('#') {
-        // Fragment is typically the element ID, which often contains the QName
-        // with underscores instead of colons (e.g., "us-gaap_StatementTable")
-        if let Some((prefix, local)) = fragment.split_once('_') {
-            // Map prefix to namespace if available
-            if let Some(ns) = ns_map.get(prefix) {
-                if let Some(canonical) = canonical_prefixes.get(ns) {
-                    return format!("{canonical}:{local}");
-                }
-                let preferred = ns_map
-                    .iter()
-                    .filter(|(candidate, uri)| *uri == ns && !candidate.is_empty())
-                    .map(|(candidate, _)| candidate.as_str())
-                    .min()
-                    .unwrap_or_else(|| ns.split('/').next_back().unwrap_or(prefix));
-                return format!("{preferred}:{local}");
-            }
-            return format!("{prefix}:{local}");
+        if let Some(expanded) = element_index.get(fragment) {
+            return expanded.clone();
         }
-        return fragment.to_string();
+        if let Some((prefix, local)) = fragment.split_once('_') {
+            if let Some(ns) = ns_map.get(prefix) {
+                return ExpandedName::new(ns, local).key();
+            }
+            return format!("?{prefix}:{local}");
+        }
+        return ExpandedName::unqualified(fragment).key();
     }
 
     href.to_string()
@@ -327,19 +325,59 @@ mod tests {
         // The schema calls the namespace `demo`; this linkbase uses `other`.
         let mut ns_map = HashMap::new();
         ns_map.insert("other".to_string(), "http://example.com/demo".to_string());
-        let mut canonical = HashMap::new();
-        canonical.insert("http://example.com/demo".to_string(), "demo".to_string());
+        let element_index = HashMap::new();
 
-        let qname = extract_qname_from_href("schema.xsd#other_ScenarioAxis", &ns_map, &canonical);
-        assert_eq!(qname, "demo:ScenarioAxis");
+        let qname =
+            extract_qname_from_href("schema.xsd#other_ScenarioAxis", &ns_map, &element_index);
+        assert_eq!(qname, "{http://example.com/demo}ScenarioAxis");
     }
 
     #[test]
-    fn locator_falls_back_to_its_own_named_prefix() {
+    fn locator_index_resolves_non_qname_schema_id_first() {
         let mut ns_map = HashMap::new();
         ns_map.insert("other".to_string(), "http://example.com/demo".to_string());
-        let canonical = HashMap::new();
-        let qname = extract_qname_from_href("schema.xsd#other_ScenarioAxis", &ns_map, &canonical);
-        assert_eq!(qname, "other:ScenarioAxis");
+        let mut element_index = HashMap::new();
+        element_index.insert(
+            "non_qname_id".to_string(),
+            "{http://example.com/demo}ScenarioAxis".to_string(),
+        );
+
+        // The fragment does not encode a prefix_local QName, but the index
+        // maps the schema element id to its canonical expanded name.
+        let qname = extract_qname_from_href("schema.xsd#non_qname_id", &ns_map, &element_index);
+        assert_eq!(qname, "{http://example.com/demo}ScenarioAxis");
+    }
+
+    #[test]
+    fn locator_index_beats_prefix_fallback_when_linkbase_lacks_prefix() {
+        let ns_map = HashMap::new();
+        let mut element_index = HashMap::new();
+        element_index.insert(
+            "alpha_ScenarioAxis".to_string(),
+            "{http://example.com/demo}ScenarioAxis".to_string(),
+        );
+
+        let qname =
+            extract_qname_from_href("schema.xsd#alpha_ScenarioAxis", &ns_map, &element_index);
+        assert_eq!(qname, "{http://example.com/demo}ScenarioAxis");
+    }
+
+    #[test]
+    fn locator_unresolved_prefix_fallback_is_explicit() {
+        let ns_map = HashMap::new();
+        let element_index = HashMap::new();
+        let qname =
+            extract_qname_from_href("schema.xsd#unknown_ScenarioAxis", &ns_map, &element_index);
+        assert_eq!(qname, "?unknown:ScenarioAxis");
+    }
+
+    #[test]
+    fn locator_without_fragment_or_match_stays_unqualified() {
+        let ns_map = HashMap::new();
+        let element_index = HashMap::new();
+        assert_eq!(
+            extract_qname_from_href("schema.xsd#LocalOnly", &ns_map, &element_index),
+            "LocalOnly"
+        );
     }
 }
