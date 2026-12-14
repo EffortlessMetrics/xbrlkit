@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Imported element declaration: proves schema imports are followed. -->
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            xmlns:xbrldt="http://xbrl.org/2005/xbrldt"
+            xmlns:demo="http://example.com/demo"
+            targetNamespace="http://example.com/demo"
+            elementFormDefault="qualified">
+  <xsd:element name="SegmentAxis" id="demo_SegmentAxis"
+               substitutionGroup="xbrldt:dimensionItem" type="xsd:string"/>
+</xsd:schema>

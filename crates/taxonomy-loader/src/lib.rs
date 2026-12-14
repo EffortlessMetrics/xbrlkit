@@ -1002,4 +1002,39 @@ mod tests {
             "unsupported URL scheme reached the transport"
         );
     }
+
+    #[test]
+    fn loads_shared_dimension_fixture_with_linkbase() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/synthetic/taxonomy/standard-location-01/schema.xsd");
+        let taxonomy = TaxonomyLoader::new()
+            .load(path.to_string_lossy().as_ref())
+            .expect("load shared fixture");
+
+        assert_eq!(
+            taxonomy.dimension_domains.get("demo:ScenarioAxis"),
+            Some(&"demo:ScenarioDomain".to_string())
+        );
+        let domain = taxonomy.domains.get("demo:ScenarioDomain").expect("domain");
+        assert!(domain.members.contains_key("demo:ScenarioActualMember"));
+        assert!(domain.members.contains_key("demo:ScenarioForecastMember"));
+
+        // The Actual -> Child arc extends the same domain and records the
+        // parent link instead of creating a parentless sibling domain.
+        let child = domain
+            .members
+            .get("demo:ScenarioActualChildMember")
+            .expect("child member");
+        assert_eq!(
+            child.parent.as_deref(),
+            Some("demo:ScenarioActualMember"),
+            "the child member records its parent"
+        );
+        let hosts = taxonomy
+            .domains
+            .iter()
+            .filter(|(_, d)| d.members.contains_key("demo:ScenarioActualChildMember"))
+            .count();
+        assert_eq!(hosts, 1, "a member belongs to exactly one domain");
+    }
 }

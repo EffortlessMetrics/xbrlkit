@@ -217,19 +217,23 @@ fn link_concept_hypercube(
 }
 
 /// Adds a member to a domain.
+///
+/// A `domain-member` arc whose parent is itself a member (an `Actual -> Child`
+/// arc) extends the domain that already contains the parent and records the
+/// parent link. When the parent is not a known member it is treated as the
+/// domain (the usual `Domain -> Member` arc).
 fn add_domain_member(
     taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
     parent_qname: &str,
     member_qname: &str,
     order: i32,
 ) {
-    // Find the domain for this parent
-    // The parent is either a domain or another member
-    // We need to find which domain this belongs to
-
-    // For simplicity, we'll look for a domain that matches the parent
-    // or create one if needed
-    let domain_qname = parent_qname.to_string();
+    let host_domain = taxonomy
+        .domains
+        .iter()
+        .find(|(_, domain)| domain.members.contains_key(parent_qname))
+        .map(|(qname, _)| qname.clone());
+    let domain_qname = host_domain.unwrap_or_else(|| parent_qname.to_string());
 
     let domain = taxonomy
         .domains

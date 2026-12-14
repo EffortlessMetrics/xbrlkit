@@ -31,20 +31,16 @@ pub fn run(repo_root: &Path, grid: &FeatureGrid, tag: &str) -> anyhow::Result<Bd
         .into_iter()
         .map(|scenario| (scenario.scenario_id.clone(), scenario))
         .collect::<BTreeMap<_, _>>();
-    let mut world = World::new(repo_root.to_path_buf(), grid.clone());
     let mut receipt = Receipt::new("scenario.run", tag, RunResult::Success);
     for scenario in &selected {
         let parsed = parsed_by_id
             .get(&scenario.scenario_id)
             .with_context(|| format!("missing parsed feature for {}", scenario.scenario_id))?;
-        world.profile_id = None;
-        world.fixture_dirs.clear();
-        world.execution = None;
-        // Scenario independence: the world is reused across scenarios, but
-        // dimension state must not leak from one scenario into the next (a
-        // stale explicit member would otherwise be asserted against a new
-        // scenario's axis). Each scenario sets its own Given state.
-        world.dimension_context = xbrlkit_bdd_steps::DimensionContext::default();
+        // Scenario isolation: every scenario gets a fresh world. Reusing one
+        // world leaked state (a taxonomy URL from the cache scenario changed
+        // the entrypoint of the following import scenario) and forced manual
+        // resets that were easy to forget.
+        let mut world = World::new(repo_root.to_path_buf(), grid.clone());
         run_scenario(&mut world, scenario, &parsed.steps)?;
         receipt
             .notes
@@ -188,6 +184,28 @@ fn parse_table_row(line: &str) -> Vec<String> {
 mod tests {
     use super::{parse_feature_file, parse_table_row};
     use std::path::Path;
+
+    #[test]
+    fn taxonomy_scenarios_are_isolated_from_each_other() {
+        // The cache scenario sets an entrypoint URL; before the per-scenario
+        // world it leaked into the following import scenario, whose loader had
+        // no offline content. Running the whole requirement in one pass is the
+        // regression control.
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|path| path.parent())
+            .expect("workspace root")
+            .to_path_buf();
+        let grid = xbrlkit_feature_grid::compile(&repo_root).expect("feature grid");
+
+        let run = super::run(&repo_root, &grid, "@REQ-XK-TAXONOMY-LOADER")
+            .expect("taxonomy loader scenarios run in sequence");
+        assert!(
+            run.selected.len() >= 6,
+            "expected the taxonomy loader cohort, got {}",
+            run.selected.len()
+        );
+    }
 
     #[test]
     fn parses_active_scenario_tags_and_steps() {

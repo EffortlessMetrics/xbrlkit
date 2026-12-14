@@ -19,5 +19,8 @@ scenario-contract.workspace = true
 xbrlkit-receipts.workspace = true
 xbrlkit-bdd-steps.workspace = true
 
+[dev-dependencies]
+xbrlkit-feature-grid.workspace = true
+
 [lints]
 workspace = true

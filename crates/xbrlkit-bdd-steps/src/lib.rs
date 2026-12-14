@@ -117,6 +117,14 @@ pub struct TaxonomyLoaderContext {
     pub cache_dir: Option<PathBuf>,
     pub schema_path: Option<String>,
     pub loaded: bool,
+    /// Cache hits observed by the loader for this world.
+    pub cache_hits: Vec<String>,
+    /// Schemas resolved by the loader (imports included).
+    pub schemas_loaded: Vec<String>,
+    /// Entrypoint URL, when the scenario loads over a URL.
+    pub url: Option<String>,
+    /// Generation counter so a re-load is expressed as a new scenario step.
+    pub loads: usize,
 }
 
 impl World {
@@ -149,8 +157,14 @@ impl World {
     /// Points the taxonomy loader at the shared standard-location fixture.
     /// Used by Given steps that need a schema-bearing taxonomy on disk.
     pub fn load_fixture_schema(&mut self) {
-        self.taxonomy_loader_context.schema_path =
-            Some("fixtures/synthetic/taxonomy/standard-location-01/schema.xsd".to_string());
+        // Absolute so the fixture resolves regardless of the process CWD.
+        self.taxonomy_loader_context.schema_path = Some(
+            self.repo_root
+                .join("fixtures/synthetic/taxonomy/standard-location-01/schema.xsd")
+                .to_string_lossy()
+                .to_string(),
+        );
+        self.taxonomy_loader_context.url = None;
         self.taxonomy_loader_context.loader = Some(taxonomy_loader::TaxonomyLoader::new());
     }
 }
@@ -816,19 +830,37 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
     }
 
     if step.text == "a taxonomy URL to load" {
-        // Use a synthetic path that doesn't exist - triggers synthetic taxonomy creation
+        // Real URL-shaped entrypoint served from deterministic offline content,
+        // so the scenario exercises cache behaviour without network access.
+        let url = "https://example.com/remote/schema.xsd".to_string();
+        world.taxonomy_loader_context.url = Some(url);
         world.taxonomy_loader_context.schema_path =
-            Some("fixtures/synthetic/taxonomy/url-test/schema.xsd".to_string());
+            Some("fixtures/synthetic/taxonomy/remote-01/schema.xsd".to_string());
         return Ok(true);
     }
 
     if step.text == "a cache directory is configured" {
         let cache_dir = std::env::temp_dir().join("xbrlkit_taxonomy_cache");
-        // Create the cache directory so it exists for the Then step
         let _ = std::fs::create_dir_all(&cache_dir);
         world.taxonomy_loader_context.cache_dir = Some(cache_dir.clone());
-        world.taxonomy_loader_context.loader =
-            Some(taxonomy_loader::TaxonomyLoader::with_cache_dir(&cache_dir));
+
+        let url = world
+            .taxonomy_loader_context
+            .url
+            .clone()
+            .unwrap_or_else(|| "https://example.com/remote/schema.xsd".to_string());
+        let content = std::fs::read_to_string(
+            world
+                .repo_root
+                .join("fixtures/synthetic/taxonomy/remote-01/schema.xsd"),
+        )
+        .context("remote fixture schema is required by the cache scenario")?;
+
+        world.taxonomy_loader_context.loader = Some(
+            taxonomy_loader::TaxonomyLoader::with_cache_dir_and_offline_content(
+                &cache_dir, url, content,
+            ),
+        );
         return Ok(true);
     }
 
@@ -1349,17 +1381,30 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
             .schema_path
             .clone()
             .context("schema path not set")?;
+        let entrypoint = world
+            .taxonomy_loader_context
+            .url
+            .clone()
+            .unwrap_or(schema_path);
 
-        // For synthetic test schemas that may not exist, create a minimal taxonomy
-        let taxonomy = if schema_path.contains("fixtures/") && !Path::new(&schema_path).exists() {
-            // Create synthetic taxonomy for testing
-            create_synthetic_taxonomy()
-        } else {
-            loader.load(&schema_path)?
-        };
+        // A missing acceptance fixture is an error; never substitute a
+        // fabricated taxonomy for the real production load.
+        let taxonomy = loader
+            .load(&entrypoint)
+            .with_context(|| format!("loading taxonomy entrypoint {entrypoint}"))?;
+
+        let mut cache_hits = loader.cache_hits().into_iter().collect::<Vec<_>>();
+        cache_hits.sort();
+        let mut schemas_loaded = loader.loaded_schemas().into_iter().collect::<Vec<_>>();
+        schemas_loaded.sort();
 
         world.taxonomy_loader_context.taxonomy = Some(taxonomy);
         world.taxonomy_loader_context.loaded = true;
+        world.taxonomy_loader_context.loads += 1;
+        world.taxonomy_loader_context.cache_hits = cache_hits;
+        world.taxonomy_loader_context.schemas_loaded = schemas_loaded;
+        // Keep the loader so a later step can prove the second load is a hit.
+        world.taxonomy_loader_context.loader = Some(loader);
         return Ok(true);
     }
 
@@ -2099,12 +2144,19 @@ fn handle_taxonomy_structure_assertion(world: &World, step: &Step) -> anyhow::Re
             .taxonomy
             .as_ref()
             .context("taxonomy not loaded")?;
-        let has_explicit_with_domain = taxonomy.dimensions.iter().any(|(_, d)| match d {
-            Dimension::Explicit { default_domain, .. } => default_domain.is_some(),
-            Dimension::Typed { .. } => false,
-        });
-        if !has_explicit_with_domain && !taxonomy.dimensions.is_empty() {
-            anyhow::bail!("no explicit dimensions have domains defined");
+        let mut explicit_without_domain = Vec::new();
+        for (qname, dimension) in &taxonomy.dimensions {
+            if matches!(dimension, Dimension::Explicit { .. })
+                && !taxonomy.dimension_domains.contains_key(qname)
+            {
+                explicit_without_domain.push(qname.clone());
+            }
+        }
+        if taxonomy.dimensions.is_empty() {
+            anyhow::bail!("taxonomy defines no dimensions");
+        }
+        if !explicit_without_domain.is_empty() {
+            anyhow::bail!("explicit dimensions without a domain: {explicit_without_domain:?}");
         }
         return Ok(true);
     }
@@ -2208,29 +2260,66 @@ fn handle_taxonomy_structure_assertion(world: &World, step: &Step) -> anyhow::Re
 }
 
 #[allow(clippy::too_many_lines)]
-fn handle_taxonomy_storage_assertion(world: &World, step: &Step) -> anyhow::Result<bool> {
+fn handle_taxonomy_storage_assertion(world: &mut World, step: &Step) -> anyhow::Result<bool> {
     if step.text == "the taxonomy file should be cached" {
         let cache_dir = world
             .taxonomy_loader_context
             .cache_dir
             .as_ref()
             .context("cache directory not configured")?;
-        if !cache_dir.exists() {
-            anyhow::bail!("cache directory does not exist");
+        let entry = std::fs::read_dir(cache_dir)
+            .with_context(|| format!("reading cache directory {}", cache_dir.display()))?
+            .filter_map(Result::ok)
+            .any(|entry| entry.path().is_file());
+        if !entry {
+            anyhow::bail!("no cached taxonomy file exists in {}", cache_dir.display());
         }
         return Ok(true);
     }
 
     if step.text == "subsequent loads should use the cache" {
-        // Requires a second load through the same loader to observe a cache
-        // hit (deferred BDD slice: drive a repeat load, then assert on
-        // TaxonomyLoader::cache_hits).
+        let loader = world
+            .taxonomy_loader_context
+            .loader
+            .take()
+            .context("taxonomy loader not initialized")?;
+        let url = world
+            .taxonomy_loader_context
+            .url
+            .clone()
+            .context("no taxonomy URL was recorded for the cache scenario")?;
+
+        // A second `load` on the same loader must resolve from the cache.
+        let _ = loader.load(&url).context("repeat taxonomy load failed")?;
+        let hits = loader.cache_hits();
+        if !hits.contains(&url) {
+            anyhow::bail!("repeat load of {url} did not hit the cache (hits: {hits:?})");
+        }
+
+        let mut cache_hits = hits.into_iter().collect::<Vec<_>>();
+        cache_hits.sort();
+        world.taxonomy_loader_context.cache_hits = cache_hits;
+        world.taxonomy_loader_context.loads += 1;
+        world.taxonomy_loader_context.loader = Some(loader);
         return Ok(true);
     }
 
     if step.text == "imported schemas should be loaded" {
-        // Requires import-bearing fixtures loaded through the real loader
-        // (deferred BDD slice: assert on TaxonomyLoader::loaded_schemas).
+        let recorded = world
+            .taxonomy_loader_context
+            .schemas_loaded
+            .iter()
+            .any(|loaded| {
+                loaded
+                    .replace('\\', "/")
+                    .ends_with("standard-location-01/imported/schema.xsd")
+            });
+        if !recorded {
+            anyhow::bail!(
+                "the imported schema was not loaded (loaded: {:?})",
+                world.taxonomy_loader_context.schemas_loaded
+            );
+        }
         return Ok(true);
     }
 
@@ -2247,19 +2336,6 @@ fn handle_taxonomy_storage_assertion(world: &World, step: &Step) -> anyhow::Resu
     }
 
     Ok(false)
-}
-
-/// Create a synthetic taxonomy for testing when fixture files don't exist
-fn create_synthetic_taxonomy() -> DimensionTaxonomy {
-    let mut taxonomy = test_fixtures::scenario_taxonomy();
-
-    taxonomy.add_dimension(Dimension::Typed {
-        qname: "dim:CustomerAxis".to_string(),
-        value_type: "xs:string".to_string(),
-        required: false,
-    });
-
-    taxonomy
 }
 
 fn parse_count_suffix(step: &str, prefix: &str, noun_stem: &str) -> Option<usize> {

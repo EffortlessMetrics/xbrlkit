@@ -1786,6 +1786,7 @@ dependencies = [
  "walkdir",
  "xbrlkit-bdd-steps",
  "xbrlkit-cli",
+ "xbrlkit-feature-grid",
  "xbrlkit-receipts",
  "xbrlkit-scenario-contract",
 ]

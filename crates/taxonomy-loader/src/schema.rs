@@ -77,10 +77,25 @@ fn parse_element(
 
     // Check for dimensionItem
     if is_dimension_item(substitution_group, ns_map) {
-        let dimension = Dimension::Explicit {
-            qname,
-            default_domain: None,
-            required: false,
+        // `xbrldt:typedDomainRef` marks a typed dimension; its value space is
+        // the declared value type (or `xs:string` when unconstrained).
+        let typed_domain_ref = node
+            .attributes()
+            .find(|attr| attr.name().ends_with("typedDomainRef"))
+            .map(|attr| attr.value().to_string());
+
+        let dimension = if typed_domain_ref.is_some() {
+            Dimension::Typed {
+                qname,
+                value_type: normalize_xsd_type(type_attr),
+                required: false,
+            }
+        } else {
+            Dimension::Explicit {
+                qname,
+                default_domain: None,
+                required: false,
+            }
         };
         taxonomy.add_dimension(dimension);
     }
@@ -104,6 +119,21 @@ fn is_hypercube_item(substitution_group: &str, ns_map: &HashMap<String, String>)
 fn is_dimension_item(substitution_group: &str, ns_map: &HashMap<String, String>) -> bool {
     resolve_qname(substitution_group, ns_map)
         .is_some_and(|(ns, local)| ns.contains("xbrl.org/2005/xbrldt") && local == "dimensionItem")
+}
+
+/// Normalizes a declared XSD type to the `xs:` prefix used in the taxonomy
+/// model, defaulting to `xs:string` when the schema does not constrain it.
+fn normalize_xsd_type(type_attr: &str) -> String {
+    match type_attr.split_once(':') {
+        Some((prefix, local))
+            if prefix.eq_ignore_ascii_case("xsd") || prefix.eq_ignore_ascii_case("xs") =>
+        {
+            format!("xs:{local}")
+        }
+        Some((prefix, local)) => format!("{prefix}:{local}"),
+        None if type_attr.is_empty() => "xs:string".to_string(),
+        None => format!("xs:{type_attr}"),
+    }
 }
 
 /// Checks if type is xbrli:domainItemType.
@@ -224,5 +254,29 @@ mod tests {
         assert_eq!(refs.len(), 2);
         assert!(refs.iter().any(|r| r.contains("xbrl-instance")));
         assert!(refs.iter().any(|r| r.contains("xbrldt-2005")));
+    }
+
+    #[test]
+    fn parses_typed_dimension_from_the_shared_fixture() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/synthetic/taxonomy/standard-location-01/schema.xsd");
+        let content = std::fs::read_to_string(path).expect("fixture schema");
+        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
+        parse_schema(&content, &mut taxonomy).expect("schema parse");
+
+        match taxonomy.dimensions.get("demo:CustomerAxis") {
+            Some(Dimension::Typed { value_type, .. }) => {
+                assert_eq!(value_type, "xs:string", "typed dimension value space");
+            }
+            other => panic!("expected a typed dimension, got {other:?}"),
+        }
+        assert!(
+            matches!(
+                taxonomy.dimensions.get("demo:ScenarioAxis"),
+                Some(Dimension::Explicit { .. })
+            ),
+            "ScenarioAxis stays explicit"
+        );
+        assert!(taxonomy.hypercubes.contains_key("demo:StatementTable"));
     }
 }
