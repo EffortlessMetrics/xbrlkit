@@ -40,17 +40,19 @@ jobs:
       - run: cargo xtask publish-plan
       - run: cargo audit
       - run: cargo deny check
-      # Publishing stays manual and leaf-first: sibling crates at the new
-      # version must exist on crates.io before dependents can be verified
-      # with `cargo publish --dry-run`. Derive the order (do not hand-edit):
-      #   cargo xtask publish-plan
-      # then per crate in that order:
-      #   cargo publish --dry-run -p <crate>
-      #   cargo publish -p <crate>   # requires CARGO_REGISTRY_TOKEN
-      # Already-published versions are recognized by the registry ("already
-      # exists" errors), so the sequence is resumable crate by crate: skip to
-      # the next crate in the plan. If the registry throttles new crates,
-      # pause and resume from the failed crate.
-      # The GitHub Release itself is a manual follow-up: tag v<version>
-      # (must equal workspace.package.version per the guard above) and use
-      # the CHANGELOG 0.1.0-alpha.2 section as the release notes.
+      # Publication is a manual, separately authorized step on the qualified
+      # source. Cargo 1.92+ supports native multi-package publication with
+      # unpublished sibling dependencies, so no leaf-first loop is needed:
+      #   cargo publish --workspace --dry-run --locked --registry crates-io
+      #   cargo publish --workspace --locked --registry crates-io
+      # Always pass --workspace explicitly (default members are not the
+      # cohort) and assert the expected 11-package set from
+      # `cargo xtask publish-plan`. The upload loop is ordered but not atomic:
+      # after an interruption, verify what exists and resume only the missing
+      # set with -p/--exclude after another dry-run of that remaining set.
+      # crates.io throttles new names; pause until the retry timestamp and
+      # resume; do not treat a propagation timeout as rollback.
+      # After the cohort exists: run a registry-only facade consumer and a
+      # `cargo install xbrlkit-cli --version <version>` smoke, then create the
+      # GitHub Release for the tag (the guard above enforces tag == version)
+      # using the matching CHANGELOG section as notes.

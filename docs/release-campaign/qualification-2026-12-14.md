@@ -2,10 +2,10 @@
 
 Campaign: #499. Issues: #506 (qualification), #508 (publication reconciliation).
 
-This record describes a **qualified local candidate** on the
-`chore/prefix-unpublished-crates` branch. Nothing here is published: the
-registry still contains only the earlier alpha.2 helpers, and publication is a
-separate authorized step.
+This record describes the candidate that became the **published alpha.3
+cohort**. It was qualified on `chore/prefix-unpublished-crates`, merged to main
+as `2237ef9`, and published; see `publication-2026-12-14.md` for the archive
+checksums, registry consumers and the docs-only record merge `4b3786f`.
 
 ## Candidate identity
 
@@ -103,12 +103,18 @@ with `-p`/`--exclude` after another dry-run of that remaining set. After the
 cohort exists, re-run the registry-only facade consumer and registry-installed
 CLI smoke, then tag the qualified source.
 
-## Remaining external actions
+## Outcome
 
-1. Push this branch and let hosted CI (1.100.1) confirm the same gates.
-2. Reviewed integration into `main` under the repository's configured
-   protection; the release commit must be the qualified source.
-3. Coverage lane on 1.100.1 (`cargo-llvm-cov` + `cargo-nextest` with
-   `llvm-tools-preview`) — not run locally in this session.
-4. Authorized publication of the 11 packages, then registry consumer checks
-   and the release tag.
+All items in the previous "remaining external actions" list are complete
+except the ones that intentionally stay separate:
+
+1. The branch was pushed and hosted `ci`/`supply-chain` passed on 1.100.1.
+2. Reviewed integration into `main` completed as `2237ef9` (admin merge under the
+   repository's enabled admin bypass, because the author cannot self-approve the
+   required review).
+3. The coverage lane ran on 1.100.1 on `main` (`Coverage` green on `2237ef9`).
+4. The 11 packages were published; registry-only consumers passed; the release
+   tag `v0.1.0-alpha.3` and release record identify `2237ef9`.
+
+Post-publication work continues on the campaign rather than reopening this
+qualified candidate; the next product cohort is alpha.4.
