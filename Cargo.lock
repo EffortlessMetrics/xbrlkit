@@ -1808,18 +1808,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "xbrlkit-core"
-version = "0.1.0-alpha.2"
-dependencies = [
- "xbrlkit-diff-run",
- "xbrlkit-export-run",
- "xbrlkit-receipt-types",
- "xbrlkit-sec-profile-types",
- "xbrlkit-validation-run",
- "xbrlkit-xbrl-report-types",
-]
-
-[[package]]
 name = "xbrlkit-corpus-fs"
 version = "0.1.0-alpha.2"
 dependencies = [
@@ -1973,6 +1961,18 @@ version = "0.1.0-alpha.2"
 [[package]]
 name = "xbrlkit-render-md"
 version = "0.1.0-alpha.2"
+
+[[package]]
+name = "xbrlkit-rs"
+version = "0.1.0-alpha.2"
+dependencies = [
+ "xbrlkit-diff-run",
+ "xbrlkit-export-run",
+ "xbrlkit-receipt-types",
+ "xbrlkit-sec-profile-types",
+ "xbrlkit-validation-run",
+ "xbrlkit-xbrl-report-types",
+]
 
 [[package]]
 name = "xbrlkit-scenario-contract"

@@ -115,7 +115,7 @@ xbrlkit-bdd = { version = "0.1.0-alpha.2", path = "crates/xbrlkit-bdd" }
 xbrlkit-bdd-steps = { version = "0.1.0-alpha.2", path = "crates/xbrlkit-bdd-steps" }
 xbrlkit-cli = { version = "0.1.0-alpha.2", path = "crates/xbrlkit-cli" }
 xbrlkit-conform = { version = "0.1.0-alpha.2", path = "crates/xbrlkit-conform" }
-xbrlkit-core = { version = "0.1.0-alpha.2", path = "crates/xbrlkit-core" }
+xbrlkit-rs = { version = "0.1.0-alpha.2", path = "crates/xbrlkit-core" }
 xbrlkit-feature-grid = { version = "0.1.0-alpha.2", path = "crates/xbrlkit-feature-grid" }
 xbrlkit-interop-tests = { version = "0.1.0-alpha.2", path = "crates/xbrlkit-interop-tests" }
 xbrlkit-test-grid = { version = "0.1.0-alpha.2", path = "crates/xbrlkit-test-grid" }

@@ -1,4 +1,4 @@
-//! Facade crate for xbrlkit.
+//! Facade crate for `XBRLKit` (published as `xbrlkit-rs`).
 
 pub use diff_run::*;
 pub use export_run::*;

@@ -73,21 +73,57 @@ pub struct UnitRules {
     pub per_share_concepts: Vec<String>,
 }
 
+/// The five profile-pack documents, as strings. Filesystem loading reads
+/// them from `<root>/profiles/<id>/`; packaged environments (installed CLI)
+/// supply them via `include_str!` instead.
+pub struct ProfileFiles<'a> {
+    pub profile_yaml: &'a str,
+    pub inline_rules_yaml: &'a str,
+    pub accepted_taxonomies_yaml: &'a str,
+    pub edgartaxonomies_xml: &'a str,
+    pub required_facts_yaml: &'a str,
+}
+
+/// Assembles a [`ProfilePack`] from already-loaded documents. Single
+/// implementation behind both the workspace-file loader and embedded
+/// (packaged) loading, so the two paths cannot drift in behavior.
+pub fn load_profile_from_strs(
+    files: &ProfileFiles<'_>,
+    profile_id: &str,
+) -> anyhow::Result<ProfilePack> {
+    let mut profile: ProfilePack = serde_yaml::from_str(files.profile_yaml)
+        .with_context(|| format!("parsing {profile_id}"))?;
+    profile.inline_rules = parse_yaml(files.inline_rules_yaml, profile_id)?;
+    profile.accepted_taxonomies = parse_yaml(files.accepted_taxonomies_yaml, profile_id)?;
+    profile.standard_taxonomy_uris =
+        extract_attribute_values(files.edgartaxonomies_xml, "namespace");
+    profile.required_facts = parse_yaml::<RequiredFactsFile>(files.required_facts_yaml, profile_id)
+        .map(|f| f.required_facts)
+        .unwrap_or_default();
+    Ok(profile)
+}
+
 pub fn load_profile_from_workspace(root: &Path, profile_id: &str) -> anyhow::Result<ProfilePack> {
     let profile_dir = profile_dir(root, profile_id);
-    let profile_yaml = std::fs::read_to_string(profile_dir.join("profile.yaml"))
-        .with_context(|| format!("reading profile pack {profile_id}"))?;
-    let mut profile: ProfilePack =
-        serde_yaml::from_str(&profile_yaml).with_context(|| format!("parsing {profile_id}"))?;
-    profile.inline_rules = read_yaml(&profile_dir.join("inline_rules.yaml"))?;
-    profile.accepted_taxonomies = read_yaml(&profile_dir.join("accepted_taxonomies.yaml"))?;
-    profile.standard_taxonomy_uris =
-        read_standard_taxonomy_uris(&profile_dir.join("edgartaxonomies.xml"))?;
-    profile.required_facts =
-        read_yaml::<RequiredFactsFile>(&profile_dir.join("required_facts.yaml"))
-            .map(|f| f.required_facts)
-            .unwrap_or_default();
-    Ok(profile)
+    let read = |name: &str| {
+        std::fs::read_to_string(profile_dir.join(name))
+            .with_context(|| format!("reading profile pack {profile_id}"))
+    };
+    let profile_yaml = read("profile.yaml")?;
+    let inline_rules_yaml = read("inline_rules.yaml")?;
+    let accepted_taxonomies_yaml = read("accepted_taxonomies.yaml")?;
+    let edgartaxonomies_xml = read("edgartaxonomies.xml")?;
+    let required_facts_yaml = read("required_facts.yaml")?;
+    load_profile_from_strs(
+        &ProfileFiles {
+            profile_yaml: &profile_yaml,
+            inline_rules_yaml: &inline_rules_yaml,
+            accepted_taxonomies_yaml: &accepted_taxonomies_yaml,
+            edgartaxonomies_xml: &edgartaxonomies_xml,
+            required_facts_yaml: &required_facts_yaml,
+        },
+        profile_id,
+    )
 }
 
 #[must_use]
@@ -99,19 +135,11 @@ pub fn profile_dir(root: &Path, profile_id: &str) -> PathBuf {
     dir
 }
 
-fn read_yaml<T>(path: &Path) -> anyhow::Result<T>
+fn parse_yaml<T>(text: &str, origin: &str) -> anyhow::Result<T>
 where
     T: for<'de> Deserialize<'de> + Default,
 {
-    let bytes =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    serde_yaml::from_str(&bytes).with_context(|| format!("parsing {}", path.display()))
-}
-
-fn read_standard_taxonomy_uris(path: &Path) -> anyhow::Result<Vec<String>> {
-    let xml =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    Ok(extract_attribute_values(&xml, "namespace"))
+    serde_yaml::from_str(text).with_context(|| format!("parsing {origin}"))
 }
 
 fn extract_attribute_values(xml: &str, attribute: &str) -> Vec<String> {

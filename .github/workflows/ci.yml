@@ -24,6 +24,7 @@ jobs:
       - run: cargo build --workspace --locked
       - run: cargo xtask alpha-check
       - run: cargo xtask package-check
+      - run: cargo xtask publish-plan
       - run: cargo test --workspace --locked
 
   supply-chain:

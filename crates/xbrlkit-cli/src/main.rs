@@ -3,7 +3,9 @@
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use sec_profile_types::{ProfilePack, load_profile_from_workspace};
+use sec_profile_types::{
+    ProfileFiles, ProfilePack, load_profile_from_strs, load_profile_from_workspace,
+};
 use std::path::{Path, PathBuf};
 use validation_run::validate_html_members;
 use xbrl_contexts::{Period, get_dimensional_members, parse_contexts};
@@ -166,7 +168,41 @@ fn workspace_root() -> &'static Path {
 }
 
 fn load_profile(profile_id: &str) -> anyhow::Result<ProfilePack> {
-    load_profile_from_workspace(workspace_root(), profile_id)
+    let workspace_dir = sec_profile_types::profile_dir(workspace_root(), profile_id);
+    // Filesystem first: workspace checkouts and explicit profile directories
+    // keep working exactly as before.
+    if workspace_dir.join("profile.yaml").exists() {
+        return load_profile_from_workspace(workspace_root(), profile_id);
+    }
+    // Installed environment: the binary runs outside any workspace checkout,
+    // so fall back to the profile snapshot packaged inside this crate.
+    load_embedded_profile(profile_id).with_context(|| {
+        format!(
+            "profile pack {profile_id} is not available outside a workspace checkout \
+             (no {} and no packaged snapshot)",
+            workspace_dir.display()
+        )
+    })
+}
+
+/// Profile packs shipped inside the CLI package so an installed binary works
+/// without a workspace checkout. The snapshots mirror
+/// `profiles/<id>/` at the workspace root; `embedded_profile_matches_workspace`
+/// fails the build if they drift.
+fn load_embedded_profile(profile_id: &str) -> anyhow::Result<ProfilePack> {
+    const OPCO: ProfileFiles<'static> = ProfileFiles {
+        profile_yaml: include_str!("../profiles/sec/efm-77/opco/profile.yaml"),
+        inline_rules_yaml: include_str!("../profiles/sec/efm-77/opco/inline_rules.yaml"),
+        accepted_taxonomies_yaml: include_str!(
+            "../profiles/sec/efm-77/opco/accepted_taxonomies.yaml"
+        ),
+        edgartaxonomies_xml: include_str!("../profiles/sec/efm-77/opco/edgartaxonomies.xml"),
+        required_facts_yaml: include_str!("../profiles/sec/efm-77/opco/required_facts.yaml"),
+    };
+    match profile_id {
+        "sec/efm-77/opco" => load_profile_from_strs(&OPCO, profile_id),
+        _ => anyhow::bail!("no packaged snapshot for profile pack {profile_id}"),
+    }
 }
 
 fn print_validation_summary(profile: &ProfilePack, run: &validation_run::ValidationRun) {
@@ -221,5 +257,62 @@ fn print_taxonomy_summary(taxonomy: &taxonomy_dimensions::DimensionTaxonomy) {
             "  concept-hypercube associations: {}",
             taxonomy.concept_hypercubes.len()
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{load_embedded_profile, workspace_root};
+    use std::path::Path;
+
+    /// The packaged profile snapshots must match the workspace sources.
+    /// Skipped file-by-file when the workspace checkout is absent (e.g. when
+    /// building from a published crate), where the snapshot is authoritative.
+    #[test]
+    fn embedded_profile_matches_workspace() {
+        let cases = [
+            "profile.yaml",
+            "inline_rules.yaml",
+            "accepted_taxonomies.yaml",
+            "edgartaxonomies.xml",
+            "required_facts.yaml",
+        ];
+        for name in cases {
+            let workspace_path = workspace_root()
+                .join("profiles")
+                .join("sec")
+                .join("efm-77")
+                .join("opco")
+                .join(name);
+            if !workspace_path.exists() {
+                continue;
+            }
+            let workspace_bytes = std::fs::read(&workspace_path).expect("read workspace profile");
+            let packaged_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("profiles")
+                .join("sec")
+                .join("efm-77")
+                .join("opco")
+                .join(name);
+            let packaged_bytes = std::fs::read(&packaged_path).expect("read packaged profile");
+            assert_eq!(
+                workspace_bytes, packaged_bytes,
+                "packaged snapshot {name} drifted from workspace source"
+            );
+        }
+    }
+
+    /// The embedded snapshot must assemble into the same pack as the
+    /// filesystem loader produces.
+    #[test]
+    fn embedded_profile_loads_like_workspace() {
+        if !workspace_root().join("profiles").exists() {
+            return;
+        }
+        let from_files =
+            sec_profile_types::load_profile_from_workspace(workspace_root(), "sec/efm-77/opco")
+                .expect("load workspace profile");
+        let embedded = load_embedded_profile("sec/efm-77/opco").expect("load embedded profile");
+        assert_eq!(from_files, embedded);
     }
 }

@@ -14,7 +14,10 @@
 - Prefixed the remaining publishable crates (`xbrlkit-receipt-types`, `xbrlkit-ixhtml-scan`, `xbrlkit-edgar-identity`, `xbrlkit-calc11`, `xbrlkit-corpus-fs`, `xbrlkit-archive-zip`), inherited `repository`/`rust-version`/`authors` across crates, and fixed the workspace-only `xbrlkit-scenario-contract` README.
 - Added `cargo xtask package-check` and CI coverage to keep publishable crates packaging cleanly for crates.io.
 - Switched internal workspace dependencies to inherited workspace entries so packaged manifests carry registry-compatible versions.
-- Marked workspace-only tooling crates, scenario crates, and the workspace-bound CLI as `publish = false`.
+- Renamed the library facade `xbrlkit-core` to `xbrlkit-rs` (public library name `xbrlkit_rs`); the `crates/xbrlkit-core` directory is unchanged and the workspace dependency key follows the new package name.
+- Made the CLI publishable: the `sec/efm-77/opco` profile pack ships inside the `xbrlkit-cli` package and is embedded as a fallback, so an installed binary works outside a workspace checkout (workspace checkouts keep using `profiles/` directly; a drift test keeps the snapshot in sync).
+- Marked workspace-only tooling crates and test harnesses as `publish = false`; every production microcrate (including the CLI and facade) is publishable with no unpublished workspace dependencies in its closure.
+- Added `cargo xtask publish-plan` (leaf-first crates.io publication order from the real dependency graph) and namespace/closure gates to `cargo xtask package-check`: every publishable crate must carry the `xbrlkit-` prefix.
 
 ## 0.1.0-alpha.1 - 2026-03-17
 

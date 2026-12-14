@@ -2156,7 +2156,7 @@
       "module": "FEAT-XK-WORKFLOW-PACKAGE:package-check",
       "crates": [
         "xtask",
-        "xbrlkit-core"
+        "xbrlkit-rs"
       ],
       "fixtures": [],
       "profile_pack": null,
