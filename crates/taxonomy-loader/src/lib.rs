@@ -99,31 +99,28 @@ impl reqwest::dns::Resolve for PublicOnlyResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         let host = name.as_str().to_owned();
         Box::pin(async move {
-            use std::net::ToSocketAddrs;
             let to_error = |message: String| -> Box<dyn std::error::Error + Send + Sync> {
                 Box::new(std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
                     message,
                 ))
             };
-            // Resolution runs on the runtime's bounded blocking pool, never on
+            // Resolution runs on the shared bounded resolver service, never on
             // the async runtime thread, and the caller stops waiting after the
             // deadline. `getaddrinfo` itself is not cancellable, so the worker
-            // may finish later; the pool bounds concurrent workers and the
-            // deadline bounds how long a fetch can be held. Timeout fails the
-            // lookup closed.
-            let lookup_host = host.clone();
-            let lookup = tokio::task::spawn_blocking(move || {
-                (lookup_host.as_str(), 0_u16)
-                    .to_socket_addrs()
-                    .map(Iterator::collect::<Vec<_>>)
-            });
-            let resolved = tokio::time::timeout(DNS_RESOLVE_TIMEOUT, lookup)
+            // may finish later; the service bounds concurrent workers and
+            // queued work, and the deadline bounds how long a fetch can be
+            // held. Timeout and saturation fail the lookup closed.
+            let addrs = resolve_async(&host, 0, DNS_RESOLVE_TIMEOUT)
                 .await
-                .map_err(|_| to_error(format!("taxonomy DNS resolution timed out for {host}")))?
-                .map_err(|e| to_error(format!("taxonomy DNS task failed for {host}: {e}")))?;
-            let addrs = resolved
-                .map_err(|e| to_error(format!("taxonomy DNS resolution failed for {host}: {e}")))?;
+                .map_err(|e| {
+                    let message = if e.kind() == std::io::ErrorKind::TimedOut {
+                        e.to_string()
+                    } else {
+                        format!("taxonomy DNS resolution failed for {host}: {e}")
+                    };
+                    to_error(message)
+                })?;
 
             let public: Vec<std::net::SocketAddr> = addrs
                 .into_iter()
@@ -141,7 +138,6 @@ impl reqwest::dns::Resolve for PublicOnlyResolver {
 }
 
 /// Upper bound for any single DNS resolution performed by the loader.
-/// Upper bound for any single DNS resolution performed by the loader.
 const DNS_RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Fixed resolver worker count; lookups beyond this queue up rather than
 /// spawning unbounded threads when DNS stalls.
@@ -149,9 +145,44 @@ const DNS_WORKERS: usize = 2;
 const DNS_QUEUE: usize = 32;
 
 type ResolveOutcome = std::io::Result<Vec<std::net::SocketAddr>>;
-type ResolveJob = (String, u16, std::sync::mpsc::Sender<ResolveOutcome>);
 
-/// Bounded resolver pool shared by all loaders in the process.
+enum ResolveResponder {
+    Sync(std::sync::mpsc::Sender<ResolveOutcome>),
+    #[cfg_attr(not(feature = "http"), allow(dead_code))]
+    Async(tokio::sync::oneshot::Sender<ResolveOutcome>),
+}
+
+struct ResolveJob {
+    host: String,
+    port: u16,
+    responder: ResolveResponder,
+}
+
+#[cfg(test)]
+type TestResolverFn = dyn Fn(&str, u16) -> ResolveOutcome + Send + Sync;
+
+#[cfg(test)]
+static TEST_RESOLVER: std::sync::Mutex<Option<std::sync::Arc<TestResolverFn>>> =
+    std::sync::Mutex::new(None);
+
+fn resolve_host(host: &str, port: u16) -> ResolveOutcome {
+    #[cfg(test)]
+    {
+        let resolver = TEST_RESOLVER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(resolver) = resolver {
+            return resolver(host, port);
+        }
+    }
+    (host, port)
+        .to_socket_addrs()
+        .map(Iterator::collect::<Vec<_>>)
+}
+
+/// Bounded resolver service shared by the synchronous preflight and the
+/// connect-time HTTP resolver across the whole process.
 ///
 /// A stalled `getaddrinfo` cannot be cancelled portably, so the bound is on
 /// worker lifetime and queued work: two long-lived workers, a bounded queue,
@@ -171,13 +202,23 @@ fn dns_pool() -> &'static std::sync::mpsc::SyncSender<ResolveJob> {
                         let guard = rx.lock().expect("dns queue mutex");
                         guard.recv()
                     };
-                    let Ok((host, port, respond)) = job else {
+                    let Ok(ResolveJob {
+                        host,
+                        port,
+                        responder,
+                    }) = job
+                    else {
                         return;
                     };
-                    let outcome = (host.as_str(), port)
-                        .to_socket_addrs()
-                        .map(Iterator::collect::<Vec<_>>);
-                    let _ = respond.send(outcome);
+                    let outcome = resolve_host(&host, port);
+                    match responder {
+                        ResolveResponder::Sync(tx) => {
+                            let _ = tx.send(outcome);
+                        }
+                        ResolveResponder::Async(tx) => {
+                            let _ = tx.send(outcome);
+                        }
+                    }
                 }
             });
         }
@@ -185,10 +226,44 @@ fn dns_pool() -> &'static std::sync::mpsc::SyncSender<ResolveJob> {
     })
 }
 
-fn resolve_bounded(host: &str, port: u16, timeout: Duration) -> Option<ResolveOutcome> {
+fn submit(host: &str, port: u16, responder: ResolveResponder) -> bool {
+    dns_pool()
+        .try_send(ResolveJob {
+            host: host.to_owned(),
+            port,
+            responder,
+        })
+        .is_ok()
+}
+
+fn resolve_blocking(host: &str, port: u16, timeout: Duration) -> Option<ResolveOutcome> {
     let (tx, rx) = std::sync::mpsc::channel();
-    dns_pool().try_send((host.to_string(), port, tx)).ok()?;
+    if !submit(host, port, ResolveResponder::Sync(tx)) {
+        return None;
+    }
     rx.recv_timeout(timeout).ok()
+}
+
+#[cfg_attr(not(feature = "http"), allow(dead_code))]
+async fn resolve_async(host: &str, port: u16, timeout: Duration) -> ResolveOutcome {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if !submit(host, port, ResolveResponder::Async(tx)) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::WouldBlock,
+            format!("taxonomy DNS resolver queue is full for {host}"),
+        ));
+    }
+    match tokio::time::timeout(timeout, rx).await {
+        Ok(Ok(outcome)) => outcome,
+        Ok(Err(_)) => Err(std::io::Error::new(
+            std::io::ErrorKind::BrokenPipe,
+            format!("taxonomy DNS resolver dropped job for {host}"),
+        )),
+        Err(_) => Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            format!("taxonomy DNS resolution timed out for {host}"),
+        )),
+    }
 }
 
 /// Runs blocking work on a helper thread and gives up after `timeout`.
@@ -210,7 +285,7 @@ fn run_with_deadline<T: Send + 'static>(
 /// Fail closed: resolution error, timeout and queue saturation are all treated
 /// as rejections, so a fetch never proceeds without a completed address check.
 fn resolves_to_non_public(host: &str, port: u16) -> bool {
-    match resolve_bounded(host, port, DNS_RESOLVE_TIMEOUT) {
+    match resolve_blocking(host, port, DNS_RESOLVE_TIMEOUT) {
         Some(Ok(addrs)) => addrs.iter().any(|addr| is_non_public_ip(addr.ip())),
         Some(Err(_)) | None => true,
     }
@@ -304,6 +379,15 @@ fn redacted_url(url: &url::Url) -> String {
     sanitized.to_string()
 }
 
+/// Scrubs the raw URL from a diagnostic, replacing it with its redacted form.
+fn scrub_url_from_message(message: &str, raw_url: &str) -> String {
+    let safe_url = raw_url.parse::<url::Url>().map_or_else(
+        |_| "<invalid url>".to_string(),
+        |parsed| redacted_url(&parsed),
+    );
+    message.replace(raw_url, &safe_url)
+}
+
 fn validate_allowlist(url: &url::Url, host: &str) -> Result<(), TaxonomyLoaderError> {
     let configured = std::env::var("XBRLKIT_TAXONOMY_ALLOWED_HOSTS").ok();
     validate_allowlist_value(url, host, configured.as_deref())
@@ -357,7 +441,11 @@ struct ReqwestTransport {
 #[cfg(feature = "http")]
 impl HttpTransport for ReqwestTransport {
     fn fetch(&self, url: &str) -> Result<HttpResponse, String> {
-        let response = self.client.get(url).send().map_err(|e| e.to_string())?;
+        let response = self
+            .client
+            .get(url)
+            .send()
+            .map_err(|e| scrub_url_from_message(&e.without_url().to_string(), url))?;
         let status = response.status();
         let status_text = status.to_string();
         let status_code = status.as_u16();
@@ -659,20 +747,16 @@ impl TaxonomyLoader {
             return Ok(content);
         }
 
-        // Ensure we have an HTTP transport.
+        let safe_url = redacted_url(&parsed_url);
+
+        // Offline and feature checks run before any network DNS preflight, so
+        // a build without HTTP support never resolves an uncached remote URL.
         if self.offline {
             return Err(TaxonomyLoaderError::HttpError(
-                redacted_url(&parsed_url),
+                safe_url,
                 "network access disabled by the offline policy".into(),
             ));
         }
-        // Network stage: DNS is resolved only when a fetch is actually needed.
-        // An explicitly injected transport is the trust boundary (test doubles
-        // and embedders), so the built-client preflight does not run for it.
-        if self.http_transport.is_none() {
-            validate_remote_url_dns(&parsed_url)?;
-        }
-        let safe_url = redacted_url(&parsed_url);
         let transport = self
             .http_transport
             .clone()
@@ -684,10 +768,17 @@ impl TaxonomyLoader {
                 )
             })?;
 
+        // Network stage: DNS is resolved only when a fetch is actually needed.
+        // An explicitly injected transport is the trust boundary (test doubles
+        // and embedders), so the built-client preflight does not run for it.
+        if self.http_transport.is_none() {
+            validate_remote_url_dns(&parsed_url)?;
+        }
+
         // Fetch content via the configured transport (or its test double).
         // Transport messages can embed the raw URL; scrub it before surfacing.
         let response = transport.fetch(url).map_err(|error| {
-            TaxonomyLoaderError::HttpError(safe_url.clone(), error.replace(url, &safe_url))
+            TaxonomyLoaderError::HttpError(safe_url.clone(), scrub_url_from_message(&error, url))
         })?;
 
         // Check for HTTP errors
@@ -779,7 +870,7 @@ impl TaxonomyLoader {
             Err(e) => {
                 return Err(TaxonomyLoaderError::HttpError(
                     safe_url.clone(),
-                    e.to_string(),
+                    scrub_url_from_message(&e.without_url().to_string(), url),
                 ));
             }
             Ok(_) => {}
@@ -882,6 +973,49 @@ mod tests {
             http_transport: Some(transport),
             offline: false,
             element_index: std::cell::RefCell::new(HashMap::new()),
+        }
+    }
+
+    static RESOLVER_TEST_SERIAL: Mutex<()> = Mutex::new(());
+
+    struct ResolverOverrideGuard {
+        _serial: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl ResolverOverrideGuard {
+        fn install(resolver: impl Fn(&str, u16) -> ResolveOutcome + Send + Sync + 'static) -> Self {
+            let serial = RESOLVER_TEST_SERIAL
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *TEST_RESOLVER
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some(std::sync::Arc::new(resolver));
+            Self { _serial: serial }
+        }
+    }
+
+    impl Drop for ResolverOverrideGuard {
+        fn drop(&mut self) {
+            *TEST_RESOLVER
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        }
+    }
+
+    fn public_test_addr() -> std::net::SocketAddr {
+        "93.184.216.34:443".parse().expect("test socket address")
+    }
+
+    fn wait_until_released(gate: &(Mutex<bool>, std::sync::Condvar)) {
+        let (lock, ready) = gate;
+        let mut released = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while !*released {
+            released = ready
+                .wait(released)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
         }
     }
 
@@ -1482,6 +1616,223 @@ mod tests {
             7
         });
         assert_eq!(slow, None, "a stalled lookup must hit the deadline");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn resolver_fast_lookup_returns_addresses() {
+        let expected = public_test_addr();
+        let _guard = ResolverOverrideGuard::install(move |host, port| {
+            assert_eq!(host, "example.com");
+            assert_eq!(port, 443);
+            Ok(vec![expected])
+        });
+
+        let sync_outcome = resolve_blocking("example.com", 443, Duration::from_secs(1))
+            .expect("fast sync lookup")
+            .expect("sync addresses");
+        assert_eq!(sync_outcome, vec![expected]);
+
+        let async_outcome = resolve_async("example.com", 443, Duration::from_secs(1))
+            .await
+            .expect("fast async lookup");
+        assert_eq!(async_outcome, vec![expected]);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn resolver_slow_lookup_times_out_within_deadline() {
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let _guard = ResolverOverrideGuard::install(move |_, _| {
+            std::thread::sleep(Duration::from_millis(500));
+            let _ = done_tx.send(());
+            Ok(vec![public_test_addr()])
+        });
+
+        let started = std::time::Instant::now();
+        assert!(
+            resolve_blocking("slow.example", 443, Duration::from_millis(40)).is_none(),
+            "slow sync lookup must time out"
+        );
+        assert!(started.elapsed() < Duration::from_millis(300));
+
+        let started = std::time::Instant::now();
+        let error = resolve_async("slow.example", 443, Duration::from_millis(40))
+            .await
+            .expect_err("slow async lookup must time out");
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_millis(300));
+
+        done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("sync worker finished");
+        done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("async worker finished");
+    }
+
+    #[test]
+    fn resolver_saturation_fails_closed_without_spawning_workers() {
+        let gate = std::sync::Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let worker_gate = std::sync::Arc::clone(&gate);
+        let (started_tx, started_rx) = std::sync::mpsc::channel::<()>();
+        let _guard = ResolverOverrideGuard::install(move |_, _| {
+            let _ = started_tx.send(());
+            wait_until_released(&worker_gate);
+            Ok(vec![public_test_addr()])
+        });
+
+        let mut receivers = Vec::new();
+        for _ in 0..DNS_WORKERS {
+            let (tx, rx) = std::sync::mpsc::channel();
+            assert!(submit("blocked.example", 443, ResolveResponder::Sync(tx)));
+            receivers.push(rx);
+        }
+        for _ in 0..DNS_WORKERS {
+            started_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("worker entered override");
+        }
+
+        for _ in 0..DNS_QUEUE {
+            let (tx, rx) = std::sync::mpsc::channel();
+            assert!(submit("queued.example", 443, ResolveResponder::Sync(tx)));
+            receivers.push(rx);
+        }
+        let (overflow_tx, _overflow_rx) = std::sync::mpsc::channel();
+        assert!(
+            !submit("overflow.example", 443, ResolveResponder::Sync(overflow_tx)),
+            "a saturated queue must fail closed"
+        );
+
+        {
+            let (lock, ready) = &*gate;
+            *lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+            ready.notify_all();
+        }
+        for rx in receivers {
+            let outcome = rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("worker response");
+            assert!(outcome.is_ok());
+        }
+    }
+
+    #[test]
+    fn resolver_teardown_ignores_dropped_receivers() {
+        let gate = std::sync::Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let worker_gate = std::sync::Arc::clone(&gate);
+        let (started_tx, started_rx) = std::sync::mpsc::channel::<()>();
+        let _guard = ResolverOverrideGuard::install(move |_, _| {
+            let _ = started_tx.send(());
+            wait_until_released(&worker_gate);
+            Ok(vec![public_test_addr()])
+        });
+
+        let (sync_tx, sync_rx) = std::sync::mpsc::channel();
+        assert!(submit(
+            "drop-sync.example",
+            443,
+            ResolveResponder::Sync(sync_tx)
+        ));
+        let (async_tx, async_rx) = tokio::sync::oneshot::channel();
+        assert!(submit(
+            "drop-async.example",
+            443,
+            ResolveResponder::Async(async_tx)
+        ));
+        for _ in 0..DNS_WORKERS {
+            started_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("worker entered override");
+        }
+        drop(sync_rx);
+        drop(async_rx);
+        {
+            let (lock, ready) = &*gate;
+            *lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+            ready.notify_all();
+        }
+
+        let (first_tx, first_rx) = std::sync::mpsc::channel();
+        let (second_tx, second_rx) = std::sync::mpsc::channel();
+        assert!(submit(
+            "after-teardown-1.example",
+            443,
+            ResolveResponder::Sync(first_tx)
+        ));
+        assert!(submit(
+            "after-teardown-2.example",
+            443,
+            ResolveResponder::Sync(second_tx)
+        ));
+        assert!(
+            first_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("worker response after dropped receiver")
+                .is_ok()
+        );
+        assert!(
+            second_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("second worker response after dropped receiver")
+                .is_ok()
+        );
+    }
+
+    #[cfg(not(feature = "http"))]
+    #[test]
+    fn http_disabled_uncached_remote_url_does_not_resolve_dns() {
+        let _guard = ResolverOverrideGuard::install(|_, _| {
+            panic!("DNS resolver must not run when HTTP support is disabled")
+        });
+        let loader = TaxonomyLoader::new();
+        let error = loader
+            .fetch_url("https://example.com/uncached-schema.xsd?token=secret")
+            .expect_err("http-disabled fetch must fail");
+        assert!(
+            matches!(
+                error,
+                TaxonomyLoaderError::HttpError(ref url, ref message)
+                    if url == "https://example.com/uncached-schema.xsd"
+                        && message.contains("HTTP support is disabled")
+            ),
+            "expected disabled-HTTP error, got {error:?}"
+        );
+    }
+
+    #[test]
+    fn offline_uncached_remote_url_does_not_resolve_dns() {
+        let _guard = ResolverOverrideGuard::install(|_, _| {
+            panic!("DNS resolver must not run under the offline policy")
+        });
+        let loader = TaxonomyLoader::offline();
+        let error = loader
+            .fetch_url("https://example.com/uncached-offline.xsd?token=secret")
+            .expect_err("offline fetch must fail");
+        assert!(
+            matches!(
+                error,
+                TaxonomyLoaderError::HttpError(ref url, ref message)
+                    if url == "https://example.com/uncached-offline.xsd"
+                        && message.contains("offline policy")
+            ),
+            "expected offline-policy error, got {error:?}"
+        );
+    }
+
+    #[test]
+    fn transport_error_scrub_hides_credentials_and_query() {
+        let raw = "https://user:secret@example.com/tax.xsd?token=abc";
+        let scrubbed = scrub_url_from_message(&format!("request to {raw} failed"), raw);
+        assert!(!scrubbed.contains("secret"), "password leaked: {scrubbed}");
+        assert!(!scrubbed.contains("token"), "query leaked: {scrubbed}");
+        assert!(
+            scrubbed.contains("https://example.com/tax.xsd"),
+            "redacted URL missing: {scrubbed}"
+        );
     }
 
     #[test]
