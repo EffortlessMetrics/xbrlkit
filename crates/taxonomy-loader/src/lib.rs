@@ -408,10 +408,10 @@ pub struct TaxonomyLoader {
     /// Runtime network policy: when true, URL fetches fail instead of
     /// opening a socket (cache and offline content still resolve).
     offline: bool,
-    /// Canonical prefix per namespace URI, learned from loaded schemas so
-    /// linkbase locators resolve to the same identity regardless of the prefix
-    /// the linkbase document happens to declare.
-    canonical_prefixes: std::cell::RefCell<HashMap<String, String>>,
+    /// Schema element `id` (or `name`) to canonical expanded-name key, built
+    /// while parsing schemas so linkbase locators resolve fragments by schema
+    /// element identity rather than document prefixes.
+    element_index: std::cell::RefCell<HashMap<String, String>>,
 }
 
 impl Default for TaxonomyLoader {
@@ -432,7 +432,7 @@ impl TaxonomyLoader {
             offline_contents: None,
             http_transport: None,
             offline: false,
-            canonical_prefixes: std::cell::RefCell::new(HashMap::new()),
+            element_index: std::cell::RefCell::new(HashMap::new()),
         }
     }
 
@@ -471,7 +471,7 @@ impl TaxonomyLoader {
             offline_contents,
             http_transport,
             offline: false,
-            canonical_prefixes: std::cell::RefCell::new(HashMap::new()),
+            element_index: std::cell::RefCell::new(HashMap::new()),
         }
     }
 
@@ -547,9 +547,11 @@ impl TaxonomyLoader {
     ///
     /// Returns an error if the taxonomy cannot be loaded or parsed.
     pub fn load(&self, entrypoint: &str) -> Result<DimensionTaxonomy, TaxonomyLoaderError> {
-        // `visited` belongs to one resolution pass; a loader can be reused
-        // for a later load and should resolve the entrypoint again.
+        // `visited` and the element index belong to one resolution pass; a
+        // loader can be reused for a later load and should resolve the
+        // entrypoint and schema identities fresh.
         self.visited.borrow_mut().clear();
+        self.element_index.borrow_mut().clear();
         let mut taxonomy = DimensionTaxonomy::new();
 
         // Load the entrypoint schema
@@ -572,9 +574,17 @@ impl TaxonomyLoader {
         // Read schema content
         let content = self.fetch_content(path)?;
 
-        // Parse schema for dimension elements
-        schema::parse_schema(&content, taxonomy)?;
-        self.record_canonical_prefixes(&content)?;
+        // Parse schema for dimension elements and record its element ids so
+        // linkbase locators can join declarations by expanded name.
+        let schema_index = schema::parse_schema(&content, taxonomy)?;
+        self.element_index.borrow_mut().extend(schema_index);
+
+        // Load imports/includes before linkbases so the element index already
+        // contains imported declarations when linkbase locators are resolved.
+        let import_refs = schema::extract_import_refs(&content, path)?;
+        for import_ref in import_refs {
+            self.load_schema_recursive(&import_ref, taxonomy)?;
+        }
 
         // Find and load linked linkbases
         let linkbase_refs = linkbase::extract_linkbase_refs(&content, path)?;
@@ -582,43 +592,8 @@ impl TaxonomyLoader {
             self.load_linkbase(&linkbase_ref, taxonomy)?;
         }
 
-        // Find and process schema imports/includes
-        let import_refs = schema::extract_import_refs(&content, path)?;
-        for import_ref in import_refs {
-            self.load_schema_recursive(&import_ref, taxonomy)?;
-        }
-
         self.loaded_schemas.borrow_mut().insert(path.to_string());
 
-        Ok(())
-    }
-
-    /// Records the deterministic prefix a schema uses for each namespace URI.
-    ///
-    /// Linkbase locators are resolved to a URI and then mapped through this
-    /// table, so a linkbase that declares a different prefix for the same
-    /// namespace still produces the same taxonomy identity as the schema.
-    fn record_canonical_prefixes(&self, schema_content: &str) -> Result<(), TaxonomyLoaderError> {
-        let doc = roxmltree::Document::parse(schema_content)?;
-        let mut canonical = self.canonical_prefixes.borrow_mut();
-        for namespace in doc.root_element().namespaces() {
-            let Some(prefix) = namespace.name() else {
-                continue;
-            };
-            if prefix.is_empty() {
-                // A default prefix is never preferred for QName identity.
-                continue;
-            }
-            let uri = namespace.uri().to_string();
-            canonical
-                .entry(uri)
-                .and_modify(|existing| {
-                    if prefix < existing.as_str() {
-                        *existing = prefix.to_string();
-                    }
-                })
-                .or_insert_with(|| prefix.to_string());
-        }
         Ok(())
     }
 
@@ -628,7 +603,8 @@ impl TaxonomyLoader {
         taxonomy: &mut DimensionTaxonomy,
     ) -> Result<(), TaxonomyLoaderError> {
         let content = self.fetch_content(path)?;
-        linkbase::parse_definition_linkbase(&content, taxonomy, &self.canonical_prefixes.borrow())?;
+        let element_index = self.element_index.borrow();
+        linkbase::parse_definition_linkbase(&content, taxonomy, &element_index)?;
         Ok(())
     }
 
@@ -905,7 +881,7 @@ mod tests {
             offline_contents: None,
             http_transport: Some(transport),
             offline: false,
-            canonical_prefixes: std::cell::RefCell::new(HashMap::new()),
+            element_index: std::cell::RefCell::new(HashMap::new()),
         }
     }
 
@@ -1212,7 +1188,9 @@ mod tests {
         let taxonomy = loader.load(TEST_URL).expect("load via transport");
 
         assert!(
-            taxonomy.dimensions.contains_key("demo:Axis"),
+            taxonomy
+                .dimensions
+                .contains_key("{https://example.com/demo}Axis"),
             "remote schema did not populate its dimension"
         );
         assert_eq!(transport.requested_urls(), vec![TEST_URL.to_string()]);
@@ -1273,28 +1251,44 @@ mod tests {
             .expect("load shared fixture");
 
         assert_eq!(
-            taxonomy.dimension_domains.get("demo:ScenarioAxis"),
-            Some(&"demo:ScenarioDomain".to_string())
+            taxonomy
+                .dimension_domains
+                .get("{http://example.com/demo}ScenarioAxis"),
+            Some(&"{http://example.com/demo}ScenarioDomain".to_string())
         );
-        let domain = taxonomy.domains.get("demo:ScenarioDomain").expect("domain");
-        assert!(domain.members.contains_key("demo:ScenarioActualMember"));
-        assert!(domain.members.contains_key("demo:ScenarioForecastMember"));
+        let domain = taxonomy
+            .domains
+            .get("{http://example.com/demo}ScenarioDomain")
+            .expect("domain");
+        assert!(
+            domain
+                .members
+                .contains_key("{http://example.com/demo}ScenarioActualMember")
+        );
+        assert!(
+            domain
+                .members
+                .contains_key("{http://example.com/demo}ScenarioForecastMember")
+        );
 
         // The Actual -> Child arc extends the same domain and records the
         // parent link instead of creating a parentless sibling domain.
         let child = domain
             .members
-            .get("demo:ScenarioActualChildMember")
+            .get("{http://example.com/demo}ScenarioActualChildMember")
             .expect("child member");
         assert_eq!(
             child.parent.as_deref(),
-            Some("demo:ScenarioActualMember"),
+            Some("{http://example.com/demo}ScenarioActualMember"),
             "the child member records its parent"
         );
         let hosts = taxonomy
             .domains
             .iter()
-            .filter(|(_, d)| d.members.contains_key("demo:ScenarioActualChildMember"))
+            .filter(|(_, d)| {
+                d.members
+                    .contains_key("{http://example.com/demo}ScenarioActualChildMember")
+            })
             .count();
         assert_eq!(hosts, 1, "a member belongs to exactly one domain");
     }
@@ -1316,7 +1310,11 @@ mod tests {
             fixture.clone(),
         );
         let first = loader.load(url).expect("offline content load");
-        assert!(first.dimensions.contains_key("remote:RegionAxis"));
+        assert!(
+            first
+                .dimensions
+                .contains_key("{http://example.com/remote}RegionAxis")
+        );
 
         // A plain offline loader refuses the same URL instead of networking.
         let offline = TaxonomyLoader::offline();
@@ -1338,8 +1336,142 @@ mod tests {
                     .as_ref(),
             )
             .expect("local load under offline policy");
-        assert!(local.dimensions.contains_key("demo:ScenarioAxis"));
+        assert!(
+            local
+                .dimensions
+                .contains_key("{http://example.com/demo}ScenarioAxis")
+        );
     }
+    #[test]
+    fn linkbase_joins_default_namespace_schema_by_element_id_index() {
+        let fixture_dir = tempfile::tempdir().expect("temp fixture dir");
+        let schema = fixture_dir.path().join("schema.xsd");
+        let linkbase = fixture_dir.path().join("definition.xml");
+        std::fs::write(
+            &schema,
+            r#"<?xml version="1.0"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            xmlns:xbrli="http://www.xbrl.org/2003/instance"
+            xmlns:xbrldt="http://xbrl.org/2005/xbrldt"
+            xmlns:link="http://www.xbrl.org/2003/linkbase"
+            xmlns:xlink="http://www.w3.org/1999/xlink"
+            xmlns="http://example.com/default-ns"
+            targetNamespace="http://example.com/default-ns"
+            elementFormDefault="qualified">
+  <xsd:annotation><xsd:appinfo>
+    <link:linkbaseRef xlink:href="definition.xml"/>
+  </xsd:appinfo></xsd:annotation>
+  <xsd:element name="Table" id="table_id"
+               substitutionGroup="xbrldt:hypercubeItem" type="xsd:string"/>
+  <xsd:element name="Axis" id="axis_id"
+               substitutionGroup="xbrldt:dimensionItem" type="xsd:string"/>
+  <xsd:element name="Domain" id="domain_id" type="xbrli:domainItemType"/>
+  <xsd:element name="Member" id="member_id" type="xbrli:domainItemType"/>
+</xsd:schema>"#,
+        )
+        .expect("write schema");
+        std::fs::write(
+            &linkbase,
+            r#"<?xml version="1.0"?>
+<link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase"
+               xmlns:xlink="http://www.w3.org/1999/xlink"
+               xmlns:other="http://example.com/default-ns">
+  <link:definitionLink xlink:type="extended">
+    <link:loc xlink:type="locator" xlink:label="table" xlink:href="schema.xsd#table_id"/>
+    <link:loc xlink:type="locator" xlink:label="axis" xlink:href="schema.xsd#axis_id"/>
+    <link:loc xlink:type="locator" xlink:label="domain" xlink:href="schema.xsd#domain_id"/>
+    <link:loc xlink:type="locator" xlink:label="member" xlink:href="schema.xsd#member_id"/>
+    <link:definitionArc xlink:type="arc"
+        xlink:arcrole="http://xbrl.org/int/dim/arcrole/hypercube-dimension"
+        xlink:from="table" xlink:to="axis"/>
+    <link:definitionArc xlink:type="arc"
+        xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-domain"
+        xlink:from="axis" xlink:to="domain"/>
+    <link:definitionArc xlink:type="arc"
+        xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member"
+        xlink:from="domain" xlink:to="member" order="1"/>
+  </link:definitionLink>
+</link:linkbase>"#,
+        )
+        .expect("write linkbase");
+
+        let taxonomy = TaxonomyLoader::new()
+            .load(&schema.to_string_lossy())
+            .expect("load default-namespace taxonomy");
+        let axis = "{http://example.com/default-ns}Axis";
+        let domain_key = "{http://example.com/default-ns}Domain";
+        let member_key = "{http://example.com/default-ns}Member";
+        assert!(taxonomy.dimensions.contains_key(axis));
+        assert!(
+            taxonomy
+                .hypercubes
+                .contains_key("{http://example.com/default-ns}Table")
+        );
+        assert_eq!(
+            taxonomy.dimension_domains.get(axis).map(String::as_str),
+            Some(domain_key)
+        );
+        let domain = taxonomy
+            .domains
+            .get(domain_key)
+            .expect("domain joined by id index");
+        assert!(domain.members.contains_key(member_key));
+    }
+
+    #[test]
+    fn linkbase_locator_id_resolves_when_linkbase_uses_a_different_prefix() {
+        let fixture_dir = tempfile::tempdir().expect("temp fixture dir");
+        let schema = fixture_dir.path().join("schema.xsd");
+        let linkbase = fixture_dir.path().join("definition.xml");
+        std::fs::write(
+            &schema,
+            r#"<?xml version="1.0"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            xmlns:xbrldt="http://xbrl.org/2005/xbrldt"
+            xmlns:link="http://www.xbrl.org/2003/linkbase"
+            xmlns:xlink="http://www.w3.org/1999/xlink"
+            xmlns:alpha="http://example.com/prefix-mismatch"
+            targetNamespace="http://example.com/prefix-mismatch">
+  <xsd:annotation><xsd:appinfo>
+    <link:linkbaseRef xlink:href="definition.xml"/>
+  </xsd:appinfo></xsd:annotation>
+  <xsd:element name="Axis" id="alpha_Axis"
+               substitutionGroup="xbrldt:dimensionItem" type="xsd:string"/>
+  <xsd:element name="Domain" id="alpha_Domain"
+               type="http://www.xbrl.org/2003/instance/domainItemType"/>
+</xsd:schema>"#,
+        )
+        .expect("write schema");
+        std::fs::write(
+            &linkbase,
+            r#"<?xml version="1.0"?>
+<link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase"
+               xmlns:xlink="http://www.w3.org/1999/xlink"
+               xmlns:beta="http://example.com/prefix-mismatch">
+  <link:definitionLink xlink:type="extended">
+    <link:loc xlink:type="locator" xlink:label="axis" xlink:href="schema.xsd#alpha_Axis"/>
+    <link:loc xlink:type="locator" xlink:label="domain" xlink:href="schema.xsd#alpha_Domain"/>
+    <link:definitionArc xlink:type="arc"
+        xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-domain"
+        xlink:from="axis" xlink:to="domain"/>
+  </link:definitionLink>
+</link:linkbase>"#,
+        )
+        .expect("write linkbase");
+
+        let taxonomy = TaxonomyLoader::new()
+            .load(&schema.to_string_lossy())
+            .expect("load prefix-mismatch taxonomy");
+        let axis = "{http://example.com/prefix-mismatch}Axis";
+        let domain = "{http://example.com/prefix-mismatch}Domain";
+        assert!(taxonomy.dimensions.contains_key(axis));
+        assert_eq!(
+            taxonomy.dimension_domains.get(axis).map(String::as_str),
+            Some(domain)
+        );
+        assert!(taxonomy.domains.contains_key(domain));
+    }
+
     #[test]
     fn deadline_bounds_blocking_work() {
         let fast = run_with_deadline(Duration::from_secs(1), || 42);

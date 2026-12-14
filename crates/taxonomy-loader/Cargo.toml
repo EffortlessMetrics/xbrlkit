@@ -13,6 +13,7 @@ roxmltree = "0.20"
 sha2 = "0.10"
 thiserror.workspace = true
 xbrlkit-taxonomy-types.workspace = true
+xbrlkit-report-types.workspace = true
 reqwest = { version = "0.12", features = ["rustls-tls", "blocking"], default-features = false, optional = true }
 url = "2.5"
 tokio = { workspace = true, optional = true, features = ["rt", "time"] }

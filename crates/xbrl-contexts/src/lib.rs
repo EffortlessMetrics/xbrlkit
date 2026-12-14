@@ -9,6 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use xbrlkit_report_types::ExpandedName;
 
 /// Normalized context identifier.
 ///
@@ -42,9 +43,12 @@ pub enum Period {
 /// A dimensional member reference.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct DimensionMember {
-    /// The dimension `QName` (e.g., "us-gaap:StatementScenarioAxis")
+    /// Canonical expanded-name key for the dimension, e.g.
+    /// `{http://fasb.org/us-gaap/2023}StatementScenarioAxis`.
+    /// An unresolved prefix stays explicit as `?prefix:local`.
     pub dimension: String,
-    /// The member `QName` (e.g., "us-gaap:ScenarioActualMember")
+    /// Canonical expanded-name key for the member (or typed value for typed
+    /// dimensions). Explicit members use the same canonical key form.
     pub member: String,
     /// Whether this is a typed dimension value vs explicit member
     pub is_typed: bool,
@@ -247,10 +251,12 @@ fn parse_dimensional_container(node: &roxmltree::Node<'_, '_>) -> DimensionalCon
         // Look for explicitMember elements (XBRL Dimensions)
         if tag_name == "explicitMember" {
             if let Some(dim_attr) = child.attribute("dimension") {
-                let member = child.text().map_or_default(|t| t.trim().to_string());
+                let dimension = resolve_qname_value(&child, dim_attr);
+                let member_text = child.text().unwrap_or("");
+                let member = resolve_qname_value(&child, member_text);
 
                 dimensions.push(DimensionMember {
-                    dimension: dim_attr.to_string(),
+                    dimension,
                     member,
                     is_typed: false,
                     typed_value: None,
@@ -264,7 +270,7 @@ fn parse_dimensional_container(node: &roxmltree::Node<'_, '_>) -> DimensionalCon
             let typed_member = parse_typed_member(&child);
 
             dimensions.push(DimensionMember {
-                dimension: dim_attr.to_string(),
+                dimension: resolve_qname_value(&child, dim_attr),
                 member: typed_member.value.clone(),
                 is_typed: true,
                 typed_value: Some(typed_member.value),
@@ -276,6 +282,32 @@ fn parse_dimensional_container(node: &roxmltree::Node<'_, '_>) -> DimensionalCon
         dimensions,
         raw_xml: None,
     }
+}
+
+/// Resolves a QName-valued attribute or element text to its canonical
+/// expanded-name key at the XML source node.
+///
+/// - `prefix:local` resolves `prefix` with `Node::lookup_namespace_uri` and
+///   stores `{namespace}local`; the document prefix is not part of identity.
+/// - An unresolvable prefix is kept visibly unresolved as `?prefix:local`.
+/// - An unprefixed token is treated as an unqualified local name. XBRL
+///   QName-valued content is not silently qualified with the default element
+///   namespace here: unprefixed `QNames` (and attributes such as
+///   `explicitMember@dimension`) are kept unqualified unless a prefix is
+///   explicitly bound. This is a deliberate narrowed behavior, not full XML
+///   Schema datatype `QName` default-namespace resolution.
+fn resolve_qname_value(node: &roxmltree::Node<'_, '_>, lexical: &str) -> String {
+    let trimmed = lexical.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Some((prefix, local)) = trimmed.split_once(':') {
+        if let Some(namespace) = node.lookup_namespace_uri(Some(prefix)) {
+            return ExpandedName::new(namespace, local).key();
+        }
+        return format!("?{trimmed}");
+    }
+    ExpandedName::unqualified(trimmed).key()
 }
 
 /// Represents a parsed typed member value.
@@ -471,7 +503,8 @@ mod tests {
     fn test_parse_dimensional_context() {
         let xml = r#"
             <xbrl xmlns="http://www.xbrl.org/2003/instance"
-                  xmlns:xbrldi="http://xbrl.org/2006/xbrldi">
+                  xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+                  xmlns:us-gaap="http://fasb.org/us-gaap/2024">
                 <context id="ctx-dim" xmlns="http://www.xbrl.org/2003/instance">
                     <entity>
                         <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
@@ -495,8 +528,14 @@ mod tests {
 
         let members = get_dimensional_members(ctx);
         assert_eq!(members.len(), 1);
-        assert_eq!(members[0].dimension, "us-gaap:StatementScenarioAxis");
-        assert!(members[0].member.contains("ScenarioActualMember"));
+        assert_eq!(
+            members[0].dimension,
+            "{http://fasb.org/us-gaap/2024}StatementScenarioAxis"
+        );
+        assert_eq!(
+            members[0].member,
+            "{http://fasb.org/us-gaap/2024}ScenarioActualMember"
+        );
     }
 
     #[test]
@@ -530,7 +569,7 @@ mod tests {
 
         let members = get_dimensional_members(ctx);
         assert_eq!(members.len(), 1);
-        assert_eq!(members[0].dimension, "dim:CustomerAxis");
+        assert_eq!(members[0].dimension, "{http://example.com/dim}CustomerAxis");
         assert_eq!(members[0].member, "12345");
         assert!(members[0].is_typed);
         assert_eq!(members[0].typed_value, Some("12345".to_string()));
@@ -563,7 +602,10 @@ mod tests {
 
         let members = get_dimensional_members(ctx);
         assert_eq!(members.len(), 1);
-        assert_eq!(members[0].dimension, "dim:DateRangeAxis");
+        assert_eq!(
+            members[0].dimension,
+            "{http://example.com/dim}DateRangeAxis"
+        );
         assert_eq!(members[0].member, "2024-01-15");
         assert!(members[0].is_typed);
     }
@@ -602,13 +644,19 @@ mod tests {
 
         // Explicit member
         let explicit = members.iter().find(|m| !m.is_typed).unwrap();
-        assert_eq!(explicit.dimension, "us-gaap:StatementScenarioAxis");
-        assert!(explicit.member.contains("ScenarioActualMember"));
+        assert_eq!(
+            explicit.dimension,
+            "{http://fasb.org/us-gaap/2024}StatementScenarioAxis"
+        );
+        assert_eq!(
+            explicit.member,
+            "{http://fasb.org/us-gaap/2024}ScenarioActualMember"
+        );
         assert!(!explicit.is_typed);
 
         // Typed member
         let typed = members.iter().find(|m| m.is_typed).unwrap();
-        assert_eq!(typed.dimension, "dim:ProductAxis");
+        assert_eq!(typed.dimension, "{http://example.com/dim}ProductAxis");
         assert_eq!(typed.member, "PROD-789");
         assert!(typed.is_typed);
     }
@@ -618,6 +666,7 @@ mod tests {
         let xml = r#"
             <xbrl xmlns="http://www.xbrl.org/2003/instance"
                   xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+                  xmlns:dim="http://example.com/dim"
                   xmlns:open="http://www.nbb.be/be/fr/cbso/dict/dom/open">
                 <context id="ctx-nbb" xmlns="http://www.xbrl.org/2003/instance">
                     <entity>
@@ -640,7 +689,7 @@ mod tests {
 
         let members = get_dimensional_members(ctx);
         assert_eq!(members.len(), 1);
-        assert_eq!(members[0].dimension, "dim:afnp");
+        assert_eq!(members[0].dimension, "{http://example.com/dim}afnp");
         assert_eq!(members[0].member, "John");
         assert!(members[0].is_typed);
     }
@@ -672,9 +721,156 @@ mod tests {
 
         let members = get_dimensional_members(ctx);
         assert_eq!(members.len(), 1);
-        assert_eq!(members[0].dimension, "dim:EmptyAxis");
+        assert_eq!(members[0].dimension, "{http://example.com/dim}EmptyAxis");
         assert_eq!(members[0].member, "");
         assert!(members[0].is_typed);
+    }
+
+    #[test]
+    fn xbrl_context_equivalent_namespaces_with_different_prefixes_share_key() {
+        let xml = r#"
+            <xbrl xmlns="http://www.xbrl.org/2003/instance"
+                  xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+                  xmlns:a="http://example.com/dim"
+                  xmlns:b="http://example.com/dim">
+                <context id="ctx-a">
+                    <entity>
+                        <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+                        <segment>
+                            <xbrldi:explicitMember dimension="a:ScenarioAxis">
+                                a:ScenarioActualMember
+                            </xbrldi:explicitMember>
+                        </segment>
+                    </entity>
+                    <period><instant>2024-12-31</instant></period>
+                </context>
+                <context id="ctx-b">
+                    <entity>
+                        <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+                        <segment>
+                            <xbrldi:explicitMember dimension="b:ScenarioAxis">
+                                b:ScenarioActualMember
+                            </xbrldi:explicitMember>
+                        </segment>
+                    </entity>
+                    <period><instant>2024-12-31</instant></period>
+                </context>
+            </xbrl>
+        "#;
+        let set = parse_contexts(xml).expect("contexts parse");
+        let members_a = get_dimensional_members(set.get("ctx-a").expect("ctx-a"));
+        let members_b = get_dimensional_members(set.get("ctx-b").expect("ctx-b"));
+        assert_eq!(members_a.len(), 1);
+        assert_eq!(members_b.len(), 1);
+        assert_eq!(members_a[0].dimension, members_b[0].dimension);
+        assert_eq!(members_a[0].member, members_b[0].member);
+        assert_eq!(
+            members_a[0].dimension,
+            "{http://example.com/dim}ScenarioAxis"
+        );
+        assert_eq!(
+            members_a[0].member,
+            "{http://example.com/dim}ScenarioActualMember"
+        );
+    }
+
+    #[test]
+    fn xbrl_context_distinct_namespaces_with_same_local_differ() {
+        let xml = r#"
+            <xbrl xmlns="http://www.xbrl.org/2003/instance"
+                  xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+                  xmlns:a="http://example.com/dim"
+                  xmlns:other="http://example.com/other">
+                <context id="ctx-a">
+                    <entity>
+                        <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+                        <segment>
+                            <xbrldi:explicitMember dimension="a:ScenarioAxis">
+                                a:ScenarioActualMember
+                            </xbrldi:explicitMember>
+                        </segment>
+                    </entity>
+                    <period><instant>2024-12-31</instant></period>
+                </context>
+                <context id="ctx-other">
+                    <entity>
+                        <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+                        <segment>
+                            <xbrldi:explicitMember dimension="other:ScenarioAxis">
+                                other:ScenarioActualMember
+                            </xbrldi:explicitMember>
+                        </segment>
+                    </entity>
+                    <period><instant>2024-12-31</instant></period>
+                </context>
+            </xbrl>
+        "#;
+        let set = parse_contexts(xml).expect("contexts parse");
+        let members_a = get_dimensional_members(set.get("ctx-a").expect("ctx-a"));
+        let members_other = get_dimensional_members(set.get("ctx-other").expect("ctx-other"));
+        assert_ne!(members_a[0].dimension, members_other[0].dimension);
+        assert_ne!(members_a[0].member, members_other[0].member);
+        assert_eq!(
+            members_other[0].member,
+            "{http://example.com/other}ScenarioActualMember"
+        );
+    }
+
+    #[test]
+    fn xbrl_context_default_namespace_declarations_and_unprefixed_qnames() {
+        let xml = r#"
+            <xbrl xmlns="http://www.xbrl.org/2003/instance"
+                  xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+                  xmlns:d="http://example.com/dim">
+                <context id="ctx-default">
+                    <entity>
+                        <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+                        <segment>
+                            <xbrldi:explicitMember dimension="d:Axis">
+                                d:Member
+                            </xbrldi:explicitMember>
+                            <xbrldi:explicitMember dimension="LocalAxis">
+                                LocalMember
+                            </xbrldi:explicitMember>
+                        </segment>
+                    </entity>
+                    <period><instant>2024-12-31</instant></period>
+                </context>
+            </xbrl>
+        "#;
+        let set = parse_contexts(xml).expect("contexts parse");
+        let members = get_dimensional_members(set.get("ctx-default").expect("ctx-default"));
+        assert_eq!(members.len(), 2);
+        assert_eq!(members[0].dimension, "{http://example.com/dim}Axis");
+        assert_eq!(members[0].member, "{http://example.com/dim}Member");
+        // Unprefixed QName values stay unqualified; default namespace is not
+        // silently applied to QName-valued attributes or text.
+        assert_eq!(members[1].dimension, "LocalAxis");
+        assert_eq!(members[1].member, "LocalMember");
+    }
+
+    #[test]
+    fn xbrl_context_unresolved_prefix_is_explicit() {
+        let xml = r#"
+            <xbrl xmlns="http://www.xbrl.org/2003/instance"
+                  xmlns:xbrldi="http://xbrl.org/2006/xbrldi">
+                <context id="ctx-unresolved">
+                    <entity>
+                        <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+                        <segment>
+                            <xbrldi:explicitMember dimension="foo:Axis">
+                                bar:Member
+                            </xbrldi:explicitMember>
+                        </segment>
+                    </entity>
+                    <period><instant>2024-12-31</instant></period>
+                </context>
+            </xbrl>
+        "#;
+        let set = parse_contexts(xml).expect("contexts parse");
+        let members = get_dimensional_members(set.get("ctx-unresolved").expect("ctx-unresolved"));
+        assert_eq!(members[0].dimension, "?foo:Axis");
+        assert_eq!(members[0].member, "?bar:Member");
     }
 
     #[test]
