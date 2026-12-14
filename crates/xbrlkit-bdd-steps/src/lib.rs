@@ -10,7 +10,7 @@ use scenario_runner::{
     ensure_taxonomy_resolution_resolves_at_least, ensure_taxonomy_resolution_succeeds,
     execute_scenario, write_execution_receipts,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use taxonomy_dimensions::{Dimension, DimensionTaxonomy, Domain, DomainMember};
 use xbrl_contexts::{DimensionMember, DimensionalContainer, EntityIdentifier, Period};
 
@@ -156,7 +156,7 @@ fn run_step(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> anyhow
     if handle_when(world, scenario, step)? {
         return Ok(());
     }
-    handle_then(world, step)
+    handle_then(world, scenario, step)
 }
 
 fn execution(world: &World) -> anyhow::Result<&ScenarioExecution> {
@@ -174,22 +174,117 @@ fn assert_declared_inputs_match(world: &World, scenario: &ScenarioRecord) -> any
     }
 
     if !world.fixture_dirs.is_empty() {
+        let fixture_root = world.repo_root.join("fixtures");
         let declared = world
             .fixture_dirs
             .iter()
             .map(|path| {
-                path.strip_prefix(world.repo_root.join("fixtures"))
-                    .expect("fixture path under repo root")
-                    .to_string_lossy()
-                    .replace('\\', "/")
+                let relative = path.strip_prefix(&fixture_root).with_context(|| {
+                    format!(
+                        "fixture path {} is outside repository fixture root {}",
+                        path.display(),
+                        fixture_root.display()
+                    )
+                })?;
+                if relative
+                    .components()
+                    .any(|component| matches!(component, std::path::Component::ParentDir))
+                {
+                    anyhow::bail!(
+                        "fixture path {} is outside repository fixture root {}",
+                        path.display(),
+                        fixture_root.display()
+                    );
+                }
+                // Symlinks/junctions can smuggle an in-lexicon path outside
+                // the root; resolve and re-check containment. Unresolvable
+                // paths (e.g. negative-test fixtures) keep the lexical
+                // verdict — they fail later at first read if truly missing.
+                if !resolved_within_root(path, &fixture_root) {
+                    anyhow::bail!(
+                        "fixture path {} is outside repository fixture root {}",
+                        path.display(),
+                        fixture_root.display()
+                    );
+                }
+                Ok(relative.to_string_lossy().replace('\\', "/"))
             })
-            .collect::<Vec<_>>();
+            .collect::<anyhow::Result<Vec<_>>>()?;
         if declared != scenario.fixtures {
             anyhow::bail!("declared fixture directories do not match scenario metadata");
         }
     }
 
     Ok(())
+}
+
+/// Returns true when `path` resolves inside `root`.
+///
+/// Canonicalizes the nearest existing ancestor (so missing-leaf paths
+/// still validate) and then applies any remaining `.`/`..` components
+/// lexically: the base is already symlink-free, so popping real
+/// directories is sound. When nothing on the path exists (negative-test
+/// fixtures), falls back to the lexical verdict and rejects any path
+/// containing `..`, failing closed.
+fn resolved_within_root(path: &Path, root: &Path) -> bool {
+    use std::path::Component;
+    let Ok(canonical_root) = std::fs::canonicalize(root) else {
+        return lexical_within_root(path, root);
+    };
+    let mut existing = path;
+    let mut remainder = Vec::new();
+    while !existing.exists() {
+        match existing.parent() {
+            Some(parent) => {
+                if let Some(name) = existing.file_name() {
+                    remainder.push(name.to_os_string());
+                } else {
+                    // `..` or root: cannot recover lexically, fail closed
+                    // unless plain lexical containment holds without escapes.
+                    return lexical_within_root(path, root);
+                }
+                existing = parent;
+            }
+            None => return lexical_within_root(path, root),
+        }
+    }
+    let Ok(canonical_base) = std::fs::canonicalize(existing) else {
+        return lexical_within_root(path, root);
+    };
+    let mut stack: Vec<std::ffi::OsString> = canonical_base
+        .components()
+        .map(|c| c.as_os_str().to_os_string())
+        .collect();
+    for component in remainder.into_iter().rev() {
+        let as_path = Path::new(&component);
+        let mut kinds = as_path.components();
+        match kinds.next() {
+            Some(Component::ParentDir) => {
+                stack.pop();
+            }
+            Some(Component::CurDir) | None => {}
+            Some(Component::Normal(_)) => stack.push(component),
+            _ => return false,
+        }
+    }
+    let root_stack: Vec<std::ffi::OsString> = canonical_root
+        .components()
+        .map(|c| c.as_os_str().to_os_string())
+        .collect();
+    stack.len() >= root_stack.len() && stack[..root_stack.len()] == root_stack[..]
+}
+
+/// Lexical containment: `path` is under `root` with no `..` escapes.
+/// Used as the verdict when canonicalization is impossible. Fails closed:
+/// any parent-directory component rejects the path outright.
+fn lexical_within_root(path: &Path, root: &Path) -> bool {
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return false;
+    }
+    path.starts_with(root)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1185,13 +1280,12 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
             .context("schema path not set")?;
 
         // For synthetic test schemas that may not exist, create a minimal taxonomy
-        let taxonomy =
-            if schema_path.contains("fixtures/") && !std::path::Path::new(&schema_path).exists() {
-                // Create synthetic taxonomy for testing
-                create_synthetic_taxonomy()
-            } else {
-                loader.load(&schema_path)?
-            };
+        let taxonomy = if schema_path.contains("fixtures/") && !Path::new(&schema_path).exists() {
+            // Create synthetic taxonomy for testing
+            create_synthetic_taxonomy()
+        } else {
+            loader.load(&schema_path)?
+        };
 
         world.taxonomy_loader_context.taxonomy = Some(taxonomy);
         world.taxonomy_loader_context.loaded = true;
@@ -1202,7 +1296,20 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
 }
 
 #[allow(clippy::too_many_lines)]
-fn handle_then(world: &mut World, step: &Step) -> anyhow::Result<()> {
+fn handle_then(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> anyhow::Result<()> {
+    if step.text == "the fixture path is rejected outside the repository root" {
+        let error = assert_declared_inputs_match(world, scenario)
+            .err()
+            .context("an escaping fixture path unexpectedly passed validation")?;
+        if !error
+            .to_string()
+            .contains("outside repository fixture root")
+        {
+            anyhow::bail!("unexpected fixture validation error: {error}");
+        }
+        return Ok(());
+    }
+
     // Typed-dimension Then steps
     if step.text == "the dimension should be marked as typed"
         || step.text == "the typed dimension should be marked as typed"
@@ -1966,5 +2073,116 @@ mod tests {
         let members = xbrl_contexts::get_dimensional_members(contexts[0]);
         assert_eq!(members.len(), 1);
         assert_eq!(members[0].typed_value, Some(String::new()));
+    }
+
+    fn world_with_fixture_dirs(
+        repo_root: PathBuf,
+        dirs: Vec<PathBuf>,
+        fixtures: Vec<&str>,
+    ) -> (World, ScenarioRecord) {
+        let mut world = World::new(repo_root, FeatureGrid::default());
+        world.fixture_dirs.extend(dirs);
+        let scenario = ScenarioRecord {
+            fixtures: fixtures.into_iter().map(str::to_string).collect(),
+            ..ScenarioRecord::default()
+        };
+        (world, scenario)
+    }
+
+    #[test]
+    fn declared_fixture_under_repository_root_matches_metadata() {
+        let repo_root = PathBuf::from("repo-root");
+        let fixture = "synthetic/fixture-01";
+        let (world, scenario) = world_with_fixture_dirs(
+            repo_root.clone(),
+            vec![repo_root.join("fixtures").join(fixture)],
+            vec![fixture],
+        );
+
+        assert_declared_inputs_match(&world, &scenario).expect("in-root fixture must validate");
+    }
+
+    #[test]
+    fn declared_fixture_outside_repository_root_returns_error() {
+        let repo_root = PathBuf::from("repo-root");
+        let (world, scenario) =
+            world_with_fixture_dirs(repo_root, vec![PathBuf::from("outside/fixture-01")], vec![]);
+
+        let error = assert_declared_inputs_match(&world, &scenario)
+            .expect_err("an external fixture path must be rejected");
+        assert!(
+            error
+                .to_string()
+                .contains("outside repository fixture root"),
+            "unexpected fixture validation error: {error}"
+        );
+    }
+
+    #[test]
+    fn declared_fixture_with_parent_component_returns_error() {
+        let repo_root = PathBuf::from("repo-root");
+        let fixture = "../outside/fixture-01";
+        let (world, scenario) = world_with_fixture_dirs(
+            repo_root.clone(),
+            vec![repo_root.join("fixtures").join(fixture)],
+            vec![fixture],
+        );
+
+        let error = assert_declared_inputs_match(&world, &scenario)
+            .expect_err("a parent-directory fixture path must be rejected");
+        assert!(
+            error
+                .to_string()
+                .contains("outside repository fixture root"),
+            "unexpected fixture validation error: {error}"
+        );
+    }
+
+    #[test]
+    fn resolved_within_root_rejects_lexical_escapes() {
+        let root = Path::new("/repo/fixtures");
+        assert!(resolved_within_root(
+            Path::new("/repo/fixtures/synthetic/x"),
+            root
+        ));
+        // Lexical escapes never resolve inside, even when nothing exists.
+        assert!(!resolved_within_root(
+            Path::new("/repo/fixtures/../outside/x"),
+            root
+        ));
+        assert!(!resolved_within_root(Path::new("/elsewhere/x"), root));
+    }
+
+    /// Symlink escapes are rejected after canonicalization. Skipped when
+    /// the platform denies link creation (no privilege), since the lexical
+    /// and pure-containment checks above still pin the logic.
+    #[test]
+    fn fixture_symlink_escape_is_rejected_after_canonicalization() {
+        let base = std::env::temp_dir().join("xbrlkit-fixture-symlink-test");
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("repo").join("fixtures");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&root).expect("create fixture root");
+        std::fs::create_dir_all(&outside).expect("create outside dir");
+
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&outside, root.join("linked"));
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_dir(&outside, root.join("linked"));
+        #[cfg(not(any(unix, windows)))]
+        let linked: std::io::Result<()> = Ok(());
+
+        if linked.is_err() {
+            let _ = std::fs::remove_dir_all(&base);
+            eprintln!("skipping symlink test: link creation not permitted");
+            return;
+        }
+
+        let escaped = root.join("linked");
+        assert!(
+            !resolved_within_root(&escaped, &root),
+            "symlinked fixture path must not resolve inside the root"
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

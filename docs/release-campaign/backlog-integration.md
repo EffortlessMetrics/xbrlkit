@@ -101,9 +101,19 @@ INTEGRATED 2026-12-14 (commit: dep-cleanup train).
 - Remaining Lane E items (CI #359, bench #408/#409, CLI #448/#369,
   export-run #358) pending in later trains.
 
-### Lane F — governance/security/contracts
+### Lane F - governance/security/contracts
 
-_To be filled from lane report._
+PARTIAL (commit: fixture-path security).
+- #378 + #472 MERGED into one implementation (never merge both: same
+  SCN-XK-WORKFLOW-007): fallible strip_prefix with actionable context,
+  lexical ParentDir rejection, canonical containment via nearest-existing
+  ancestor with fail-closed lexical fallback, root-symlink check;
+  handle_then gains (world, scenario, step) + rejection Then arm;
+  new SCN-XK-WORKFLOW-007/AC-XK-WORKFLOW-005 scenario + sidecar + ledger
+  + golden (67 scenarios); 5 unit tests incl. a real symlink-escape test.
+- #497/#498: DEFER (external activation prerequisites unverified).
+- Lane F merge candidates (#470, #406, #362-salvage, #364, #375, #355-done,
+  #356, #357, #353, #385, #397) and holds (#398, #403): pending.
 
 ### Lane G — coverage tests + plans bulk triage
 
