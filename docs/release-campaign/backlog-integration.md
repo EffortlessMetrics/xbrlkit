@@ -66,9 +66,17 @@ INTEGRATED (commit: taxonomy hardening train, lib core).
 - #387: SUPERSEDED BY DESIGN (conflicts with ADR-008 hybrid model).
   #400: DEFERRED (one call site does not justify a tracing dependency).
 
-### Lane C — BDD harness/scenarios
+### Lane C - BDD harness/scenarios (partial: #390, #374+#372, #370)
 
-_To be filled from lane report._
+INTEGRATED: #390 BddWorldState rename; #374 split of
+handle_parameterized_assertion into 6 family handlers (+ #372
+ensure_empty_findings centralized across all 4 empty-assertion sites,
+4 taxonomy no-op stubs merged); alpha-check green (47 scenarios).
+REJECTED: #370 per-scenario wall-clock timings in receipts (violates
+determinism invariant); #351 DIM de-activation (opposite of tree).
+DEFERRED: #279 god-object refactor (blast radius, zero functional gain).
+Pending: #389 + #380 (joint regen), #403 (after #389), #417 (after #403),
+#371 caution review, #247 salvage slices, #426 handlers, Batch B.
 
 ### Lane D - rules/validation/dimensional chain
 

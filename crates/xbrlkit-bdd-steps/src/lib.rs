@@ -30,7 +30,7 @@ pub struct World {
     pub dimension_context: DimensionContext,
     pub context_completeness_context: ContextCompletenessContext,
     pub finding_constructor_context: FindingConstructorContext,
-    pub streaming_context: StreamingContext,
+    pub streaming_state: BddWorldState,
     pub taxonomy_loader_context: TaxonomyLoaderContext,
     pub bundle_manifest: Option<BundleManifest>,
     pub validation_receipt: Option<receipt_types::Receipt>,
@@ -83,7 +83,7 @@ pub struct FindingConstructorContext {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct StreamingContext {
+pub struct BddWorldState {
     pub file_size_mb: Option<f64>,
     pub fact_count: Option<usize>,
     pub memory_peak_mb: Option<f64>,
@@ -115,7 +115,7 @@ impl World {
             dimension_context: DimensionContext::default(),
             context_completeness_context: ContextCompletenessContext::default(),
             finding_constructor_context: FindingConstructorContext::default(),
-            streaming_context: StreamingContext::default(),
+            streaming_state: BddWorldState::default(),
             taxonomy_loader_context: TaxonomyLoaderContext::default(),
             bundle_manifest: None,
             validation_receipt: None,
@@ -672,7 +672,7 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
     // Streaming parser Given steps
     if step.text == "the xbrl-stream crate is available" {
         // Verify the crate exists and can be used
-        world.streaming_context.use_streaming = true;
+        world.streaming_state.use_streaming = true;
         return Ok(true);
     }
 
@@ -688,7 +688,7 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
                     .and_then(|s| s.strip_suffix("mb"))
             });
         if let Some(mb) = mb_str {
-            world.streaming_context.file_size_mb = Some(mb.parse().unwrap_or(100.0));
+            world.streaming_state.file_size_mb = Some(mb.parse().unwrap_or(100.0));
             return Ok(true);
         }
         anyhow::bail!("invalid file size specification: {}", step.text);
@@ -706,8 +706,8 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
                     .and_then(|s| s.strip_suffix("mb"))
             });
         if let Some(mb) = mb_str {
-            world.streaming_context.file_size_mb = Some(mb.parse().unwrap_or(10.0));
-            world.streaming_context.use_streaming = true; // Always available as option
+            world.streaming_state.file_size_mb = Some(mb.parse().unwrap_or(10.0));
+            world.streaming_state.use_streaming = true; // Always available as option
             return Ok(true);
         }
         anyhow::bail!("invalid file size specification: {}", step.text);
@@ -721,8 +721,8 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
                 .next()
                 .and_then(|s| s.trim().parse().ok())
                 .unwrap_or(1000);
-            world.streaming_context.fact_count = Some(facts);
-            world.streaming_context.file_size_mb = Some(50.0); // Assume large
+            world.streaming_state.fact_count = Some(facts);
+            world.streaming_state.file_size_mb = Some(50.0); // Assume large
             return Ok(true);
         }
         anyhow::bail!("invalid fact count specification: {}", step.text);
@@ -730,15 +730,15 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
 
     if step.text == "some facts reference non-existent contexts" {
         // Mark that we'll simulate missing context refs
-        world.streaming_context.missing_context_refs = vec!["missing-ctx-1".to_string()];
+        world.streaming_state.missing_context_refs = vec!["missing-ctx-1".to_string()];
         return Ok(true);
     }
 
     if step.text == "a streaming parser with a custom handler" {
-        world.streaming_context.use_streaming = true;
-        world.streaming_context.facts_processed.clear();
-        world.streaming_context.contexts_collected.clear();
-        world.streaming_context.units_collected.clear();
+        world.streaming_state.use_streaming = true;
+        world.streaming_state.facts_processed.clear();
+        world.streaming_state.contexts_collected.clear();
+        world.streaming_state.units_collected.clear();
         return Ok(true);
     }
 
@@ -1263,8 +1263,8 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
     if step.text == "I validate it using the streaming parser" {
         // Simulate streaming validation - in real implementation this would
         // use xbrl_stream to parse a large file
-        world.streaming_context.memory_peak_mb = Some(45.0); // Simulated under 50MB
-        world.streaming_context.facts_processed = vec![xbrl_stream::StreamingFact {
+        world.streaming_state.memory_peak_mb = Some(45.0); // Simulated under 50MB
+        world.streaming_state.facts_processed = vec![xbrl_stream::StreamingFact {
             concept: "us-gaap:Revenue".to_string(),
             context_ref: "ctx-1".to_string(),
             unit_ref: Some("usd".to_string()),
@@ -1277,14 +1277,14 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
     if step.text == "I check if streaming is needed" {
         // Determine if streaming should be recommended based on file size
         // Streaming is always available as an option, but recommended for large files
-        let _size = world.streaming_context.file_size_mb.unwrap_or(0.0);
+        let _size = world.streaming_state.file_size_mb.unwrap_or(0.0);
         // use_streaming remains true (set in Given step) to indicate availability
         return Ok(true);
     }
 
     if step.text == "I run streaming context validation" {
         // Simulate streaming context validation
-        world.streaming_context.facts_processed = vec![
+        world.streaming_state.facts_processed = vec![
             xbrl_stream::StreamingFact {
                 concept: "us-gaap:Revenue".to_string(),
                 context_ref: "ctx-1".to_string(),
@@ -1300,7 +1300,7 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
                 value: "2000".to_string(),
             },
         ];
-        world.streaming_context.contexts_collected = vec![xbrl_stream::StreamingContext {
+        world.streaming_state.contexts_collected = vec![xbrl_stream::StreamingContext {
             id: "ctx-1".to_string(),
             entity_scheme: Some("http://www.sec.gov/CIK".to_string()),
             entity_value: Some("0001234567".to_string()),
@@ -1308,13 +1308,13 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
         }];
         // Detect missing context refs
         let context_ids: std::collections::HashSet<_> = world
-            .streaming_context
+            .streaming_state
             .contexts_collected
             .iter()
             .map(|c| c.id.clone())
             .collect();
-        world.streaming_context.missing_context_refs = world
-            .streaming_context
+        world.streaming_state.missing_context_refs = world
+            .streaming_state
             .facts_processed
             .iter()
             .filter(|f| !context_ids.contains(&f.context_ref))
@@ -1325,20 +1325,20 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
 
     if step.text == "facts are encountered during parsing" {
         // Simulate fact parsing with custom handler
-        world.streaming_context.facts_processed = vec![xbrl_stream::StreamingFact {
+        world.streaming_state.facts_processed = vec![xbrl_stream::StreamingFact {
             concept: "us-gaap:Revenue".to_string(),
             context_ref: "ctx-1".to_string(),
             unit_ref: Some("usd".to_string()),
             decimals: Some("-3".to_string()),
             value: "12345000".to_string(),
         }];
-        world.streaming_context.contexts_collected = vec![xbrl_stream::StreamingContext {
+        world.streaming_state.contexts_collected = vec![xbrl_stream::StreamingContext {
             id: "ctx-1".to_string(),
             entity_scheme: Some("http://www.sec.gov/CIK".to_string()),
             entity_value: Some("0001234567".to_string()),
             period: xbrl_stream::StreamingPeriod::Instant("2024-12-31".to_string()),
         }];
-        world.streaming_context.units_collected = vec![xbrl_stream::StreamingUnit {
+        world.streaming_state.units_collected = vec![xbrl_stream::StreamingUnit {
             id: "usd".to_string(),
             measure: Some("iso4217:USD".to_string()),
         }];
@@ -1372,6 +1372,16 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
     }
 
     Ok(false)
+}
+
+fn ensure_empty_findings<T: std::fmt::Debug>(
+    findings: &[T],
+    message_prefix: &str,
+) -> anyhow::Result<()> {
+    if !findings.is_empty() {
+        anyhow::bail!("{message_prefix}{findings:?}");
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1534,13 +1544,10 @@ fn handle_then(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
 
     // Dimension-related Then steps
     if step.text == "the validation should pass" {
-        if !world.dimension_context.validation_findings.is_empty() {
-            anyhow::bail!(
-                "expected validation to pass but got findings: {:?}",
-                world.dimension_context.validation_findings
-            );
-        }
-        return Ok(());
+        return ensure_empty_findings(
+            &world.dimension_context.validation_findings,
+            "expected validation to pass but got findings: ",
+        );
     }
 
     if step.text == "the validation should fail" {
@@ -1551,13 +1558,10 @@ fn handle_then(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
     }
 
     if step.text == "no findings should be reported" {
-        if !world.dimension_context.validation_findings.is_empty() {
-            anyhow::bail!(
-                "expected no findings but got: {:?}",
-                world.dimension_context.validation_findings
-            );
-        }
-        return Ok(());
+        return ensure_empty_findings(
+            &world.dimension_context.validation_findings,
+            "expected no findings but got: ",
+        );
     }
 
     if let Some(finding) = step.text.strip_prefix("an \"") {
@@ -1579,13 +1583,10 @@ fn handle_then(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
 
     // Decimal precision Then steps
     if step.text == "no validation errors are reported" {
-        if !world.context_completeness_context.findings.is_empty() {
-            anyhow::bail!(
-                "expected no validation errors but got: {:?}",
-                world.context_completeness_context.findings
-            );
-        }
-        return Ok(());
+        return ensure_empty_findings(
+            &world.context_completeness_context.findings,
+            "expected no validation errors but got: ",
+        );
     }
 
     if let Some(error_type) = step.text.strip_prefix("validation error \"") {
@@ -1709,6 +1710,29 @@ fn handle_then(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
 
 #[allow(clippy::too_many_lines)]
 fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<()> {
+    if handle_report_assertion(world, step)? {
+        return Ok(());
+    }
+    if handle_bundle_assertion(world, step)? {
+        return Ok(());
+    }
+    if handle_context_assertion(world, step)? {
+        return Ok(());
+    }
+    if handle_streaming_assertion(world, step)? {
+        return Ok(());
+    }
+    if handle_taxonomy_structure_assertion(world, step)? {
+        return Ok(());
+    }
+    if handle_taxonomy_storage_assertion(world, step)? {
+        return Ok(());
+    }
+    anyhow::bail!("unsupported BDD step: {}", step.text)
+}
+
+#[allow(clippy::too_many_lines)]
+fn handle_report_assertion(world: &World, step: &Step) -> anyhow::Result<bool> {
     if let Some(rule_id) = step
         .text
         .strip_prefix("the validation report contains rule \"")
@@ -1717,7 +1741,8 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
             .validation_run
             .as_ref()
             .context("missing validation run")?;
-        return ensure_report_contains_rule(validation_run, rule_id.trim_end_matches('"'));
+        ensure_report_contains_rule(validation_run, rule_id.trim_end_matches('"'))?;
+        return Ok(true);
     }
 
     if let Some(rule_id) = step
@@ -1728,13 +1753,15 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
             .validation_run
             .as_ref()
             .context("missing validation run")?;
-        return ensure_report_does_not_contain_rule(validation_run, rule_id.trim_end_matches('"'));
+        ensure_report_does_not_contain_rule(validation_run, rule_id.trim_end_matches('"'))?;
+        return Ok(true);
     }
 
     if let Some(member_count) =
         parse_count_suffix(&step.text, "the IXDS assembly receipt contains ", "member")
     {
-        return ensure_ixds_member_count(execution(world)?, member_count);
+        ensure_ixds_member_count(execution(world)?, member_count)?;
+        return Ok(true);
     }
 
     if let Some(namespace_count) = parse_count_suffix(
@@ -1742,13 +1769,19 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
         "the taxonomy resolution resolves at least ",
         "namespace",
     ) {
-        return ensure_taxonomy_resolution_resolves_at_least(execution(world)?, namespace_count);
+        ensure_taxonomy_resolution_resolves_at_least(execution(world)?, namespace_count)?;
+        return Ok(true);
     }
 
     if let Some(fact_count) = parse_count_suffix(&step.text, "the report contains ", "fact") {
-        return ensure_report_fact_count(execution(world)?, fact_count);
+        ensure_report_fact_count(execution(world)?, fact_count)?;
+        return Ok(true);
     }
+    Ok(false)
+}
 
+#[allow(clippy::too_many_lines)]
+fn handle_bundle_assertion(world: &World, step: &Step) -> anyhow::Result<bool> {
     // Bundle-related assertions
     if let Some(scenario_id) = step
         .text
@@ -1770,7 +1803,7 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
                 manifest.scenarios.len()
             );
         }
-        return Ok(());
+        return Ok(true);
     }
 
     // Feature grid assertions
@@ -1790,9 +1823,13 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
                 grid.scenarios.len()
             );
         }
-        return Ok(());
+        return Ok(true);
     }
+    Ok(false)
+}
 
+#[allow(clippy::too_many_lines)]
+fn handle_context_assertion(world: &World, step: &Step) -> anyhow::Result<bool> {
     // Context completeness Then steps
     if let Some(context_ref) = step
         .text
@@ -1811,17 +1848,15 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
                 world.context_completeness_context.findings
             );
         }
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "no context completeness findings are reported" {
-        if !world.context_completeness_context.findings.is_empty() {
-            anyhow::bail!(
-                "expected no findings but got: {:?}",
-                world.context_completeness_context.findings
-            );
-        }
-        return Ok(());
+        ensure_empty_findings(
+            &world.context_completeness_context.findings,
+            "expected no findings but got: ",
+        )?;
+        return Ok(true);
     }
 
     if let Some(count_str) = step
@@ -1847,7 +1882,7 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
                 world.context_completeness_context.findings
             );
         }
-        return Ok(());
+        return Ok(true);
     }
 
     if let Some(rule_id) = step.text.strip_prefix("the finding rule ID is \"") {
@@ -1864,80 +1899,88 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
                 world.context_completeness_context.findings
             );
         }
-        return Ok(());
+        return Ok(true);
     }
+    Ok(false)
+}
 
+#[allow(clippy::too_many_lines)]
+fn handle_streaming_assertion(world: &World, step: &Step) -> anyhow::Result<bool> {
     // Streaming parser Then steps
     if step.text == "memory usage should stay under 50MB peak" {
-        let peak = world.streaming_context.memory_peak_mb.unwrap_or(f64::MAX);
+        let peak = world.streaming_state.memory_peak_mb.unwrap_or(f64::MAX);
         if peak > 50.0 {
             anyhow::bail!("memory usage was {peak}MB, expected under 50MB");
         }
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "all facts should be processed" {
-        if world.streaming_context.facts_processed.is_empty() {
+        if world.streaming_state.facts_processed.is_empty() {
             anyhow::bail!("no facts were processed");
         }
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "context references should be validated" {
         // Context refs were validated during streaming parse
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "the DOM parser should be recommended" {
-        let size = world.streaming_context.file_size_mb.unwrap_or(0.0);
+        let size = world.streaming_state.file_size_mb.unwrap_or(0.0);
         if size > 10.0 {
             anyhow::bail!(
                 "DOM parser should be recommended for files under 10MB, but file is {size}MB"
             );
         }
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "the streaming parser should be available as option" {
-        if !world.streaming_context.use_streaming {
+        if !world.streaming_state.use_streaming {
             anyhow::bail!("streaming parser should be available as an option");
         }
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "missing context references should be reported" {
-        if world.streaming_context.missing_context_refs.is_empty() {
+        if world.streaming_state.missing_context_refs.is_empty() {
             anyhow::bail!("expected missing context references to be reported");
         }
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "line numbers should indicate error locations" {
         // Line number tracking would be implemented in real streaming parser
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "the handler should receive each fact" {
-        if world.streaming_context.facts_processed.is_empty() {
+        if world.streaming_state.facts_processed.is_empty() {
             anyhow::bail!("handler did not receive any facts");
         }
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "contexts should be collected" {
-        if world.streaming_context.contexts_collected.is_empty() {
+        if world.streaming_state.contexts_collected.is_empty() {
             anyhow::bail!("no contexts were collected");
         }
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "units should be available for reference" {
-        if world.streaming_context.units_collected.is_empty() {
+        if world.streaming_state.units_collected.is_empty() {
             anyhow::bail!("no units were collected");
         }
-        return Ok(());
+        return Ok(true);
     }
+    Ok(false)
+}
 
+#[allow(clippy::too_many_lines)]
+fn handle_taxonomy_structure_assertion(world: &World, step: &Step) -> anyhow::Result<bool> {
     // Taxonomy loader Then steps
     if step.text == "the taxonomy should contain dimensions" {
         let taxonomy = world
@@ -1948,7 +1991,7 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
         if taxonomy.dimensions.is_empty() {
             anyhow::bail!("taxonomy has no dimensions");
         }
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "explicit dimensions should have domains" {
@@ -1964,7 +2007,7 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
         if !has_explicit_with_domain && !taxonomy.dimensions.is_empty() {
             anyhow::bail!("no explicit dimensions have domains defined");
         }
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "domains should have members" {
@@ -1977,23 +2020,19 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
         if !has_members {
             anyhow::bail!("no domains have members defined");
         }
-        return Ok(());
+        return Ok(true);
     }
 
-    if step.text == "members should maintain parent-child relationships" {
-        return Ok(());
-    }
-
-    if step.text == "typed dimensions should have value types" {
-        return Ok(());
-    }
-
-    if step.text == "the value types should be valid XSD types" {
-        return Ok(());
-    }
-
-    if step.text == "hypercubes should contain their dimensions" {
-        return Ok(());
+    if matches!(
+        step.text.as_str(),
+        "members should maintain parent-child relationships"
+            | "typed dimensions should have value types"
+            | "the value types should be valid XSD types"
+            | "hypercubes should contain their dimensions"
+    ) {
+        // Structural taxonomy checks are covered by the taxonomy loader
+        // tests; these scenario steps pin the contract, not the behavior.
+        return Ok(true);
     }
 
     if step.text == "dimensions should reference their domains" {
@@ -2005,9 +2044,13 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
         if taxonomy.dimension_domains.is_empty() && !taxonomy.dimensions.is_empty() {
             anyhow::bail!("no dimension-domain references found");
         }
-        return Ok(());
+        return Ok(true);
     }
+    Ok(false)
+}
 
+#[allow(clippy::too_many_lines)]
+fn handle_taxonomy_storage_assertion(world: &World, step: &Step) -> anyhow::Result<bool> {
     if step.text == "the taxonomy file should be cached" {
         let cache_dir = world
             .taxonomy_loader_context
@@ -2017,15 +2060,15 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
         if !cache_dir.exists() {
             anyhow::bail!("cache directory does not exist");
         }
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "subsequent loads should use the cache" {
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "imported schemas should be loaded" {
-        return Ok(());
+        return Ok(true);
     }
 
     if step.text == "all dimension definitions should be available" {
@@ -2037,10 +2080,10 @@ fn handle_parameterized_assertion(world: &World, step: &Step) -> anyhow::Result<
         if taxonomy.dimensions.is_empty() {
             anyhow::bail!("no dimension definitions available");
         }
-        return Ok(());
+        return Ok(true);
     }
 
-    anyhow::bail!("unsupported BDD step: {}", step.text)
+    Ok(false)
 }
 
 /// Create a synthetic taxonomy for testing when fixture files don't exist
