@@ -59,9 +59,20 @@ _To be filled from lane report._
 
 _To be filled from lane report._
 
-### Lane E — dependencies/CI/docs
+### Lane E - dependencies/CI/docs (dep slice)
 
-_To be filled from lane report._
+INTEGRATED 2026-12-14 (commit: dep-cleanup train).
+
+- #475 (unit-rules serde), #491 (validation-run context-completeness edge),
+  #492 (dimensional-rules serde+thiserror), #391 (receipt-types +
+  scenario-contract serde_json), #394 (xbrl-stream thiserror 1.0 ->
+  workspace 2.0), #405 (xtask 5 unused deps) — all six integrated as
+  manifest one-liners with a single lockfile regen. thiserror 1.x fully
+  evicted from the graph. Verified zero source references before each cut.
+- #355 folded in: xbrl-stream dropped async-tokio feature, tokio dev-dep,
+  xbrl-report-types dep (all verified unused).
+- Remaining Lane E items (CI #359, bench #408/#409, CLI #448/#369,
+  export-run #358) pending in later trains.
 
 ### Lane F — governance/security/contracts
 
