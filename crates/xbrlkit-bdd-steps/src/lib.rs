@@ -108,6 +108,10 @@ pub struct BddWorldState {
     pub incremental_reads_ok: bool,
     /// Findings from the real streaming context-completeness path.
     pub streaming_findings: Vec<xbrlkit_report_types::ValidationFinding>,
+    /// Publishable package names discovered from the workspace manifests.
+    pub publishable_packages: Vec<String>,
+    /// Private package names discovered from the workspace manifests.
+    pub private_packages: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -803,6 +807,61 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
         return Ok(true);
     }
 
+    if step.text == "the workspace manifests declare their publication metadata" {
+        let root = world.repo_root.clone();
+        let workspace = std::fs::read_to_string(root.join("Cargo.toml"))
+            .context("reading workspace Cargo.toml")?;
+        let members = workspace
+            .lines()
+            .filter_map(|line| {
+                let trimmed = line.trim();
+                let inner = trimmed.strip_prefix('"')?.strip_suffix("\",")?;
+                inner.starts_with("crates/").then(|| inner.to_string())
+            })
+            .collect::<Vec<_>>();
+        if members.is_empty() {
+            anyhow::bail!("workspace Cargo.toml declares no crates members");
+        }
+        let mut publishable = Vec::new();
+        let mut private = Vec::new();
+        for member in members {
+            let manifest_path = root.join(&member).join("Cargo.toml");
+            let manifest = std::fs::read_to_string(&manifest_path)
+                .with_context(|| format!("reading {}", manifest_path.display()))?;
+            let name = manifest
+                .lines()
+                .find_map(|line| {
+                    line.trim()
+                        .strip_prefix("name = \"")
+                        .and_then(|rest| rest.split('"').next())
+                        .map(str::to_string)
+                })
+                .with_context(|| format!("{} has no package name", manifest_path.display()))?;
+            let is_private = manifest
+                .lines()
+                .any(|line| line.trim() == "publish = false");
+            if is_private {
+                private.push(name);
+                continue;
+            }
+            for required in [
+                "license.workspace = true",
+                "repository.workspace = true",
+                "rust-version.workspace = true",
+            ] {
+                if !manifest.lines().any(|line| line.trim() == required) {
+                    anyhow::bail!(
+                        "{} ({name}) must declare {required} for a crates.io package",
+                        manifest_path.display()
+                    );
+                }
+            }
+            publishable.push(name);
+        }
+        world.streaming_state.publishable_packages = publishable;
+        world.streaming_state.private_packages = private;
+        return Ok(true);
+    }
     // Taxonomy loader Given steps
     if step.text == "the taxonomy loader is available" {
         // Normal acceptance never opens a socket, regardless of which Cargo
@@ -1371,6 +1430,12 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
         return Ok(true);
     }
 
+    if step.text == "I inspect the publishable inventory" {
+        if world.streaming_state.publishable_packages.is_empty() {
+            anyhow::bail!("no publishable packages were discovered");
+        }
+        return Ok(true);
+    }
     // Taxonomy loader When steps
     if step.text == "I load the taxonomy" {
         let loader = world
@@ -2325,6 +2390,26 @@ fn handle_taxonomy_storage_assertion(world: &mut World, step: &Step) -> anyhow::
         return Ok(true);
     }
 
+    if step.text == "every publishable package is namespaced and inherits release metadata" {
+        for name in &world.streaming_state.publishable_packages {
+            if !name.starts_with("xbrlkit-") {
+                anyhow::bail!("publishable package {name} is not in the xbrlkit- namespace");
+            }
+        }
+        return Ok(true);
+    }
+
+    if step.text == "private packages are excluded from the publication inventory" {
+        if world.streaming_state.private_packages.is_empty() {
+            anyhow::bail!("no private packages were discovered");
+        }
+        for name in &world.streaming_state.private_packages {
+            if world.streaming_state.publishable_packages.contains(name) {
+                anyhow::bail!("private package {name} leaked into the publishable inventory");
+            }
+        }
+        return Ok(true);
+    }
     if step.text == "all dimension definitions should be available" {
         let taxonomy = world
             .taxonomy_loader_context

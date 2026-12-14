@@ -89,6 +89,24 @@ impl AlphaCheckRunner {
         result
     }
 
+    fn run_step_value<T, F>(&mut self, name: &str, f: F) -> anyhow::Result<T>
+    where
+        F: FnOnce() -> anyhow::Result<T>,
+    {
+        let result = f();
+        let status = if result.is_ok() {
+            "passed".to_string()
+        } else {
+            self.failed = true;
+            "failed".to_string()
+        };
+        self.summary.steps.push(StepSummary {
+            name: name.to_string(),
+            status,
+        });
+        result
+    }
+
     fn add_scenarios(&mut self, count: usize) {
         self.scenarios_count += count;
     }
@@ -135,15 +153,17 @@ pub(super) fn run() -> anyhow::Result<()> {
     }
     runner.add_scenarios(bdd_count);
 
-    let mut direct_executed = 0_usize;
+    let mut direct_executed = std::collections::BTreeSet::new();
     for ac_id in &expected.direct_acs {
         let step_name = format!("test-ac:{ac_id}");
-        direct_executed += runner.run_step_with_count(&step_name, || super::test_ac(ac_id))?;
+        let executed = runner.run_step_value(&step_name, || super::test_ac(ac_id))?;
+        direct_executed.extend(executed);
     }
-    if direct_executed != expected.direct_scenarios {
+    if direct_executed != expected.direct_ids {
         anyhow::bail!(
-            "alpha gate: direct runner executed {direct_executed} scenarios but the grid declares {} direct-active",
-            expected.direct_scenarios
+            "alpha gate: direct executed IDs {:?} != grid direct-active IDs {:?}",
+            direct_executed,
+            expected.direct_ids
         );
     }
 
@@ -280,7 +300,7 @@ fn normalize(value: &str) -> String {
 struct ActivePartition {
     bdd_ids: Vec<String>,
     direct_acs: Vec<String>,
-    direct_scenarios: usize,
+    direct_ids: std::collections::BTreeSet<String>,
 }
 
 /// Acceptance criteria of the active cohort that the direct runner must
@@ -293,7 +313,7 @@ struct ActivePartition {
 fn active_partition(grid: &scenario_contract::FeatureGrid) -> anyhow::Result<ActivePartition> {
     let mut bdd_ids = Vec::new();
     let mut direct_acs = std::collections::BTreeSet::new();
-    let mut direct_scenarios = 0_usize;
+    let mut direct_ids = std::collections::BTreeSet::new();
     let mut unverified = Vec::new();
     for scenario in grid
         .scenarios
@@ -310,7 +330,7 @@ fn active_partition(grid: &scenario_contract::FeatureGrid) -> anyhow::Result<Act
         }
         if scenario_runner::direct_assertion_supported(ac_id) {
             direct_acs.insert(ac_id.to_string());
-            direct_scenarios += 1;
+            direct_ids.insert(scenario.scenario_id.clone());
         } else {
             unverified.push(format!(
                 "{} ({ac_id}: direct mode but no direct assertion)",
@@ -327,6 +347,6 @@ fn active_partition(grid: &scenario_contract::FeatureGrid) -> anyhow::Result<Act
     Ok(ActivePartition {
         bdd_ids,
         direct_acs: direct_acs.into_iter().collect(),
-        direct_scenarios,
+        direct_ids,
     })
 }
