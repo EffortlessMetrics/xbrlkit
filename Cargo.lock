@@ -1822,6 +1822,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "xbrlkit-contexts",
+ "xbrlkit-edgar",
  "xbrlkit-profiles",
  "xbrlkit-report-types",
  "xbrlkit-rs",
@@ -1845,6 +1846,7 @@ name = "xbrlkit-edgar"
 version = "0.1.0-alpha.4"
 dependencies = [
  "serde",
+ "thiserror",
  "xbrlkit-receipts",
 ]
 
@@ -1902,6 +1904,7 @@ dependencies = [
  "anyhow",
  "serde_json",
  "xbrlkit-contexts",
+ "xbrlkit-edgar",
  "xbrlkit-profiles",
  "xbrlkit-receipts",
  "xbrlkit-report-types",

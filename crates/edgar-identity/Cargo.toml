@@ -15,6 +15,7 @@ path = "src/lib.rs"
 [dependencies]
 serde.workspace = true
 xbrlkit-receipts.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true

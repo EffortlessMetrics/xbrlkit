@@ -16,6 +16,9 @@ pub use oim::to_json_value;
 pub use xbrlkit_contexts::{
     Context, ContextSet, DimensionMember, DimensionalContainer, EntityIdentifier, Period,
 };
+pub use xbrlkit_edgar::{
+    Document, FilingIdentity, FilingLoadError, FilingManifest, load_from_submission,
+};
 pub use xbrlkit_profiles::*;
 pub use xbrlkit_receipts::*;
 pub use xbrlkit_report_types::*;
