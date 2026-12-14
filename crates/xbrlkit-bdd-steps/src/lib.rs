@@ -50,6 +50,19 @@ pub struct DimensionContext {
     pub required_dimension: Option<String>,
     pub validation_findings: Vec<String>,
     pub typed_value_type: Option<String>, // Added for typed value validation
+    pub typed_dimension: Option<String>,
+    pub typed_in_segment: bool,
+    /// Explicit member recorded separately from the typed value. The two
+    /// previously shared the `member` field, so a typed value overwrote the
+    /// explicit member and the mixed-context assertion could not compare it.
+    pub explicit_member: Option<String>,
+    /// Members recovered by actually parsing the synthesized context XML in
+    /// the `I parse the context dimensions` step: (dimension, member).
+    pub parsed_explicit_members: Vec<(String, String)>,
+    /// Typed members recovered by the real parse: (dimension, value).
+    pub parsed_typed_members: Vec<(String, String)>,
+    /// Whether the real parse found the typed member in the entity segment.
+    pub parsed_typed_in_segment: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -241,12 +254,18 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
     }
 
     if let Some(member) = step.text.strip_prefix("the member \"") {
-        world.dimension_context.member = Some(member.trim_end_matches('"').to_string());
+        let member = member.trim_end_matches('"').to_string();
+        world.dimension_context.member = Some(member.clone());
+        // Keep the explicit member addressable after a later typed value
+        // overwrites the shared `member` field (mixed explicit+typed contexts).
+        world.dimension_context.explicit_member = Some(member);
         return Ok(true);
     }
 
     if let Some(member) = step.text.strip_prefix("an invalid member \"") {
-        world.dimension_context.member = Some(member.trim_end_matches('"').to_string());
+        let member = member.trim_end_matches('"').to_string();
+        world.dimension_context.member = Some(member.clone());
+        world.dimension_context.explicit_member = Some(member);
         return Ok(true);
     }
 
@@ -268,14 +287,32 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
     }
 
     // Typed dimension Given steps
+    if let Some(dimension) = step
+        .text
+        .strip_prefix("a context with typed dimension \"")
+        .and_then(|rest| rest.strip_suffix("\" in segment"))
+    {
+        world.dimension_context.dimension = Some(dimension.to_string());
+        world.dimension_context.typed_dimension = Some(dimension.to_string());
+        world.dimension_context.typed_in_segment = true;
+        return Ok(true);
+    }
+
+    if let Some(dimension) = step.text.strip_prefix("a typed dimension \"") {
+        world.dimension_context.typed_dimension = Some(dimension.trim_end_matches('"').to_string());
+        return Ok(true);
+    }
+
     if let Some(dimension) = step.text.strip_prefix("a context with typed dimension \"") {
         let rest = dimension.trim_end_matches('"');
         // Handle "dim:Axis" of type "xs:type" format
         if let Some((dim, type_part)) = rest.split_once("\" of type \"") {
             world.dimension_context.dimension = Some(dim.to_string());
+            world.dimension_context.typed_dimension = Some(dim.to_string());
             world.dimension_context.typed_value_type = Some(type_part.to_string());
         } else {
             world.dimension_context.dimension = Some(rest.to_string());
+            world.dimension_context.typed_dimension = Some(rest.to_string());
         }
         return Ok(true);
     }
@@ -664,6 +701,67 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
     Ok(false)
 }
 
+/// Builds the XBRL context XML described by the Given steps so the
+/// `I parse the context dimensions` step can run the real engine parser
+/// against it. Explicit members go in the scenario container; the typed
+/// member goes in the segment container when the scenario says so.
+fn synthesize_dimension_context_xml(ctx: &DimensionContext) -> String {
+    use std::fmt::Write;
+    fn escape(value: &str) -> String {
+        value
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    }
+    let mut members_xml = String::new();
+    // Typed-only scenarios reuse the `dimension` field for the typed axis
+    // (see the `a context with typed dimension` handler), so only emit an
+    // explicit member when one was recorded separately.
+    if let (Some(axis), Some(member)) = (&ctx.dimension, &ctx.explicit_member)
+        && Some(axis) != ctx.typed_dimension.as_ref()
+    {
+        let _ = write!(
+            members_xml,
+            "<xbrli:explicitMember dimension=\"{}\">{}</xbrli:explicitMember>",
+            escape(axis),
+            escape(member)
+        );
+    }
+    let mut typed_xml = String::new();
+    if let Some(axis) = &ctx.typed_dimension {
+        let value = ctx.member.as_deref().unwrap_or("");
+        let _ = write!(
+            typed_xml,
+            "<xbrli:typedMember dimension=\"{}\"><xbrli:value>{}</xbrli:value></xbrli:typedMember>",
+            escape(axis),
+            escape(value)
+        );
+    }
+    let (segment_xml, scenario_xml) = if ctx.typed_in_segment {
+        (
+            format!("<xbrli:segment>{typed_xml}</xbrli:segment>"),
+            format!("<xbrli:scenario>{members_xml}</xbrli:scenario>"),
+        )
+    } else {
+        (
+            String::new(),
+            format!("<xbrli:scenario>{members_xml}{typed_xml}</xbrli:scenario>"),
+        )
+    };
+    format!(
+        "<xbrl xmlns:xbrli=\"http://www.xbrl.org/2003/instance\">\
+        <xbrli:context id=\"bdd-dim\">\
+        <xbrli:entity>\
+        <xbrli:identifier scheme=\"http://www.sec.gov/CIK\">0000000000</xbrli:identifier>\
+        {segment_xml}\
+        </xbrli:entity>\
+        <xbrli:period><xbrli:instant>2024-12-31</xbrli:instant></xbrli:period>\
+        {scenario_xml}\
+        </xbrli:context></xbrl>"
+    )
+}
+
 #[allow(clippy::too_many_lines)]
 fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> anyhow::Result<bool> {
     if matches!(
@@ -692,6 +790,68 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
     }
 
     // Dimension-related When steps
+    if step.text == "I parse the context dimensions" {
+        let dim_ctx = &world.dimension_context;
+        if dim_ctx.typed_dimension.is_none() && dim_ctx.dimension.is_none() {
+            anyhow::bail!("no dimension was configured to parse");
+        }
+        // Synthesize the XBRL context the Given steps describe and run it
+        // through the real engine parser (`xbrl_contexts::parse_contexts`).
+        // The parsed members must round-trip: same dimensions, same values,
+        // explicit members untyped and typed members typed. Anything less
+        // means the described model is not actually parseable as claimed.
+        let xml = synthesize_dimension_context_xml(dim_ctx);
+        let parsed = xbrl_contexts::parse_contexts(&xml)
+            .map_err(|e| anyhow::anyhow!("synthesized dimension context failed to parse: {e}"))?;
+        let contexts: Vec<_> = parsed.iter().collect();
+        if contexts.len() != 1 {
+            anyhow::bail!(
+                "expected exactly one parsed context, got {}",
+                contexts.len()
+            );
+        }
+        let context = contexts[0];
+        let members = xbrl_contexts::get_dimensional_members(context);
+        let mut parsed_explicit = Vec::new();
+        let mut parsed_typed = Vec::new();
+        for member in members {
+            if member.is_typed {
+                parsed_typed.push((
+                    member.dimension.clone(),
+                    member.typed_value.clone().unwrap_or_default(),
+                ));
+            } else {
+                parsed_explicit.push((member.dimension.clone(), member.member.clone()));
+            }
+        }
+        if let Some(axis) = dim_ctx.dimension.as_deref()
+            && let Some(expected) = dim_ctx.explicit_member.as_deref()
+            && !parsed_explicit
+                .iter()
+                .any(|(d, m)| d == axis && m == expected)
+        {
+            anyhow::bail!(
+                "explicit member {expected:?} on {axis:?} missing from parsed context: {parsed_explicit:?}"
+            );
+        }
+        if let Some(axis) = dim_ctx.typed_dimension.as_deref() {
+            let expected = dim_ctx.member.as_deref().unwrap_or("");
+            if !parsed_typed.iter().any(|(d, v)| d == axis && v == expected) {
+                anyhow::bail!(
+                    "typed value {expected:?} on {axis:?} missing from parsed context: {parsed_typed:?}"
+                );
+            }
+        }
+        let dim_ctx = &mut world.dimension_context;
+        dim_ctx.parsed_explicit_members = parsed_explicit;
+        dim_ctx.parsed_typed_members = parsed_typed;
+        dim_ctx.parsed_typed_in_segment = context
+            .entity_segment
+            .as_ref()
+            .is_some_and(|segment| segment.dimensions.iter().any(|m| m.is_typed));
+        return Ok(true);
+    }
+
     if step.text == "I validate the dimension-member pair" {
         world.dimension_context.validation_findings.clear();
 
@@ -1043,6 +1203,99 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
 
 #[allow(clippy::too_many_lines)]
 fn handle_then(world: &mut World, step: &Step) -> anyhow::Result<()> {
+    // Typed-dimension Then steps
+    if step.text == "the dimension should be marked as typed"
+        || step.text == "the typed dimension should be marked as typed"
+    {
+        // Parse evidence, not Given flags: the real parse must have
+        // recovered a typed member.
+        if world.dimension_context.parsed_typed_members.is_empty() {
+            anyhow::bail!("no typed member recovered by parsing");
+        }
+        return Ok(());
+    }
+    if step.text == "the typed value should be empty" {
+        if world.dimension_context.member.as_deref() != Some("") {
+            anyhow::bail!(
+                "expected empty typed value, got {:?}",
+                world.dimension_context.member
+            );
+        }
+        return Ok(());
+    }
+    if let Some(expected) = step
+        .text
+        .strip_prefix("the typed value should be \"")
+        .or_else(|| {
+            step.text
+                .strip_prefix("the typed dimension should have value \"")
+        })
+        .or_else(|| step.text.strip_prefix("the member should be \""))
+    {
+        let expected = expected.trim_end_matches('"');
+        if world.dimension_context.member.as_deref() != Some(expected) {
+            anyhow::bail!(
+                "expected typed value {expected:?}, got {:?}",
+                world.dimension_context.member
+            );
+        }
+        return Ok(());
+    }
+    if let Some(expected) = step
+        .text
+        .strip_prefix("the explicit dimension should have member \"")
+    {
+        let expected = expected.trim_end_matches('"');
+        // The explicit member lives in its own field: a later typed value
+        // overwrites the shared `member` field, so comparing against it
+        // would assert nothing about the explicit member.
+        if world.dimension_context.explicit_member.as_deref() != Some(expected) {
+            anyhow::bail!(
+                "expected explicit member {expected:?}, got {:?}",
+                world.dimension_context.explicit_member
+            );
+        }
+        // And the parse must have recovered the same explicit member.
+        if !world
+            .dimension_context
+            .parsed_explicit_members
+            .iter()
+            .any(|(_, m)| m == expected)
+        {
+            anyhow::bail!(
+                "explicit member {expected:?} missing from parsed context: {:?}",
+                world.dimension_context.parsed_explicit_members
+            );
+        }
+        return Ok(());
+    }
+    if step.text == "both dimensions should be accessible" {
+        // Both halves of the mixed context must have survived the Given
+        // sequence as distinct values in distinct storage.
+        let ctx = &world.dimension_context;
+        if ctx.dimension.is_none() || ctx.typed_dimension.is_none() {
+            anyhow::bail!("expected both explicit and typed dimensions");
+        }
+        let Some(explicit) = ctx.explicit_member.as_deref() else {
+            anyhow::bail!("explicit member was lost (overwritten by typed value?)");
+        };
+        let Some(typed) = ctx.member.as_deref() else {
+            anyhow::bail!("typed member value was lost");
+        };
+        if explicit == typed {
+            anyhow::bail!("explicit and typed members collapsed to a single value");
+        }
+        return Ok(());
+    }
+    if step.text == "the typed dimension should be in the entity segment" {
+        // Parse evidence: the real parse must have found the typed member
+        // in the segment container (not merely the Given flag).
+        if !world.dimension_context.parsed_typed_in_segment {
+            anyhow::bail!("typed dimension was not in the entity segment");
+        }
+        return Ok(());
+    }
+
     // Dimension-related Then steps
     if step.text == "the validation should pass" {
         if !world.dimension_context.validation_findings.is_empty() {
@@ -1622,4 +1875,96 @@ fn selector_matches(scenario: &ScenarioRecord, selector: &str) -> bool {
             .ac_id
             .as_ref()
             .is_some_and(|ac| format!("@{ac}") == selector)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn typed_only_context() -> DimensionContext {
+        DimensionContext {
+            dimension: Some("dim:CustomerAxis".to_string()),
+            member: Some("CUST-12345".to_string()),
+            typed_dimension: Some("dim:CustomerAxis".to_string()),
+            ..DimensionContext::default()
+        }
+    }
+
+    fn mixed_context() -> DimensionContext {
+        DimensionContext {
+            dimension: Some("us-gaap:StatementScenarioAxis".to_string()),
+            explicit_member: Some("us-gaap:ScenarioActualMember".to_string()),
+            typed_dimension: Some("dim:ProductAxis".to_string()),
+            member: Some("PROD-789".to_string()),
+            ..DimensionContext::default()
+        }
+    }
+
+    #[test]
+    fn synthesized_typed_context_parses_with_typed_member() {
+        let xml = synthesize_dimension_context_xml(&typed_only_context());
+        let parsed = xbrl_contexts::parse_contexts(&xml).expect("synthesized XML must parse");
+        let contexts: Vec<_> = parsed.iter().collect();
+        assert_eq!(contexts.len(), 1);
+        let members = xbrl_contexts::get_dimensional_members(contexts[0]);
+        assert_eq!(members.len(), 1);
+        assert!(members[0].is_typed);
+        assert_eq!(members[0].dimension, "dim:CustomerAxis");
+        assert_eq!(members[0].typed_value, Some("CUST-12345".to_string()));
+    }
+
+    #[test]
+    fn synthesized_mixed_context_keeps_explicit_and_typed_apart() {
+        let xml = synthesize_dimension_context_xml(&mixed_context());
+        let parsed = xbrl_contexts::parse_contexts(&xml).expect("synthesized XML must parse");
+        let contexts: Vec<_> = parsed.iter().collect();
+        let members = xbrl_contexts::get_dimensional_members(contexts[0]);
+        let explicit = members
+            .iter()
+            .find(|m| !m.is_typed)
+            .expect("explicit member");
+        let typed = members.iter().find(|m| m.is_typed).expect("typed member");
+        assert_eq!(explicit.dimension, "us-gaap:StatementScenarioAxis");
+        assert_eq!(explicit.member, "us-gaap:ScenarioActualMember");
+        assert_eq!(typed.dimension, "dim:ProductAxis");
+        assert_eq!(typed.typed_value, Some("PROD-789".to_string()));
+    }
+
+    #[test]
+    fn synthesized_segment_context_places_typed_member_in_segment() {
+        let mut ctx = typed_only_context();
+        ctx.typed_dimension = Some("dim:EntityIdentifierAxis".to_string());
+        ctx.member = Some("ENT-98765".to_string());
+        ctx.typed_in_segment = true;
+        let xml = synthesize_dimension_context_xml(&ctx);
+        let parsed = xbrl_contexts::parse_contexts(&xml).expect("synthesized XML must parse");
+        let contexts: Vec<_> = parsed.iter().collect();
+        let segment_members = contexts[0]
+            .entity_segment
+            .as_ref()
+            .expect("segment container")
+            .dimensions
+            .iter()
+            .filter(|m| m.is_typed)
+            .count();
+        assert_eq!(segment_members, 1);
+        assert!(
+            contexts[0]
+                .scenario
+                .as_ref()
+                .is_none_or(|s| s.dimensions.iter().all(|m| !m.is_typed))
+        );
+    }
+
+    #[test]
+    fn synthesized_empty_typed_value_parses_to_empty() {
+        let mut ctx = typed_only_context();
+        ctx.member = Some(String::new());
+        let xml = synthesize_dimension_context_xml(&ctx);
+        let parsed = xbrl_contexts::parse_contexts(&xml).expect("synthesized XML must parse");
+        let contexts: Vec<_> = parsed.iter().collect();
+        let members = xbrl_contexts::get_dimensional_members(contexts[0]);
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0].typed_value, Some(String::new()));
+    }
 }

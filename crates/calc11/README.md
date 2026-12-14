@@ -1,4 +1,4 @@
-# calc11
+# xbrlkit-calc11
 
 XBRL Formula Calculation linkbase 1.1 processing.
 
@@ -6,7 +6,7 @@ XBRL Formula Calculation linkbase 1.1 processing.
 
 ```toml
 [dependencies]
-calc11 = "0.1.0-alpha.1"
+xbrlkit-calc11 = "0.1.0-alpha.2"
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

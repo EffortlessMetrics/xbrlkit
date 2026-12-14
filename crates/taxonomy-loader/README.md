@@ -6,7 +6,7 @@ XBRL taxonomy loading from XSD and linkbase files.
 
 ```toml
 [dependencies]
-xbrlkit-taxonomy-loader = "0.1.0-alpha.1"
+xbrlkit-taxonomy-loader = "0.1.0-alpha.2"
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

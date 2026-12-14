@@ -6,7 +6,7 @@ Inline XBRL Dataset assembly from documents.
 
 ```toml
 [dependencies]
-xbrlkit-ixds-assemble = "0.1.0-alpha.1"
+xbrlkit-ixds-assemble = "0.1.0-alpha.2"
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

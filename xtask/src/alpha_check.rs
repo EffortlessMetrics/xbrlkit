@@ -1,9 +1,7 @@
 use anyhow::{Context, bail};
-use chrono::Utc;
 use serde::Serialize;
 use std::path::Path;
 use std::process::Command;
-use std::time::Instant;
 
 const ACTIVE_ALPHA_ACS: &[&str] = &[
     "AC-XK-SEC-INLINE-001",
@@ -31,17 +29,16 @@ const ACTIVE_ALPHA_ACS: &[&str] = &[
 struct StepSummary {
     name: String,
     status: String,
-    duration_ms: u64,
 }
 
-/// Machine-readable alpha-check summary.
+/// Machine-readable alpha-check summary. Deterministic by construction:
+/// no wall-clock timestamps or durations are recorded.
 #[derive(Debug, Clone, Serialize)]
 struct AlphaCheckSummary {
     kind: String,
     result: String,
     steps: Vec<StepSummary>,
     scenarios_count: usize,
-    timestamp: String,
 }
 
 impl AlphaCheckSummary {
@@ -51,7 +48,6 @@ impl AlphaCheckSummary {
             result: "success".to_string(),
             steps: Vec::new(),
             scenarios_count: 0,
-            timestamp: Utc::now().to_rfc3339(),
         }
     }
 }
@@ -76,9 +72,7 @@ impl AlphaCheckRunner {
     where
         F: FnOnce() -> anyhow::Result<()>,
     {
-        let start = Instant::now();
         let result = f();
-        let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
 
         let status = if result.is_ok() {
             "passed".to_string()
@@ -90,7 +84,6 @@ impl AlphaCheckRunner {
         self.summary.steps.push(StepSummary {
             name: name.to_string(),
             status,
-            duration_ms,
         });
 
         result
@@ -100,9 +93,7 @@ impl AlphaCheckRunner {
     where
         F: FnOnce() -> anyhow::Result<usize>,
     {
-        let start = Instant::now();
         let result = f();
-        let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
 
         let status = if result.is_ok() {
             "passed".to_string()
@@ -114,7 +105,6 @@ impl AlphaCheckRunner {
         self.summary.steps.push(StepSummary {
             name: name.to_string(),
             status,
-            duration_ms,
         });
 
         result
@@ -246,7 +236,7 @@ fn run_bdd_count(tag: &str) -> anyhow::Result<usize> {
 
 fn run_cli_command(args: &[&str], expected_exit_code: i32) -> anyhow::Result<String> {
     let output = Command::new("cargo")
-        .args(["run", "--quiet", "-p", "xbrlkit-cli", "--"])
+        .args(["run", "--quiet", "--locked", "-p", "xbrlkit-cli", "--"])
         .args(args)
         .current_dir(super::repo_root())
         .output()

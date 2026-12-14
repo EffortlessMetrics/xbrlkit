@@ -6,7 +6,7 @@ XBRL report export and serialization.
 
 ```toml
 [dependencies]
-xbrlkit-export-run = "0.1.0-alpha.1"
+xbrlkit-export-run = "0.1.0-alpha.2"
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

@@ -6,7 +6,7 @@ HTTP client utilities for SEC EDGAR API access.
 
 ```toml
 [dependencies]
-xbrlkit-sec-http = "0.1.0-alpha.1"
+xbrlkit-sec-http = "0.1.0-alpha.2"
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

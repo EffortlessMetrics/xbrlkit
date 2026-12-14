@@ -234,32 +234,17 @@ pub fn assert_scenario_outcome(
             Ok(())
         }
 
-        // Streaming Parser
-        Some("AC-XK-STREAM-001") => {
-            // Streaming parser memory validation - BDD steps handle assertions
-            Ok(())
-        }
-        Some("AC-XK-STREAM-002") => {
-            // Parser fallback logic - BDD steps handle assertions
-            Ok(())
-        }
-        Some("AC-XK-STREAM-003") => {
-            // Context validation during streaming - BDD steps handle assertions
-            Ok(())
-        }
-        Some("AC-XK-STREAM-004") => {
-            // Custom handler support - BDD steps handle assertions
-            Ok(())
-        }
-
-        // Filing Manifest
-        Some("AC-XK-MANIFEST-001") => {
-            // BDD steps handle the assertions
-            Ok(())
-        }
-
+        // Typed dimensions, streaming parser, and filing manifest:
+        // BDD steps handle the assertions for these ACs.
+        Some(
+            "AC-XK-DIM-005" | "AC-XK-DIM-006" | "AC-XK-DIM-007" | "AC-XK-DIM-008" | "AC-XK-DIM-009"
+            | "AC-XK-DIM-010" | "AC-XK-DIM-011" | "AC-XK-DIM-012" | "AC-XK-DIM-013"
+            | "AC-XK-DIM-014" | "AC-XK-DIM-015" | "AC-XK-DIM-016" | "AC-XK-DIM-017"
+            | "AC-XK-STREAM-001" | "AC-XK-STREAM-002" | "AC-XK-STREAM-003" | "AC-XK-STREAM-004"
+            | "AC-XK-MANIFEST-001",
+        )
         // Scenarios without AC ID use BDD step definitions
-        None => Ok(()),
+        | None => Ok(()),
 
         _ => anyhow::bail!(
             "no scenario assertions implemented for {}",

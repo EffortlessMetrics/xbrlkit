@@ -6,7 +6,7 @@ XBRL validation orchestration and execution.
 
 ```toml
 [dependencies]
-xbrlkit-validation-run = "0.1.0-alpha.1"
+xbrlkit-validation-run = "0.1.0-alpha.2"
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

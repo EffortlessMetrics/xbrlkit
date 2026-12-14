@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.1.0-alpha.2 - 2026-12-13
+
+- Fixed `cargo fmt` and clippy (`manual_string_new`) gate failures so the exact CI lint commands pass.
+- Updated `quick-xml` to 0.41, `serde_json` to 1.0.157, and the `reqwest`/`rustls`/`quinn`/`url` transitive tree to advisory-fixed versions; added a CI supply-chain job running `cargo audit` and `cargo deny check`, and widened `deny.toml` licenses to the locked permissive graph.
+- Hardened taxonomy remote fetching: private/loopback hosts (IPv4, bracketed IPv6, IPv4-mapped IPv6, CGNAT/reserved/documentation ranges, trailing-dot `localhost.`), credentialed URLs, and DNS names resolving to non-public addresses are rejected before network I/O; every redirect target is re-validated (max 5); connections resolve through a custom DNS resolver that only yields public addresses (closing the validation-vs-connect rebinding window) with ambient proxies disabled; response bodies are streamed through a 10 MiB byte budget during transfer; cache filenames are URL hashes (optional host allowlist via `XBRLKIT_TAXONOMY_ALLOWED_HOSTS`).
+- Restored quick-xml entity semantics in the streaming parser: text events are decoded then unescaped, entity references (`&amp;`, char refs) resolve instead of dropping, unknown entities error, and CDATA fact content is preserved literally; added regression tests.
+- Made dimension BDD assertions load-bearing: explicit and typed members are stored separately, the parse step runs the real engine parser against synthesized context XML and cross-checks the round trip, and negative controls fail as expected.
+- Made the alpha-check summary deterministic (no wall-clock timestamp or durations).
+- Completed the dimensions spec grid: `SCN-XK-DIM-005` to `017` are now in the sidecar grid, ledger and feature tags are aligned (`SEC-INLINE-002`, streaming, export, cockpit), and the feature-grid golden is regenerated.
+- Prefixed the remaining publishable crates (`xbrlkit-receipt-types`, `xbrlkit-ixhtml-scan`, `xbrlkit-edgar-identity`, `xbrlkit-calc11`, `xbrlkit-corpus-fs`, `xbrlkit-archive-zip`), inherited `repository`/`rust-version`/`authors` across crates, and fixed the workspace-only `xbrlkit-scenario-contract` README.
 - Added `cargo xtask package-check` and CI coverage to keep publishable crates packaging cleanly for crates.io.
 - Switched internal workspace dependencies to inherited workspace entries so packaged manifests carry registry-compatible versions.
 - Marked workspace-only tooling crates, scenario crates, and the workspace-bound CLI as `publish = false`.

@@ -2,11 +2,12 @@
 
 Scenario grid and bundle contracts for xbrlkit.
 
-## Usage
+This crate is workspace-only (`publish = false`) and is not available on
+crates.io. Use it through the xbrlkit workspace:
 
 ```toml
 [dependencies]
-xbrlkit-scenario-contract = "0.1.0-alpha.1"
+xbrlkit-scenario-contract = { path = "crates/scenario-contract" }
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

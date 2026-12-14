@@ -135,11 +135,16 @@ fn resolve_qname(qname: &str, ns_map: &HashMap<String, String>) -> Option<(Strin
 }
 
 /// Finds a prefix for a given namespace URI.
+///
+/// When several prefixes map to the same URI, the lexicographically smallest
+/// prefix wins so repeated parses produce identical qnames regardless of
+/// hash-map iteration order.
 fn prefix_for_ns<'a>(ns_map: &'a HashMap<String, String>, ns_uri: &str) -> Option<&'a str> {
     ns_map
         .iter()
-        .find(|(_, v)| *v == ns_uri)
+        .filter(|(_, v)| *v == ns_uri)
         .map(|(k, _)| k.as_str())
+        .min()
 }
 
 /// Extracts schema import/include references from the schema.

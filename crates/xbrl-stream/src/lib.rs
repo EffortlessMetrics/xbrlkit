@@ -140,6 +140,7 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
     ///
     /// # Errors
     /// Returns `StreamError` on XML parsing failures or handler errors.
+    #[allow(clippy::too_many_lines)]
     pub fn parse(mut self) -> Result<H, StreamError> {
         let mut current_fact: Option<StreamingFactBuilder> = None;
         let mut current_context: Option<StreamingContextBuilder> = None;
@@ -197,7 +198,33 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
 
                 Ok(Event::Text(e)) => {
                     if let Some(fact) = &mut current_fact {
-                        let text = e.unescape().map_err(|_| {
+                        let text = e.xml10_content().map_err(|_| {
+                            StreamError::StructureError("Invalid text content".into())
+                        })?;
+                        // xml10_content decodes + normalizes EOLs but does not
+                        // expand entity references; unescape restores the
+                        // pre-upgrade (BytesText::unescape) semantics.
+                        let text = quick_xml::escape::unescape(&text).map_err(|_| {
+                            StreamError::StructureError("Invalid text content".into())
+                        })?;
+                        fact.value.push_str(&text);
+                    }
+                }
+
+                Ok(Event::GeneralRef(e)) => {
+                    // Entity references (`&amp;`, `&#65;`, ...) arrive as
+                    // separate events; dropping them silently corrupts values.
+                    if let Some(fact) = &mut current_fact {
+                        let resolved = Self::resolve_reference(&e)?;
+                        fact.value.push_str(&resolved);
+                    }
+                }
+
+                Ok(Event::CData(e)) => {
+                    // CDATA content is literal: decode + EOL normalization,
+                    // but no entity expansion (per XML spec).
+                    if let Some(fact) = &mut current_fact {
+                        let text = e.xml10_content().map_err(|_| {
                             StreamError::StructureError("Invalid text content".into())
                         })?;
                         fact.value.push_str(&text);
@@ -261,6 +288,25 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
         Ok(self.handler)
     }
 
+    fn resolve_reference(e: &quick_xml::events::BytesRef<'_>) -> Result<String, StreamError> {
+        // Numeric character references (`&#65;`, `&#x41;`).
+        if let Some(ch) = e
+            .resolve_char_ref()
+            .map_err(|_| StreamError::StructureError("Invalid entity reference".into()))?
+        {
+            return Ok(ch.to_string());
+        }
+        // Predefined general entities (`&amp;`, `&lt;`, ...). Unknown entity
+        // names are an error, not silently dropped content.
+        let name = e
+            .decode()
+            .map_err(|_| StreamError::StructureError("Invalid entity reference".into()))?;
+        let raw = format!("&{name};");
+        quick_xml::escape::unescape(&raw)
+            .map(std::borrow::Cow::into_owned)
+            .map_err(|_| StreamError::StructureError("Invalid entity reference".into()))
+    }
+
     fn get_attr(
         e: &quick_xml::events::BytesStart<'_>,
         name: &[u8],
@@ -269,7 +315,7 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
             let attr = attr.map_err(|_| StreamError::StructureError("Invalid attribute".into()))?;
             if attr.key.as_ref() == name {
                 let value = attr
-                    .unescape_value()
+                    .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                     .map_err(|_| StreamError::StructureError("Invalid attribute value".into()))?;
                 return Ok(Some(value.into_owned()));
             }
@@ -478,5 +524,84 @@ mod tests {
 
         assert_eq!(handler.units.len(), 1);
         assert_eq!(handler.units[0].id, "usd");
+    }
+
+    #[test]
+    fn expands_predefined_entities_in_fact_text() {
+        let xml = r#"<?xml version="1.0"?>
+<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:us-gaap="http://fasb.org/us-gaap/2023">
+    <us-gaap:Name contextRef="ctx-1">AT&amp;T&lt;Corp&gt;&quot;Quoted&quot;&apos;A&apos;</us-gaap:Name>
+</xbrl>
+"#;
+
+        let handler = TestHandler::default();
+        let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
+        let handler = reader.parse().expect("parse failed");
+
+        assert_eq!(handler.facts.len(), 1);
+        assert_eq!(handler.facts[0].value, "AT&T<Corp>\"Quoted\"'A'");
+    }
+
+    #[test]
+    fn expands_numeric_character_references_in_fact_text() {
+        let xml = r#"<?xml version="1.0"?>
+<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:us-gaap="http://fasb.org/us-gaap/2023">
+    <us-gaap:Code contextRef="ctx-1">A&#65;&#x42;</us-gaap:Code>
+</xbrl>
+"#;
+
+        let handler = TestHandler::default();
+        let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
+        let handler = reader.parse().expect("parse failed");
+
+        assert_eq!(handler.facts.len(), 1);
+        assert_eq!(handler.facts[0].value, "AAB");
+    }
+
+    #[test]
+    fn rejects_unknown_entity_references() {
+        let xml = r#"<?xml version="1.0"?>
+<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:us-gaap="http://fasb.org/us-gaap/2023">
+    <us-gaap:Name contextRef="ctx-1">Fish &chips;</us-gaap:Name>
+</xbrl>
+"#;
+
+        let handler = TestHandler::default();
+        let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
+        assert!(reader.parse().is_err());
+    }
+
+    #[test]
+    fn expands_entities_in_attribute_values() {
+        let xml = r#"<?xml version="1.0"?>
+<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:us-gaap="http://fasb.org/us-gaap/2023">
+    <us-gaap:Revenue contextRef="ctx-&amp;1" unitRef="usd" decimals="-3">12345000</us-gaap:Revenue>
+</xbrl>
+"#;
+
+        let handler = TestHandler::default();
+        let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
+        let handler = reader.parse().expect("parse failed");
+
+        assert_eq!(handler.facts.len(), 1);
+        assert_eq!(handler.facts[0].value, "12345000");
+        assert_eq!(handler.facts[0].context_ref, "ctx-&1");
+    }
+
+    #[test]
+    fn reads_cdata_fact_content_literally() {
+        let xml = r#"<?xml version="1.0"?>
+<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:us-gaap="http://fasb.org/us-gaap/2023">
+    <us-gaap:Note contextRef="ctx-1"><![CDATA[a &amp; b]]></us-gaap:Note>
+</xbrl>
+"#;
+
+        let handler = TestHandler::default();
+        let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
+        let handler = reader.parse().expect("parse failed");
+
+        assert_eq!(handler.facts.len(), 1);
+        // CDATA sections are literal: no entity expansion applies.
+        assert_eq!(handler.facts[0].value, "a &amp; b");
     }
 }

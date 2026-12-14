@@ -6,7 +6,7 @@ XBRL report data types and structures.
 
 ```toml
 [dependencies]
-xbrlkit-xbrl-report-types = "0.1.0-alpha.1"
+xbrlkit-xbrl-report-types = "0.1.0-alpha.2"
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

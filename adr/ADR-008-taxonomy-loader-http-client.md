@@ -40,8 +40,30 @@ url = "2.5"
 ### Pattern
 
 The loader uses a hybrid approach:
-- **With cache**: `TaxonomyLoader::with_cache_dir()` enables HTTP fetching + disk caching
-- **Without cache**: `TaxonomyLoader::new()` supports local files only (no HTTP)
+- **With cache**: `TaxonomyLoader::with_cache_dir()` builds the HTTP client up
+  front and caches fetched documents on disk.
+- **Without cache**: `TaxonomyLoader::new()` supports local files, and builds
+  the same guarded HTTP client on demand if given a remote URL. Remote
+  fetching is therefore available from both constructors; the SSRF guard
+  (`validate_remote_url` pre-flight, connect-time `PublicOnlyResolver`,
+  no ambient proxies, capped body reads) applies identically either way.
+
+### SSRF controls (added after the original decision)
+
+1. Pre-flight URL validation rejects non-`http(s)` schemes, credentials,
+   literal/parseable non-public IPs (IPv4 ranges, bracketed IPv6, mapped
+   IPv4, CGNAT/reserved/documentation ranges, `localhost`/`.local`), and
+   DNS names that currently resolve privately; an optional
+   `XBRLKIT_TAXONOMY_ALLOWED_HOSTS` allowlist narrows further.
+2. Every redirect target is re-validated (max 5 hops).
+3. Connections resolve through a custom DNS resolver that only yields public
+   IPs, closing the validation-vs-connect rebinding window; ambient
+   `HTTP(S)_PROXY` env configuration is disabled so the vetted address is
+   the connected address.
+4. Response bodies are streamed through a byte budget (10 MiB), so a missing
+   or dishonest `Content-Length` cannot OOM the process.
+5. Cache filenames are URL hashes, not sanitized URLs (no collisions, no
+   separator traversal).
 
 ```rust
 pub struct TaxonomyLoader {
@@ -164,13 +186,14 @@ fn fetch_url(&self, url: &str) -> Result<String, TaxonomyLoaderError> {
 ## Usage Example
 
 ```rust
-use taxonomy_loader::TaxonomyLoader;
+use xbrlkit_taxonomy_loader::TaxonomyLoader;
 
-// With caching (enables HTTP support)
+// With caching (client built up front, documents cached on disk)
 let loader = TaxonomyLoader::with_cache_dir("~/.cache/xbrlkit/taxonomy");
 let taxonomy = loader.load("https://xbrl.fasb.org/us-gaap/2024/entire/us-gaap-2024.xsd")?;
 
-// Without caching (local files only)
+// Without caching (client built on demand for remote URLs;
+// local files need no client)
 let loader = TaxonomyLoader::new();
 let taxonomy = loader.load("/local/path/to/taxonomy.xsd")?;
 ```
@@ -181,4 +204,6 @@ let taxonomy = loader.load("/local/path/to/taxonomy.xsd")?;
 
 - The decision is already implemented; this ADR captures the rationale for future reference
 - Cache write failures are non-fatal: network fetch succeeds even if disk write fails
-- HTTP fetching is opt-in via `with_cache_dir()` to maintain predictable default behavior
+- Remote fetching is available from both constructors and guarded identically;
+  the earlier "HTTP is opt-in via `with_cache_dir()`" framing no longer holds
+  since `fetch_url` builds the guarded client on demand

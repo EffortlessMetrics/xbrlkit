@@ -40,6 +40,11 @@ pub fn run(repo_root: &Path, grid: &FeatureGrid, tag: &str) -> anyhow::Result<Bd
         world.profile_id = None;
         world.fixture_dirs.clear();
         world.execution = None;
+        // Scenario independence: the world is reused across scenarios, but
+        // dimension state must not leak from one scenario into the next (a
+        // stale explicit member would otherwise be asserted against a new
+        // scenario's axis). Each scenario sets its own Given state.
+        world.dimension_context = xbrlkit_bdd_steps::DimensionContext::default();
         run_scenario(&mut world, scenario, &parsed.steps)?;
         receipt
             .notes
