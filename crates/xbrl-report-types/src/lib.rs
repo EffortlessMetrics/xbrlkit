@@ -21,8 +21,9 @@ impl ExpandedName {
     /// Create a namespaced expanded name.
     #[must_use]
     pub fn new(namespace: impl Into<String>, local: impl Into<String>) -> Self {
+        let namespace = namespace.into();
         Self {
-            namespace: Some(namespace.into()),
+            namespace: (!namespace.is_empty()).then_some(namespace),
             local: local.into(),
         }
     }
@@ -371,5 +372,28 @@ mod expanded_name_tests {
         assert_eq!(json, "\"LocalOnly\"");
         let restored: ExpandedName = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(restored, unqualified);
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn empty_namespace_normalizes_to_unqualified() {
+            let name = ExpandedName::new("", "Local");
+            assert_eq!(name.namespace, None);
+            assert_eq!(name.key(), "Local");
+            assert_eq!(
+                ExpandedName::new("", "Local").key(),
+                ExpandedName::unqualified("Local").key()
+            );
+        }
+
+        #[test]
+        fn distinct_namespaces_with_the_same_local_name_differ() {
+            let a = ExpandedName::new("https://example.com/a", "Axis").key();
+            let b = ExpandedName::new("https://example.com/b", "Axis").key();
+            assert_ne!(a, b);
+        }
     }
 }
