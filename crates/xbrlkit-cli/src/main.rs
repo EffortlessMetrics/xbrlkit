@@ -118,7 +118,9 @@ fn main() -> anyhow::Result<()> {
                     if json {
                         let contexts: Vec<&xbrlkit_contexts::Context> =
                             context_set.iter().collect();
-                        println!("{}", serde_json::to_string_pretty(&contexts).unwrap());
+                        let json = serde_json::to_string_pretty(&contexts)
+                            .context("serializing contexts")?;
+                        write_stdout(&json)?;
                     } else {
                         println!("contexts: {}", context_set.len());
                         for context in context_set.iter() {
@@ -164,7 +166,9 @@ fn main() -> anyhow::Result<()> {
             match loader.load(&entrypoint) {
                 Ok(taxonomy) => {
                     if json {
-                        println!("{}", serde_json::to_string_pretty(&taxonomy).unwrap());
+                        let json = serde_json::to_string_pretty(&taxonomy)
+                            .context("serializing taxonomy")?;
+                        write_stdout(&json)?;
                     } else {
                         print_taxonomy_summary(&taxonomy);
                     }
@@ -239,19 +243,23 @@ fn write_stdout(text: &str) -> anyhow::Result<()> {
 }
 
 fn print_validation_summary(profile: &ProfilePack, run: &xbrlkit_validation::ValidationRun) {
-    println!("profile: {}", profile.id);
-    println!("members: {}", run.report.members.len());
-    println!("facts: {}", run.report.facts.len());
+    use std::fmt::Write as _;
+    let mut summary = String::new();
+    let _ = writeln!(summary, "profile: {}", profile.id);
+    let _ = writeln!(summary, "members: {}", run.report.members.len());
+    let _ = writeln!(summary, "facts: {}", run.report.facts.len());
     if run.report.findings.is_empty() {
-        println!("findings: none");
+        let _ = writeln!(summary, "findings: none");
     } else {
         for finding in &run.report.findings {
-            println!(
+            let _ = writeln!(
+                summary,
                 "{} {} {}",
                 finding.severity, finding.rule_id, finding.message
             );
         }
     }
+    write_stdout(summary.trim_end()).expect("writing validation summary");
 }
 
 fn exit_code_from_findings(findings: &[ValidationFinding]) -> i32 {

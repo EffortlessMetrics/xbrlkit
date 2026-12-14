@@ -58,7 +58,7 @@ Working today:
 - `cargo xtask feature-grid`
 - `cargo xtask impact --changed <paths...>`
 - `cargo xtask schema-check`
-- `cargo xtask bdd --tags @alpha-active`
+- `cargo xtask bdd --tags @alpha-active` (47 alpha-active scenarios; @alpha-candidate adds 26)
 - `cargo xtask alpha-check`
 - `cargo xtask test-ac` for:
   - `AC-XK-SEC-INLINE-001`
@@ -68,7 +68,7 @@ Working today:
   - `AC-XK-IXDS-001`
   - `AC-XK-IXDS-002`
 
-Still minimal or not implemented yet:
+What remains intentionally out of scope for this campaign:
 
 - filing manifest derivation from raw submissions
 - required-facts enforcement from the SEC profile pack
