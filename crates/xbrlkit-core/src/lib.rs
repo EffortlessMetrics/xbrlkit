@@ -10,7 +10,7 @@ mod export;
 mod oim;
 
 pub use diff::diff_reports;
-pub use export::export_json;
+pub use export::{export_json, export_json_to};
 pub use oim::to_json_value;
 
 pub use xbrlkit_contexts::{

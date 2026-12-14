@@ -22,12 +22,46 @@ pub struct ScenarioRecord {
     pub allowed_edit_roots: Vec<String>,
     pub suite: Option<String>,
     pub speed: Option<String>,
+    /// Declared execution mode: `direct` (fixture-driven `test-ac`) or `bdd`
+    /// (Gherkin step runner). Absent means `direct` for compatibility; it must
+    /// not be inferred from whichever runner happens to accept the scenario.
+    #[serde(default)]
+    pub execution: Option<String>,
+}
+
+impl ScenarioRecord {
+    /// True when the scenario is executed by the BDD step runner rather than
+    /// by the fixture-driven direct runner.
+    #[must_use]
+    pub fn is_bdd(&self) -> bool {
+        self.execution.as_deref() == Some("bdd")
+    }
+
+    /// True when `selector` names this scenario by id, AC or requirement.
+    #[must_use]
+    pub fn matches_selector(&self, selector: &str) -> bool {
+        self.scenario_id == selector
+            || self.ac_id.as_deref() == Some(selector)
+            || self.req_id.as_deref() == Some(selector)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct FeatureGrid {
     #[serde(default)]
     pub scenarios: Vec<ScenarioRecord>,
+}
+
+impl FeatureGrid {
+    /// Select scenarios by id, AC or requirement using one shared rule.
+    #[must_use]
+    pub fn select(&self, selector: &str) -> Vec<ScenarioRecord> {
+        self.scenarios
+            .iter()
+            .filter(|scenario| scenario.matches_selector(selector))
+            .cloned()
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]

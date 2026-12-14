@@ -11,6 +11,7 @@ scenarios:
     receipts: [filing.manifest.v1, scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/edgar-identity
       - crates/edgar-identity

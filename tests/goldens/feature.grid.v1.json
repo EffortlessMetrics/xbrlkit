@@ -25,7 +25,8 @@
         "specs/features/cli"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-CONTEXT-001",
@@ -56,7 +57,8 @@
         "fixtures/synthetic/contexts"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-CONTEXT-002",
@@ -87,7 +89,8 @@
         "fixtures/synthetic/contexts"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-CONTEXT-003",
@@ -118,7 +121,8 @@
         "fixtures/synthetic/contexts"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-CONTEXT-004",
@@ -149,7 +153,8 @@
         "fixtures/synthetic/contexts"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-001",
@@ -185,7 +190,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-002",
@@ -221,7 +227,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-003",
@@ -257,7 +264,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-004",
@@ -293,7 +301,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-005",
@@ -329,7 +338,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-006",
@@ -365,7 +375,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-007",
@@ -401,7 +412,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-008",
@@ -437,7 +449,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-009",
@@ -473,7 +486,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-010",
@@ -509,7 +523,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-011",
@@ -545,7 +560,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-012",
@@ -581,7 +597,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-013",
@@ -617,7 +634,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-014",
@@ -653,7 +671,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-015",
@@ -689,7 +708,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-016",
@@ -725,7 +745,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DIM-017",
@@ -761,7 +782,8 @@
         "fixtures/synthetic/dimensions"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-DUPLICATES-001",
@@ -798,7 +820,8 @@
         "fixtures/synthetic/facts"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-EXPORT-001",
@@ -824,7 +847,8 @@
         "specs/features/export"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-IXDS-001",
@@ -864,7 +888,8 @@
         "fixtures/synthetic/inline"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-IXDS-002",
@@ -904,7 +929,8 @@
         "fixtures/synthetic/inline"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-MANIFEST-001",
@@ -937,7 +963,8 @@
         "fixtures/synthetic/filing"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-001",
@@ -965,7 +992,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-002",
@@ -993,7 +1021,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-003",
@@ -1021,7 +1050,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-004",
@@ -1049,7 +1079,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-005",
@@ -1077,7 +1108,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-006",
@@ -1105,7 +1137,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-007",
@@ -1133,7 +1166,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-008",
@@ -1161,7 +1195,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-009",
@@ -1189,7 +1224,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-010",
@@ -1217,7 +1253,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-011",
@@ -1245,7 +1282,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-012",
@@ -1273,7 +1311,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-013",
@@ -1301,7 +1340,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-014",
@@ -1329,7 +1369,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-015",
@@ -1357,7 +1398,8 @@
         "fixtures/synthetic/decimal-precision"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-SEC-INLINE-001",
@@ -1404,7 +1446,8 @@
         "profiles/sec/efm-77/opco"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-SEC-INLINE-002",
@@ -1451,7 +1494,8 @@
         "profiles/sec/efm-77/opco"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-SEC-NEGATIVE-001",
@@ -1482,7 +1526,8 @@
         "specs/features/sec"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-SEC-NEGATIVE-002",
@@ -1513,7 +1558,8 @@
         "specs/features/sec"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-SEC-NEGATIVE-003",
@@ -1544,7 +1590,8 @@
         "specs/features/sec"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-SEC-NEGATIVE-004",
@@ -1575,7 +1622,8 @@
         "specs/features/sec"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-SEC-NEGATIVE-005",
@@ -1606,7 +1654,8 @@
         "specs/features/sec"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-SEC-REQUIRED-001",
@@ -1649,7 +1698,8 @@
         "profiles/sec/efm-77/opco"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-SEC-REQUIRED-002",
@@ -1692,7 +1742,8 @@
         "profiles/sec/efm-77/opco"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-STREAM-001",
@@ -1721,7 +1772,8 @@
         "crates/xbrlkit-bdd-steps"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-STREAM-002",
@@ -1750,7 +1802,8 @@
         "crates/xbrlkit-bdd-steps"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-STREAM-003",
@@ -1779,7 +1832,8 @@
         "crates/xbrlkit-bdd-steps"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-STREAM-004",
@@ -1808,7 +1862,8 @@
         "crates/xbrlkit-bdd-steps"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-001",
@@ -1839,7 +1894,8 @@
         "crates/xbrlkit-bdd-steps"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-002",
@@ -1870,7 +1926,8 @@
         "crates/xbrlkit-bdd-steps"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-003",
@@ -1901,7 +1958,8 @@
         "crates/xbrlkit-bdd-steps"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-004",
@@ -1932,7 +1990,8 @@
         "crates/xbrlkit-bdd-steps"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-005",
@@ -1963,7 +2022,8 @@
         "crates/xbrlkit-bdd-steps"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-006",
@@ -1994,7 +2054,8 @@
         "crates/xbrlkit-bdd-steps"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-007",
@@ -2027,7 +2088,8 @@
         "crates/xbrlkit-bdd-steps"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-008",
@@ -2060,7 +2122,8 @@
         "crates/xbrlkit-bdd-steps"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-TAXONOMY-001",
@@ -2099,7 +2162,8 @@
         "profiles/sec/efm-77/opco"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-TAXONOMY-002",
@@ -2140,7 +2204,8 @@
         "profiles/sec/efm-77/opco"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-VALIDATION-FINDINGS-001",
@@ -2170,7 +2235,8 @@
         "tests/goldens"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-001",
@@ -2196,7 +2262,8 @@
         "specs/features/workflow"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-002",
@@ -2224,7 +2291,8 @@
         "specs/features/workflow"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-003",
@@ -2252,7 +2320,8 @@
         "specs/features/workflow"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-004",
@@ -2280,7 +2349,8 @@
         "specs/features/workflow"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-005",
@@ -2310,7 +2380,8 @@
         "tests/goldens"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-006",
@@ -2339,7 +2410,8 @@
         "xtask"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": null
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-007",
@@ -2368,7 +2440,8 @@
         "tests/goldens"
       ],
       "suite": "synthetic",
-      "speed": "fast"
+      "speed": "fast",
+      "execution": "bdd"
     }
   ]
 }

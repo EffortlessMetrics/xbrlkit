@@ -134,14 +134,16 @@ fn resolves_to_non_public(host: &str, port: u16) -> bool {
 /// Validates a remote taxonomy URL before any network I/O (SSRF guard).
 ///
 /// Only `http`/`https` without credentials are allowed. Literal private or
-/// loopback IPs and `localhost` are rejected, as is any host outside the
-/// comma-separated `XBRLKIT_TAXONOMY_ALLOWED_HOSTS` allowlist when it is set.
+/// loopback IPs, `localhost`, and (when configured) hosts outside the
+/// `XBRLKIT_TAXONOMY_ALLOWED_HOSTS` allowlist are rejected without DNS. The
+/// stage that performs DNS is [`validate_remote_url_dns`].
 fn validate_remote_url(url: &url::Url) -> Result<(), TaxonomyLoaderError> {
     if url.scheme() != "http" && url.scheme() != "https" {
-        return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+        return Err(TaxonomyLoaderError::UnsupportedUrl(redacted_url(url)));
     }
     if !url.username().is_empty() || url.password().is_some() {
-        return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+        // Never echo credentials back in an error message.
+        return Err(TaxonomyLoaderError::UnsupportedUrl(redacted_url(url)));
     }
     // Use the parsed host (not host_str) so bracketed IPv6 literals such as
     // [::1] are classified as IPs instead of silently skipping the check.
@@ -151,19 +153,19 @@ fn validate_remote_url(url: &url::Url) -> Result<(), TaxonomyLoaderError> {
         Some(url::Host::Ipv4(v4)) => {
             host_owned = std::net::IpAddr::V4(v4);
             if is_non_public_ip(host_owned) {
-                return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+                return Err(TaxonomyLoaderError::UnsupportedUrl(redacted_url(url)));
             }
             return validate_allowlist(url, &v4.to_string());
         }
         Some(url::Host::Ipv6(v6)) => {
             host_owned = std::net::IpAddr::V6(v6);
             if is_non_public_ip(host_owned) {
-                return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+                return Err(TaxonomyLoaderError::UnsupportedUrl(redacted_url(url)));
             }
             return validate_allowlist(url, &v6.to_string());
         }
         Some(url::Host::Domain(domain)) => domain.trim_end_matches('.'),
-        None => return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string())),
+        None => return Err(TaxonomyLoaderError::UnsupportedUrl(redacted_url(url))),
     };
     if host.eq_ignore_ascii_case("localhost")
         || host
@@ -171,24 +173,50 @@ fn validate_remote_url(url: &url::Url) -> Result<(), TaxonomyLoaderError> {
             .next()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("local"))
     {
-        return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+        return Err(TaxonomyLoaderError::UnsupportedUrl(redacted_url(url)));
     }
     if let Ok(ip) = host.parse::<std::net::IpAddr>()
         && is_non_public_ip(ip)
     {
-        return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+        return Err(TaxonomyLoaderError::UnsupportedUrl(redacted_url(url)));
     }
-    // DNS pre-flight guard: reject names that currently resolve privately.
-    // This is fail-fast defense in depth, not the enforcement point: the
-    // HTTP client resolves through `PublicOnlyResolver`, which re-validates
-    // at connect time and can never hand a private address to the connector
-    // (closes the validation-vs-connect rebinding window). Resolution
-    // failure here is not a rejection; the client surfaces it.
+    // Allowlist first: a disallowed host must never trigger resolution.
+    validate_allowlist(url, host)
+}
+
+/// DNS pre-flight guard: reject names that currently resolve privately.
+///
+/// This is fail-fast defense in depth, not the enforcement point: the HTTP
+/// client resolves through `PublicOnlyResolver`, which re-validates at connect
+/// time and can never hand a private address to the connector (closes the
+/// validation-vs-connect rebinding window). Resolution failure here is not a
+/// rejection; the client surfaces it. This stage performs network I/O, so it
+/// runs only on the actual fetch path — never on a cache hit.
+fn validate_remote_url_dns(url: &url::Url) -> Result<(), TaxonomyLoaderError> {
+    let Some(host) = url.host_str() else {
+        return Err(TaxonomyLoaderError::UnsupportedUrl(redacted_url(url)));
+    };
+    let host = host
+        .trim_end_matches('.')
+        .trim_start_matches('[')
+        .trim_end_matches(']');
     let port = url.port_or_known_default().unwrap_or(443);
     if resolves_to_non_public(host, port) {
-        return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+        return Err(TaxonomyLoaderError::UnsupportedUrl(redacted_url(url)));
     }
-    validate_allowlist(url, host)
+    Ok(())
+}
+
+/// URL text safe for error messages and logs: credentials and query/fragment
+/// removed so secrets cannot leak through diagnostics.
+fn redacted_url(url: &url::Url) -> String {
+    let mut sanitized = url.clone();
+    if sanitized.set_username("").is_err() || sanitized.set_password(None).is_err() {
+        return "<invalid url>".to_string();
+    }
+    sanitized.set_query(None);
+    sanitized.set_fragment(None);
+    sanitized.to_string()
 }
 
 fn validate_allowlist(url: &url::Url, host: &str) -> Result<(), TaxonomyLoaderError> {
@@ -389,7 +417,7 @@ impl TaxonomyLoader {
             .redirect(reqwest::redirect::Policy::custom(|attempt| {
                 // Re-validate every redirect target so a public URL cannot
                 // bounce the fetch to a private or loopback host.
-                if attempt.previous().len() >= MAX_REDIRECTS {
+                if attempt.previous().len() > MAX_REDIRECTS {
                     attempt.error("too many redirects")
                 } else if validate_remote_url(attempt.url()).is_ok() {
                     attempt.follow()
@@ -521,10 +549,12 @@ impl TaxonomyLoader {
         // Ensure we have an HTTP transport.
         if self.offline {
             return Err(TaxonomyLoaderError::HttpError(
-                url.to_string(),
+                redacted_url(&parsed_url),
                 "network access disabled by the offline policy".into(),
             ));
         }
+        // Network stage: DNS is resolved only when a fetch is actually needed.
+        validate_remote_url_dns(&parsed_url)?;
         let transport = self
             .http_transport
             .clone()
@@ -856,7 +886,10 @@ mod tests {
     fn get_loopback_response(addr: std::net::SocketAddr) -> reqwest::blocking::Response {
         // Plain client with the default resolver: loopback is reachable here
         // because this bypasses `validate_remote_url` (which would reject it).
-        reqwest::blocking::Client::new()
+        reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("loopback client")
             .get(format!("http://{addr}/schema.xsd"))
             .send()
             .expect("loopback request in test")
@@ -874,11 +907,39 @@ mod tests {
 
     #[cfg(feature = "http")]
     #[test]
-    fn test_read_capped_body_enforces_limit_during_transfer() {
-        // 1 KiB served chunked with no Content-Length; cap is 16 bytes. A
-        // post-buffering length check would have to hold the whole body to
-        // reject it; the capped sink must fail the transfer instead.
-        let addr = serve_one_chunked_response(vec![b'x'; 1024]);
+    fn test_read_capped_body_fails_before_eof() {
+        use std::io::Write as _;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::mpsc;
+
+        // The server sends an over-cap chunk and withholds the chunked
+        // terminator until the client has already reported its error. A
+        // full-buffering implementation would block waiting for EOF and fail
+        // with a timeout, not the byte-limit quota error.
+        let terminator_sent = std::sync::Arc::new(AtomicBool::new(false));
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let flag = terminator_sent.clone();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut buf = [0_u8; 1024];
+            let _ = std::io::Read::read(&mut stream, &mut buf);
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Type: application/xml\r\n\r\n",
+                )
+                .expect("headers");
+            stream.write_all(b"400\r\n").expect("chunk size");
+            stream.write_all(&vec![b'x'; 1024]).expect("chunk body");
+            stream.write_all(b"\r\n").expect("chunk end");
+            stream.flush().expect("flush chunk");
+            // Hold EOF until the client should already have failed.
+            let _ = release_rx.recv_timeout(Duration::from_secs(10));
+            flag.store(true, Ordering::SeqCst);
+            let _ = stream.write_all(b"0\r\n\r\n");
+        });
+
         let response = get_loopback_response(addr);
         let err = TaxonomyLoader::read_capped_body(response, "http://test/schema.xsd", 16)
             .expect_err("over-cap body must fail");
@@ -886,6 +947,13 @@ mod tests {
             matches!(err, TaxonomyLoaderError::HttpError(_, ref message) if message.contains("byte limit")),
             "expected byte-limit HttpError, got {err:?}"
         );
+        assert!(
+            !terminator_sent.load(Ordering::SeqCst),
+            "the client must report the quota error before the server sends EOF"
+        );
+
+        let _ = release_tx.send(());
+        let _ = handle.join();
     }
 
     #[test]

@@ -10,6 +10,7 @@ scenarios:
     receipts: [bundle.manifest.v1, scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/scenario-contract
       - crates/xbrlkit-feature-grid
@@ -23,6 +24,7 @@ scenarios:
     receipts: [bundle.manifest.v1, scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/scenario-contract
       - crates/xbrlkit-feature-grid

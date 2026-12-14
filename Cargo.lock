@@ -1896,6 +1896,7 @@ dependencies = [
 name = "xbrlkit-rs"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "anyhow",
  "serde_json",
  "xbrlkit-contexts",
  "xbrlkit-profiles",

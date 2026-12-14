@@ -30,6 +30,7 @@ struct SidecarScenario {
     allowed_edit_roots: Vec<String>,
     suite: Option<String>,
     speed: Option<String>,
+    execution: Option<String>,
 }
 
 /// Compile feature sidecar metadata under a workspace into a searchable grid.
@@ -76,6 +77,7 @@ pub fn compile(root: &Path) -> anyhow::Result<FeatureGrid> {
                 allowed_edit_roots: meta.allowed_edit_roots,
                 suite: meta.suite,
                 speed: meta.speed,
+                execution: meta.execution,
             });
         }
     }

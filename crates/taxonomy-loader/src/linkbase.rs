@@ -89,6 +89,11 @@ fn extract_locators(
 }
 
 /// Extracts `QName` from href like "schema.xsd#us-gaap_StatementTable".
+///
+/// The identity must agree with the schema parser: resolve the fragment prefix
+/// to a namespace, then prefer a named document prefix for that namespace
+/// (smallest wins). The URI's last segment is only a fallback when the linkbase
+/// declares no named prefix for the namespace.
 fn extract_qname_from_href(href: &str, ns_map: &HashMap<String, String>) -> String {
     // Parse the fragment identifier
     if let Some((_schema, fragment)) = href.split_once('#') {
@@ -97,9 +102,13 @@ fn extract_qname_from_href(href: &str, ns_map: &HashMap<String, String>) -> Stri
         if let Some((prefix, local)) = fragment.split_once('_') {
             // Map prefix to namespace if available
             if let Some(ns) = ns_map.get(prefix) {
-                // Extract just the prefix part from the namespace for display
-                let ns_prefix = ns.split('/').next_back().unwrap_or(prefix);
-                return format!("{ns_prefix}:{local}");
+                let preferred = ns_map
+                    .iter()
+                    .filter(|(candidate, uri)| *uri == ns && !candidate.is_empty())
+                    .map(|(candidate, _)| candidate.as_str())
+                    .min()
+                    .unwrap_or_else(|| ns.split('/').next_back().unwrap_or(prefix));
+                return format!("{preferred}:{local}");
             }
             return format!("{prefix}:{local}");
         }

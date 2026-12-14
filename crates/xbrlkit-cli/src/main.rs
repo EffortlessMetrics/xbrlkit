@@ -89,8 +89,8 @@ fn main() -> anyhow::Result<()> {
                 .collect::<Vec<_>>();
             let run = validate_html_members(&members, &profile);
             if json {
-                let (json_output, _) = xbrlkit_rs::export_json(&run.report);
-                println!("{json_output}");
+                let (json_output, _) = xbrlkit_rs::export_json(&run.report)?;
+                write_stdout(&json_output)?;
             } else {
                 print_validation_summary(&profile, &run);
             }
@@ -225,6 +225,17 @@ fn load_embedded_profile(profile_id: &str) -> anyhow::Result<ProfilePack> {
         "sec/efm-77/opco" => load_profile_from_strs(&OPCO, profile_id),
         _ => anyhow::bail!("no packaged snapshot for profile pack {profile_id}"),
     }
+}
+
+/// Write to stdout, propagating broken-pipe/write failures instead of
+/// panicking inside `println!`.
+fn write_stdout(text: &str) -> anyhow::Result<()> {
+    use std::io::Write as _;
+    let mut stdout = std::io::stdout().lock();
+    stdout
+        .write_all(text.as_bytes())
+        .context("writing output to stdout")?;
+    stdout.write_all(b"\n").context("writing output to stdout")
 }
 
 fn print_validation_summary(profile: &ProfilePack, run: &xbrlkit_validation::ValidationRun) {

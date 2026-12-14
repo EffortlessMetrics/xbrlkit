@@ -11,6 +11,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -30,6 +31,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -49,6 +51,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -68,6 +71,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -86,6 +90,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -104,6 +109,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -122,6 +128,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -140,6 +147,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -158,6 +166,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -176,6 +185,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -194,6 +204,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -212,6 +223,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -230,6 +242,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -248,6 +261,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -266,6 +280,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -284,6 +299,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run
@@ -302,6 +318,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/taxonomy-dimensions
       - crates/validation-run

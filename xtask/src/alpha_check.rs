@@ -3,27 +3,6 @@ use serde::Serialize;
 use std::path::Path;
 use std::process::Command;
 
-const ACTIVE_ALPHA_ACS: &[&str] = &[
-    "AC-XK-SEC-INLINE-001",
-    "AC-XK-SEC-INLINE-002",
-    "AC-XK-SEC-REQUIRED-001",
-    "AC-XK-SEC-REQUIRED-002",
-    // AC-XK-SEC-DECIMAL-001/002 require BDD step handlers (tested via bdd @alpha-candidate)
-    "AC-XK-TAXONOMY-001",
-    "AC-XK-TAXONOMY-002",
-    "AC-XK-DUPLICATES-001",
-    "AC-XK-IXDS-001",
-    "AC-XK-IXDS-002",
-    "AC-XK-EXPORT-001",
-    // Streaming parser ACs - Wave 4
-    "AC-XK-STREAM-001",
-    "AC-XK-STREAM-002",
-    "AC-XK-STREAM-003",
-    "AC-XK-STREAM-004",
-    // AC-XK-CONTEXT-001..004 require BDD step handlers and proper fixtures (tracked separately)
-    // AC-XK-WORKFLOW-002/003 and AC-XK-MANIFEST-001 are tested via @alpha-active BDD tags
-];
-
 /// Summary of a single alpha-check step.
 #[derive(Debug, Clone, Serialize)]
 struct StepSummary {
@@ -139,14 +118,19 @@ pub(super) fn run() -> anyhow::Result<()> {
     })?;
 
     runner.run_step("schema-check", super::schema_check::run)?;
-    for ac_id in ACTIVE_ALPHA_ACS {
-        let step_name = format!("test-ac:{ac_id}");
-        runner.run_step(&step_name, || super::test_ac(ac_id))?;
-    }
 
+    // The alpha cohort is derived from compiled scenario metadata: parse the
+    // `@alpha-active` scenarios, then require every one of their acceptance
+    // criteria to be covered by the runner its sidecar declares. There is no
+    // hand-maintained AC list here.
     let bdd_count =
         runner.run_step_with_count("bdd:@alpha-active", || run_bdd_count("@alpha-active"))?;
     runner.add_scenarios(bdd_count);
+
+    for ac_id in derive_direct_acs(&grid)? {
+        let step_name = format!("test-ac:{ac_id}");
+        runner.run_step(&step_name, || super::test_ac(&ac_id))?;
+    }
 
     runner.run_step("golden:feature-grid", || {
         compare_file_to_golden(
@@ -275,4 +259,49 @@ fn compare_file_to_golden(actual_path: &Path, golden_path: &Path) -> anyhow::Res
 
 fn normalize(value: &str) -> String {
     value.replace("\r\n", "\n").trim().to_string()
+}
+
+/// Acceptance criteria of the active cohort that the direct runner must
+/// verify, derived from the compiled grid.
+///
+/// Every active scenario must declare a runner that can actually verify it:
+/// `bdd` scenarios are covered by the BDD step above; `direct` scenarios need a
+/// real direct assertion. Anything else fails the gate instead of passing
+/// silently.
+fn derive_direct_acs(grid: &scenario_contract::FeatureGrid) -> anyhow::Result<Vec<String>> {
+    let active_ids =
+        xbrlkit_bdd::selected_scenario_ids(&super::repo_root(), grid, "@alpha-active")?;
+    let mut direct_acs = std::collections::BTreeSet::new();
+    let mut unverified = Vec::new();
+    for scenario_id in &active_ids {
+        let Some(scenario) = grid
+            .scenarios
+            .iter()
+            .find(|candidate| &candidate.scenario_id == scenario_id)
+        else {
+            unverified.push(format!("{scenario_id} (missing from the compiled grid)"));
+            continue;
+        };
+        let Some(ac_id) = scenario.ac_id.as_deref() else {
+            unverified.push(format!("{scenario_id} (no AC id)"));
+            continue;
+        };
+        if scenario.is_bdd() {
+            continue;
+        }
+        if scenario_runner::direct_assertion_supported(ac_id) {
+            direct_acs.insert(ac_id.to_string());
+        } else {
+            unverified.push(format!(
+                "{scenario_id} ({ac_id}: direct mode but no direct assertion)"
+            ));
+        }
+    }
+    if !unverified.is_empty() {
+        anyhow::bail!(
+            "alpha gate: active scenarios without a declared, supported runner: {}",
+            unverified.join(", ")
+        );
+    }
+    Ok(direct_acs.into_iter().collect())
 }
