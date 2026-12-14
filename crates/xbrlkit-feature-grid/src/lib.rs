@@ -56,7 +56,7 @@ pub fn compile(root: &Path) -> anyhow::Result<FeatureGrid> {
         if !is_sidecar {
             continue;
         }
-        let content = corpus_fs::read_to_string(path)?;
+        let content = xbrlkit_cli::corpus::read_to_string(path)?;
         let sidecar: Sidecar = serde_yaml::from_str(&content)
             .with_context(|| format!("parsing {}", path.display()))?;
         let feature_file = sibling_feature(path);

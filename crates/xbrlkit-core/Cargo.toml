@@ -16,8 +16,7 @@ xbrlkit-receipts.workspace = true
 xbrlkit-report-types.workspace = true
 xbrlkit-profiles.workspace = true
 validation-run.workspace = true
-export-run.workspace = true
-diff-run.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

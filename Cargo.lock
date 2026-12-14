@@ -1785,7 +1785,7 @@ dependencies = [
  "anyhow",
  "walkdir",
  "xbrlkit-bdd-steps",
- "xbrlkit-corpus-fs",
+ "xbrlkit-cli",
  "xbrlkit-receipts",
  "xbrlkit-scenario-contract",
 ]
@@ -1823,21 +1823,12 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "xbrlkit-contexts",
- "xbrlkit-corpus-fs",
- "xbrlkit-export-run",
  "xbrlkit-profiles",
- "xbrlkit-render-json",
  "xbrlkit-report-types",
+ "xbrlkit-rs",
  "xbrlkit-taxonomy-loader",
  "xbrlkit-taxonomy-types",
  "xbrlkit-validation-run",
-]
-
-[[package]]
-name = "xbrlkit-conform"
-version = "0.1.0-alpha.3"
-dependencies = [
- "anyhow",
 ]
 
 [[package]]
@@ -1855,21 +1846,6 @@ dependencies = [
  "roxmltree",
  "serde",
  "thiserror",
-]
-
-[[package]]
-name = "xbrlkit-corpus-fs"
-version = "0.1.0-alpha.3"
-dependencies = [
- "anyhow",
-]
-
-[[package]]
-name = "xbrlkit-diff-run"
-version = "0.1.0-alpha.3"
-dependencies = [
- "xbrlkit-receipts",
- "xbrlkit-report-types",
 ]
 
 [[package]]
@@ -1921,16 +1897,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "xbrlkit-export-run"
-version = "0.1.0-alpha.3"
-dependencies = [
- "serde_json",
- "xbrlkit-oim-normalize",
- "xbrlkit-receipts",
- "xbrlkit-report-types",
-]
-
-[[package]]
 name = "xbrlkit-feature-grid"
 version = "0.1.0-alpha.3"
 dependencies = [
@@ -1938,7 +1904,7 @@ dependencies = [
  "serde",
  "serde_yaml_ng",
  "walkdir",
- "xbrlkit-corpus-fs",
+ "xbrlkit-cli",
  "xbrlkit-scenario-contract",
 ]
 
@@ -1960,24 +1926,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "xbrlkit-interop-tests"
-version = "0.1.0-alpha.3"
-dependencies = [
- "xbrlkit-receipts",
-]
-
-[[package]]
 name = "xbrlkit-numeric-rules"
 version = "0.1.0-alpha.3"
 dependencies = [
- "xbrlkit-report-types",
-]
-
-[[package]]
-name = "xbrlkit-oim-normalize"
-version = "0.1.0-alpha.3"
-dependencies = [
- "serde_json",
  "xbrlkit-report-types",
 ]
 
@@ -2000,10 +1951,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "xbrlkit-render-json"
-version = "0.1.0-alpha.3"
-
-[[package]]
 name = "xbrlkit-report-types"
 version = "0.1.0-alpha.3"
 dependencies = [
@@ -2014,8 +1961,7 @@ dependencies = [
 name = "xbrlkit-rs"
 version = "0.1.0-alpha.3"
 dependencies = [
- "xbrlkit-diff-run",
- "xbrlkit-export-run",
+ "serde_json",
  "xbrlkit-profiles",
  "xbrlkit-receipts",
  "xbrlkit-report-types",
@@ -2037,10 +1983,10 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
- "xbrlkit-export-run",
  "xbrlkit-profiles",
  "xbrlkit-receipts",
  "xbrlkit-report-types",
+ "xbrlkit-rs",
  "xbrlkit-scenario-contract",
  "xbrlkit-validation-run",
 ]
@@ -2083,13 +2029,6 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "serde",
  "thiserror",
-]
-
-[[package]]
-name = "xbrlkit-test-grid"
-version = "0.1.0-alpha.3"
-dependencies = [
- "xbrlkit-scenario-contract",
 ]
 
 [[package]]

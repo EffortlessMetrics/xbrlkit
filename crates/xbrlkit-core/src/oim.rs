@@ -1,4 +1,4 @@
-//! OIM-aligned export helpers.
+//! OIM-aligned JSON projection (folded from the former `xbrlkit-oim-normalize`).
 
 use serde_json::json;
 use xbrlkit_report_types::CanonicalReport;

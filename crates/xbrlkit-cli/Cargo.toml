@@ -8,20 +8,21 @@ rust-version.workspace = true
 authors.workspace = true
 description.workspace = true
 
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "xbrlkit-cli"
 path = "src/main.rs"
 
 [dependencies]
+xbrlkit-rs.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
-corpus-fs.workspace = true
 xbrlkit-profiles.workspace = true
 validation-run.workspace = true
-export-run.workspace = true
-render-json.workspace = true
 xbrlkit-report-types.workspace = true
 xbrlkit-contexts.workspace = true
 taxonomy-loader.workspace = true

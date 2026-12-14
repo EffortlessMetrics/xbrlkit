@@ -1,7 +1,12 @@
 //! Facade crate for `XBRLKit` (published as `xbrlkit-rs`).
 
-pub use diff_run::*;
-pub use export_run::*;
+mod diff;
+mod export;
+mod oim;
+
+pub use diff::diff_reports;
+pub use export::export_json;
+pub use oim::to_json_value;
 pub use validation_run::*;
 pub use xbrlkit_profiles::*;
 pub use xbrlkit_receipts::*;

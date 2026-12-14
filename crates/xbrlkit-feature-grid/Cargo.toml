@@ -12,12 +12,12 @@ publish = false
 path = "src/lib.rs"
 
 [dependencies]
+xbrlkit-cli.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_yaml.workspace = true
 walkdir.workspace = true
 scenario-contract.workspace = true
-corpus-fs.workspace = true
 
 [lints]
 workspace = true

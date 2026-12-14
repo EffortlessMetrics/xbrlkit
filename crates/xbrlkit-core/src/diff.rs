@@ -1,4 +1,4 @@
-//! Filing diff use case.
+//! Filing diff use case (folded from the former `xbrlkit-diff-run`).
 
 use xbrlkit_receipts::{Receipt, RunResult};
 use xbrlkit_report_types::CanonicalReport;

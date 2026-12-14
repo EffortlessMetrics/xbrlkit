@@ -64,7 +64,7 @@ fn main() -> anyhow::Result<()> {
             let profile = load_profile(&profile)?;
             let mut owned = Vec::<(String, String)>::new();
             for path in files {
-                let html = corpus_fs::read_to_string(&path)?;
+                let html = xbrlkit_cli::corpus::read_to_string(&path)?;
                 let name =
                     if let Some(file_name) = path.file_name().and_then(|value| value.to_str()) {
                         file_name.to_string()
@@ -79,8 +79,8 @@ fn main() -> anyhow::Result<()> {
                 .collect::<Vec<_>>();
             let run = validate_html_members(&members, &profile);
             if json {
-                let (json_output, _) = export_run::export_json(&run.report);
-                println!("{}", render_json::format_json(&json_output));
+                let (json_output, _) = xbrlkit_rs::export_json(&run.report);
+                println!("{json_output}");
             } else {
                 print_validation_summary(&profile, &run);
             }
@@ -102,7 +102,7 @@ fn main() -> anyhow::Result<()> {
             0
         }
         Command::InspectContexts { file, json } => {
-            let xml = corpus_fs::read_to_string(&file)?;
+            let xml = xbrlkit_cli::corpus::read_to_string(&file)?;
             match parse_contexts(&xml) {
                 Ok(context_set) => {
                     if json {

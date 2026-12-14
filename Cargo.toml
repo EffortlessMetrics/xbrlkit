@@ -7,10 +7,8 @@ members = [
   "crates/sec-profile-types",
   "crates/xbrl-report-types",
   "crates/xbrlkit-feature-grid",
-  "crates/xbrlkit-test-grid",
   "crates/xbrlkit-bdd",
   "crates/xbrlkit-bdd-steps",
-  "crates/xbrlkit-interop-tests",
   "crates/edgar-identity",
   "crates/edgar-sgml",
   "crates/edgar-attachments",
@@ -19,14 +17,8 @@ members = [
   "crates/duplicate-facts",
   "crates/taxonomy-dts",
   "crates/efm-rules",
-  "crates/oim-normalize",
   "crates/filing-load",
   "crates/validation-run",
-  "crates/export-run",
-  "crates/diff-run",
-  "crates/corpus-fs",
-  "crates/render-json",
-  "crates/xbrlkit-conform",
   "crates/xbrlkit-core",
   "crates/xbrlkit-cli",
   "xtask",
@@ -59,21 +51,16 @@ thiserror = "2.0.12"
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "sync"] }
 walkdir = "2.5.0"
 context-completeness = { package = "xbrlkit-context-completeness", version = "0.1.0-alpha.3", path = "crates/context-completeness" }
-corpus-fs = { package = "xbrlkit-corpus-fs", version = "0.1.0-alpha.3", path = "crates/corpus-fs" }
-diff-run = { package = "xbrlkit-diff-run", version = "0.1.0-alpha.3", path = "crates/diff-run" }
 dimensional-rules = { package = "xbrlkit-dimensional-rules", version = "0.1.0-alpha.3", path = "crates/dimensional-rules" }
 duplicate-facts = { package = "xbrlkit-duplicate-facts", version = "0.1.0-alpha.3", path = "crates/duplicate-facts" }
 edgar-attachments = { package = "xbrlkit-edgar-attachments", version = "0.1.0-alpha.3", path = "crates/edgar-attachments" }
 edgar-identity = { package = "xbrlkit-edgar-identity", version = "0.1.0-alpha.3", path = "crates/edgar-identity" }
 edgar-sgml = { package = "xbrlkit-edgar-sgml", version = "0.1.0-alpha.3", path = "crates/edgar-sgml" }
 efm-rules = { package = "xbrlkit-efm-rules", version = "0.1.0-alpha.3", path = "crates/efm-rules" }
-export-run = { package = "xbrlkit-export-run", version = "0.1.0-alpha.3", path = "crates/export-run" }
 filing-load = { package = "xbrlkit-filing-load", version = "0.1.0-alpha.3", path = "crates/filing-load" }
 xbrlkit-inline = { version = "0.1.0-alpha.3", path = "crates/ixhtml-scan" }
 numeric-rules = { package = "xbrlkit-numeric-rules", version = "0.1.0-alpha.3", path = "crates/numeric-rules" }
-oim-normalize = { package = "xbrlkit-oim-normalize", version = "0.1.0-alpha.3", path = "crates/oim-normalize" }
 xbrlkit-receipts = { version = "0.1.0-alpha.3", path = "crates/receipt-types" }
-render-json = { package = "xbrlkit-render-json", version = "0.1.0-alpha.3", path = "crates/render-json" }
 scenario-contract = { package = "xbrlkit-scenario-contract", version = "0.1.0-alpha.3", path = "crates/scenario-contract" }
 scenario-runner = { package = "xbrlkit-scenario-runner", version = "0.1.0-alpha.3", path = "crates/scenario-runner" }
 xbrlkit-profiles = { version = "0.1.0-alpha.3", path = "crates/sec-profile-types" }
@@ -88,11 +75,8 @@ xbrlkit-stream = { version = "0.1.0-alpha.3", path = "crates/xbrl-stream" }
 xbrlkit-bdd = { version = "0.1.0-alpha.3", path = "crates/xbrlkit-bdd" }
 xbrlkit-bdd-steps = { version = "0.1.0-alpha.3", path = "crates/xbrlkit-bdd-steps" }
 xbrlkit-cli = { version = "0.1.0-alpha.3", path = "crates/xbrlkit-cli" }
-xbrlkit-conform = { version = "0.1.0-alpha.3", path = "crates/xbrlkit-conform" }
 xbrlkit-rs = { version = "0.1.0-alpha.3", path = "crates/xbrlkit-core" }
 xbrlkit-feature-grid = { version = "0.1.0-alpha.3", path = "crates/xbrlkit-feature-grid" }
-xbrlkit-interop-tests = { version = "0.1.0-alpha.3", path = "crates/xbrlkit-interop-tests" }
-xbrlkit-test-grid = { version = "0.1.0-alpha.3", path = "crates/xbrlkit-test-grid" }
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }

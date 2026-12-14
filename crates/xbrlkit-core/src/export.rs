@@ -1,6 +1,6 @@
-//! Export orchestration.
+//! Export orchestration (folded from the former `xbrlkit-export-run`).
 
-use oim_normalize::to_json_value;
+use crate::oim::to_json_value;
 use xbrlkit_receipts::{Receipt, RunResult};
 use xbrlkit_report_types::CanonicalReport;
 
