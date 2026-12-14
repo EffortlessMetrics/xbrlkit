@@ -9,8 +9,8 @@ authors.workspace = true
 description = "XBRL context completeness validation"
 
 [dependencies]
-xbrl-report-types.workspace = true
-xbrl-contexts.workspace = true
+xbrlkit-report-types.workspace = true
+xbrlkit-contexts.workspace = true
 
 [dev-dependencies]
 # Test dependencies added as needed

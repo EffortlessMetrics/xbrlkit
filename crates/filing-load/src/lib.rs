@@ -2,7 +2,7 @@
 
 use edgar_attachments::{Attachment, FilingManifest, build_manifest};
 use edgar_sgml::parse_identity;
-use receipt_types::{Receipt, RunResult};
+use xbrlkit_receipts::{Receipt, RunResult};
 
 #[must_use]
 pub fn load_from_submission(input: &str) -> (FilingManifest, Receipt) {

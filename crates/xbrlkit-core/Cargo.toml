@@ -12,9 +12,9 @@ description.workspace = true
 path = "src/lib.rs"
 
 [dependencies]
-receipt-types.workspace = true
-xbrl-report-types.workspace = true
-sec-profile-types.workspace = true
+xbrlkit-receipts.workspace = true
+xbrlkit-report-types.workspace = true
+xbrlkit-profiles.workspace = true
 validation-run.workspace = true
 export-run.workspace = true
 diff-run.workspace = true

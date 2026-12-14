@@ -4,13 +4,13 @@ use duplicate_facts::{DuplicateDisposition, classify};
 use efm_rules::{validate_inline_restrictions, validate_required_facts, validate_taxonomy_years};
 use ixds_assemble::assemble;
 use numeric_rules::validate_negative_values;
-use receipt_types::{Receipt, RunResult};
-use sec_profile_types::ProfilePack;
 use taxonomy_dimensions::DimensionTaxonomy;
 use taxonomy_dts::{build_dts, nonstandard_entry_points};
 use taxonomy_types::DtsDescriptor;
-use xbrl_contexts::{ContextSet, parse_contexts};
-use xbrl_report_types::{CanonicalReport, Fact, ValidationFinding};
+use xbrlkit_contexts::{ContextSet, parse_contexts};
+use xbrlkit_profiles::ProfilePack;
+use xbrlkit_receipts::{Receipt, RunResult};
+use xbrlkit_report_types::{CanonicalReport, Fact, ValidationFinding};
 
 #[derive(Debug, Clone)]
 pub struct ValidationRun {
@@ -165,7 +165,7 @@ pub fn validate_contexts(xbrl_xml: &str) -> Result<(ContextSet, Vec<ValidationFi
         }
 
         // Check for contexts with dimensional information
-        let dim_count = xbrl_contexts::get_dimensional_members(context).len();
+        let dim_count = xbrlkit_contexts::get_dimensional_members(context).len();
         if dim_count > 0 {
             findings.push(ValidationFinding::for_context(
                 "XBRL.CONTEXT.HAS_DIMENSIONS",
@@ -223,7 +223,7 @@ pub fn validate_dimensions(
 #[must_use]
 pub fn validate_context_completeness_streaming(xbrl_xml: &str) -> Vec<ValidationFinding> {
     use std::collections::HashSet;
-    use xbrl_stream::{FactHandler, StreamingContext, StreamingFact, XbrlStreamReader};
+    use xbrlkit_stream::{FactHandler, StreamingContext, StreamingFact, XbrlStreamReader};
 
     struct ContextCompletenessHandler {
         facts: Vec<StreamingFact>,

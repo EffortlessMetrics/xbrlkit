@@ -1,6 +1,9 @@
+//! Cockpit sensor-report projection (folded from the former
+//! xbrlkit-cockpit-export package).
+
 //! Cockpit envelope helpers.
 
-use receipt_types::Receipt;
+use crate::Receipt;
 
 #[must_use]
 pub fn to_sensor_report(sensor_id: &str, receipt: &Receipt) -> serde_json::Value {

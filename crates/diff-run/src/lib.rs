@@ -1,7 +1,7 @@
 //! Filing diff use case.
 
-use receipt_types::{Receipt, RunResult};
-use xbrl_report_types::CanonicalReport;
+use xbrlkit_receipts::{Receipt, RunResult};
+use xbrlkit_report_types::CanonicalReport;
 
 #[must_use]
 pub fn diff_reports(left: &CanonicalReport, right: &CanonicalReport) -> (Vec<String>, Receipt) {

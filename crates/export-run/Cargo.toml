@@ -13,9 +13,9 @@ path = "src/lib.rs"
 
 [dependencies]
 serde_json.workspace = true
-receipt-types.workspace = true
+xbrlkit-receipts.workspace = true
 oim-normalize.workspace = true
-xbrl-report-types.workspace = true
+xbrlkit-report-types.workspace = true
 
 [lints]
 workspace = true

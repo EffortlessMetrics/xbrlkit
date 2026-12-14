@@ -1,7 +1,7 @@
 //! Duplicate fact policy.
 
 use std::collections::{BTreeMap, BTreeSet};
-use xbrl_report_types::CanonicalReport;
+use xbrlkit_report_types::CanonicalReport;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DuplicateDisposition {
@@ -54,7 +54,7 @@ pub fn classify(report: &CanonicalReport) -> DuplicateDisposition {
 #[cfg(test)]
 mod tests {
     use super::{DuplicateDisposition, classify};
-    use xbrl_report_types::{CanonicalReport, Fact};
+    use xbrlkit_report_types::{CanonicalReport, Fact};
 
     fn fact(value: &str) -> Fact {
         Fact {

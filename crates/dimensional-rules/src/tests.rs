@@ -3,8 +3,8 @@ use super::{
     validate_context_dimensions,
 };
 use taxonomy_dimensions::{Dimension, DimensionTaxonomy, Domain, DomainMember, Hypercube};
-use xbrl_contexts::{Context, DimensionMember, DimensionalContainer, EntityIdentifier, Period};
-use xbrl_report_types::ValidationFinding;
+use xbrlkit_contexts::{Context, DimensionMember, DimensionalContainer, EntityIdentifier, Period};
+use xbrlkit_report_types::ValidationFinding;
 
 fn create_test_taxonomy() -> DimensionTaxonomy {
     let mut taxonomy = DimensionTaxonomy::new();

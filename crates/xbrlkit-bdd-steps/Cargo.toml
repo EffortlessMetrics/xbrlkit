@@ -19,17 +19,16 @@ scenario-contract.workspace = true
 scenario-runner.workspace = true
 dimensional-rules.workspace = true
 taxonomy-dimensions.workspace = true
-xbrl-contexts.workspace = true
-cockpit-export.workspace = true
-receipt-types.workspace = true
+xbrlkit-contexts.workspace = true
+xbrlkit-receipts.workspace = true
 filing-load.workspace = true
 edgar-attachments.workspace = true
 xbrlkit-feature-grid.workspace = true
-sec-profile-types.workspace = true
+xbrlkit-profiles.workspace = true
 context-completeness.workspace = true
-xbrl-report-types.workspace = true
+xbrlkit-report-types.workspace = true
 numeric-rules.workspace = true
-xbrl-stream.workspace = true
+xbrlkit-stream.workspace = true
 taxonomy-loader.workspace = true
 
 [lints]

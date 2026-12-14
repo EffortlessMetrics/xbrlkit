@@ -2,7 +2,7 @@
 //!
 //! Implements SEC EFM 6.5.37: Nonzero digits must not be truncated by the decimals attribute.
 
-use xbrl_report_types::{Fact, ValidationFinding};
+use xbrlkit_report_types::{Fact, ValidationFinding};
 
 /// Validates that numeric facts don't truncate non-zero digits via the decimals attribute.
 ///

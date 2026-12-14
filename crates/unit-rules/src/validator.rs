@@ -4,8 +4,8 @@ use crate::{
     patterns::{ConceptUnitPatterns, ExpectedUnitType},
     unit_matches_type,
 };
-use sec_profile_types::UnitRules;
-use xbrl_report_types::{Fact, ValidationFinding};
+use xbrlkit_profiles::UnitRules;
+use xbrlkit_report_types::{Fact, ValidationFinding};
 
 /// Validates unit consistency for XBRL facts
 pub struct UnitValidator {
@@ -130,7 +130,7 @@ pub fn validate_unit_consistency(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xbrl_report_types::Fact;
+    use xbrlkit_report_types::Fact;
 
     fn create_test_fact(concept: &str, unit_ref: Option<&str>) -> Fact {
         Fact {

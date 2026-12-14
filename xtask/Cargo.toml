@@ -18,8 +18,7 @@ clap.workspace = true
 serde_json.workspace = true
 scenario-contract.workspace = true
 xbrlkit-feature-grid.workspace = true
-cockpit-export.workspace = true
-receipt-types.workspace = true
+xbrlkit-receipts.workspace = true
 xbrlkit-bdd.workspace = true
 scenario-runner.workspace = true
 

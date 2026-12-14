@@ -1,8 +1,8 @@
 //! Typed dimension value validation.
 
 use taxonomy_dimensions::Dimension;
-use xbrl_contexts::DimensionMember;
-use xbrl_report_types::ValidationFinding;
+use xbrlkit_contexts::DimensionMember;
+use xbrlkit_report_types::ValidationFinding;
 
 /// Validate a typed dimension value against its declared `value_type`.
 pub(super) fn validate_typed_dimension_value(

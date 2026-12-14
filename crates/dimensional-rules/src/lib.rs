@@ -25,8 +25,8 @@ pub use validate::{is_descendant_member, validate_context_dimensions};
 
 use std::collections::BTreeSet;
 use taxonomy_dimensions::DimensionTaxonomy;
-use xbrl_contexts::ContextSet;
-use xbrl_report_types::Fact;
+use xbrlkit_contexts::ContextSet;
+use xbrlkit_report_types::Fact;
 
 /// Validate dimensions for a set of facts against taxonomy.
 ///

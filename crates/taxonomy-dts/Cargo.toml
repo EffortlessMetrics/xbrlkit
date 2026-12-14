@@ -13,7 +13,7 @@ path = "src/lib.rs"
 
 [dependencies]
 taxonomy-types.workspace = true
-sec-profile-types.workspace = true
+xbrlkit-profiles.workspace = true
 
 [lints]
 workspace = true

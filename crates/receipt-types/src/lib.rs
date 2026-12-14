@@ -66,3 +66,7 @@ mod tests {
         assert_eq!(receipt.result, RunResult::Warning);
     }
 }
+
+mod cockpit;
+
+pub use cockpit::to_sensor_report;

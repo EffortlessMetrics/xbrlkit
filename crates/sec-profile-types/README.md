@@ -1,4 +1,4 @@
-# xbrlkit-sec-profile-types
+# xbrlkit-profiles
 
 SEC profile pack DTOs for EDGAR validation.
 
@@ -6,7 +6,7 @@ SEC profile pack DTOs for EDGAR validation.
 
 ```toml
 [dependencies]
-xbrlkit-sec-profile-types = "0.1.0-alpha.2"
+xbrlkit-profiles = "0.1.0-alpha.3"
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

@@ -1,5 +1,5 @@
 [package]
-name = "xbrlkit-xbrl-contexts"
+name = "xbrlkit-contexts"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

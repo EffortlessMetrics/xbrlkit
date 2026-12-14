@@ -1,7 +1,7 @@
 //! Interop test lane helpers.
 
-use receipt_types::Receipt;
-use receipt_types::oracle_comparison_receipt;
+use xbrlkit_receipts::Receipt;
+use xbrlkit_receipts::oracle_comparison_receipt;
 
 #[must_use]
 pub fn interop_receipt(subject: &str) -> Receipt {

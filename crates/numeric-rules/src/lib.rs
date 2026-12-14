@@ -4,7 +4,7 @@
 //! including negative value detection where prohibited by taxonomy
 //! and decimal precision validation per SEC EFM 6.5.37.
 
-use xbrl_report_types::{Fact, ValidationFinding, sanitize_rule_id_component};
+use xbrlkit_report_types::{Fact, ValidationFinding, sanitize_rule_id_component};
 
 pub mod decimal_precision;
 

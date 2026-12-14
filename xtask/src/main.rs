@@ -5,11 +5,11 @@ mod schema_check;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use receipt_types::{Receipt, RunResult};
 use scenario_contract::{BundleManifest, FeatureGrid, ImpactReport, ScenarioRecord};
 use scenario_runner::{assert_scenario_outcome, execute_scenario, write_execution_receipts};
 use std::path::{Path, PathBuf};
 use std::process::Command as ProcessCommand;
+use xbrlkit_receipts::{Receipt, RunResult};
 
 #[derive(Debug, Parser)]
 #[command(name = "xtask")]
@@ -201,7 +201,7 @@ fn cockpit_pack() -> anyhow::Result<()> {
         "workspace-validation",
         RunResult::Success,
     );
-    let value = cockpit_export::to_sensor_report("xbrlkit", &receipt);
+    let value = xbrlkit_receipts::to_sensor_report("xbrlkit", &receipt);
     let path = repo_root().join("artifacts/cockpit/sensor.report.v1.json");
     write_json(&path, &value)?;
     println!("cockpit-pack: wrote {}", path.display());

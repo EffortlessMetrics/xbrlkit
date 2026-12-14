@@ -1,9 +1,7 @@
 //! Shared scenario execution for repo-local developer flows.
 
 use anyhow::Context;
-use receipt_types::{Receipt, RunResult};
 use scenario_contract::ScenarioRecord;
-use sec_profile_types::{ProfilePack, load_profile_from_workspace};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -11,7 +9,9 @@ use validation_run::{
     TaxonomyResolutionRun, ValidationRun, resolve_taxonomy_entry_points, validate_duplicate_report,
     validate_html_members, validate_taxonomy_entry_points,
 };
-use xbrl_report_types::{CanonicalReport, Fact};
+use xbrlkit_profiles::{ProfilePack, load_profile_from_workspace};
+use xbrlkit_receipts::{Receipt, RunResult};
+use xbrlkit_report_types::{CanonicalReport, Fact};
 
 #[derive(Debug, Clone, Default)]
 pub struct ScenarioExecution {

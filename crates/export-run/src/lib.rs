@@ -1,8 +1,8 @@
 //! Export orchestration.
 
 use oim_normalize::to_json_value;
-use receipt_types::{Receipt, RunResult};
-use xbrl_report_types::CanonicalReport;
+use xbrlkit_receipts::{Receipt, RunResult};
+use xbrlkit_report_types::CanonicalReport;
 
 #[must_use]
 pub fn export_json(report: &CanonicalReport) -> (String, Receipt) {

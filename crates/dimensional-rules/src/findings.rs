@@ -4,7 +4,7 @@
 //! emitted (same rule IDs, severities, messages, and member/subject
 //! mapping); they exist so call sites cannot drift apart.
 
-use xbrl_report_types::ValidationFinding;
+use xbrlkit_report_types::ValidationFinding;
 
 pub(super) fn missing_context(context_ref: &str, concept: &str) -> ValidationFinding {
     ValidationFinding::new(

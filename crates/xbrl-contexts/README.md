@@ -1,4 +1,4 @@
-# xbrlkit-xbrl-contexts
+# xbrlkit-contexts
 
 XBRL context and entity parsing.
 
@@ -6,7 +6,7 @@ XBRL context and entity parsing.
 
 ```toml
 [dependencies]
-xbrlkit-xbrl-contexts = "0.1.0-alpha.2"
+xbrlkit-contexts = "0.1.0-alpha.3"
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

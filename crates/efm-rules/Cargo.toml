@@ -12,8 +12,8 @@ description.workspace = true
 path = "src/lib.rs"
 
 [dependencies]
-xbrl-report-types.workspace = true
-sec-profile-types.workspace = true
+xbrlkit-report-types.workspace = true
+xbrlkit-profiles.workspace = true
 ixhtml-scan.workspace = true
 taxonomy-dts.workspace = true
 

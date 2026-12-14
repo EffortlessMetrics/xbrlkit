@@ -1,11 +1,11 @@
 //! Minimal BDD runner for the active alpha scenarios.
 
 use anyhow::Context;
-use receipt_types::{Receipt, RunResult};
 use scenario_contract::{FeatureGrid, ScenarioRecord};
 use std::collections::BTreeMap;
 use std::path::Path;
 use xbrlkit_bdd_steps::{Step, World, run_scenario};
+use xbrlkit_receipts::{Receipt, RunResult};
 
 #[derive(Debug, Clone)]
 pub struct BddRun {

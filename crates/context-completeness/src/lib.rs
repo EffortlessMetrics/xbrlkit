@@ -3,8 +3,8 @@
 //! Validates that all XBRL facts reference valid, defined contexts.
 //! A fact's `context_ref` must resolve to an existing context in the report.
 
-use xbrl_contexts::ContextSet;
-use xbrl_report_types::{Fact, ValidationFinding};
+use xbrlkit_contexts::ContextSet;
+use xbrlkit_report_types::{Fact, ValidationFinding};
 
 /// Validates that all facts reference existing contexts.
 ///
@@ -75,7 +75,7 @@ pub fn count_missing_contexts(facts: &[Fact], contexts: &ContextSet) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xbrl_contexts::{Context, EntityIdentifier, Period, normalize_context_id};
+    use xbrlkit_contexts::{Context, EntityIdentifier, Period, normalize_context_id};
 
     fn create_test_fact(concept: &str, context_ref: &str) -> Fact {
         Fact {

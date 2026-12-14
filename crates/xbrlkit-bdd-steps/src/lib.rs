@@ -12,7 +12,7 @@ use scenario_runner::{
 };
 use std::path::{Path, PathBuf};
 use taxonomy_dimensions::{Dimension, DimensionTaxonomy, Domain, DomainMember};
-use xbrl_contexts::{DimensionMember, DimensionalContainer, EntityIdentifier, Period};
+use xbrlkit_contexts::{DimensionMember, DimensionalContainer, EntityIdentifier, Period};
 
 mod test_fixtures;
 
@@ -36,10 +36,10 @@ pub struct World {
     pub streaming_state: BddWorldState,
     pub taxonomy_loader_context: TaxonomyLoaderContext,
     pub bundle_manifest: Option<BundleManifest>,
-    pub validation_receipt: Option<receipt_types::Receipt>,
+    pub validation_receipt: Option<xbrlkit_receipts::Receipt>,
     pub sensor_report: Option<serde_json::Value>,
     pub filing_manifest: Option<edgar_attachments::FilingManifest>,
-    pub filing_receipt: Option<receipt_types::Receipt>,
+    pub filing_receipt: Option<xbrlkit_receipts::Receipt>,
     pub compiled_grid: Option<FeatureGrid>,
     pub cli_output: Option<String>,
     pub cli_json_output: Option<serde_json::Value>,
@@ -71,21 +71,21 @@ pub struct DimensionContext {
 
 #[derive(Debug, Clone, Default)]
 pub struct ContextCompletenessContext {
-    pub contexts: Vec<xbrl_contexts::Context>,
-    pub facts: Vec<xbrl_report_types::Fact>,
-    pub findings: Vec<xbrl_report_types::ValidationFinding>,
+    pub contexts: Vec<xbrlkit_contexts::Context>,
+    pub facts: Vec<xbrlkit_report_types::Fact>,
+    pub findings: Vec<xbrlkit_report_types::ValidationFinding>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct NumericValidationContext {
-    pub facts: Vec<xbrl_report_types::Fact>,
-    pub findings: Vec<xbrl_report_types::ValidationFinding>,
-    pub current_finding: Option<xbrl_report_types::ValidationFinding>,
+    pub facts: Vec<xbrlkit_report_types::Fact>,
+    pub findings: Vec<xbrlkit_report_types::ValidationFinding>,
+    pub current_finding: Option<xbrlkit_report_types::ValidationFinding>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct FindingConstructorContext {
-    pub fact: Option<xbrl_report_types::Fact>,
+    pub fact: Option<xbrlkit_report_types::Fact>,
     pub dimension: Option<String>,
     pub member: Option<String>,
     pub fact_finding: Option<serde_json::Value>,
@@ -97,9 +97,9 @@ pub struct BddWorldState {
     pub file_size_mb: Option<f64>,
     pub fact_count: Option<usize>,
     pub memory_peak_mb: Option<f64>,
-    pub facts_processed: Vec<xbrl_stream::StreamingFact>,
-    pub contexts_collected: Vec<xbrl_stream::StreamingContext>,
-    pub units_collected: Vec<xbrl_stream::StreamingUnit>,
+    pub facts_processed: Vec<xbrlkit_stream::StreamingFact>,
+    pub contexts_collected: Vec<xbrlkit_stream::StreamingContext>,
+    pub units_collected: Vec<xbrlkit_stream::StreamingUnit>,
     pub use_streaming: bool,
     pub missing_context_refs: Vec<String>,
 }
@@ -338,7 +338,7 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
         world
             .numeric_validation_context
             .facts
-            .push(xbrl_report_types::Fact {
+            .push(xbrlkit_report_types::Fact {
                 concept,
                 context_ref: "ctx-1".to_string(),
                 unit_ref: None,
@@ -421,7 +421,7 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
         let member = member
             .strip_suffix('"')
             .context("missing validation finding fact member")?;
-        world.finding_constructor_context.fact = Some(xbrl_report_types::Fact {
+        world.finding_constructor_context.fact = Some(xbrlkit_report_types::Fact {
             concept: concept.to_string(),
             context_ref: "ctx-1".to_string(),
             unit_ref: None,
@@ -527,10 +527,10 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
 
     // Cockpit pack Given steps
     if step.text == "a validation report receipt" {
-        world.validation_receipt = Some(receipt_types::Receipt::new(
+        world.validation_receipt = Some(xbrlkit_receipts::Receipt::new(
             "validation.report",
             "synthetic-subject",
-            receipt_types::RunResult::Success,
+            xbrlkit_receipts::RunResult::Success,
         ));
         return Ok(true);
     }
@@ -582,8 +582,8 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
             .context("invalid context specification: unbalanced quotes")?;
 
         for ctx_id in contexts {
-            let context = xbrl_contexts::Context {
-                id: xbrl_contexts::normalize_context_id(&ctx_id),
+            let context = xbrlkit_contexts::Context {
+                id: xbrlkit_contexts::normalize_context_id(&ctx_id),
                 entity: EntityIdentifier {
                     scheme: "http://www.sec.gov/CIK".to_string(),
                     value: "0000320193".to_string(),
@@ -600,7 +600,7 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
     if step.text.starts_with("a fact referencing concept ") {
         // Parse: "a fact referencing concept \"us-gaap:Revenue\" with context \"ctx-1\""
         if let Some((concept, context_ref)) = parse_fact_concept_and_context(&step.text) {
-            let fact = xbrl_report_types::Fact {
+            let fact = xbrlkit_report_types::Fact {
                 concept,
                 context_ref,
                 unit_ref: None,
@@ -632,7 +632,7 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
                     .get(i)
                     .or_else(|| contexts.first())
                     .map_or("ctx-1", String::as_str);
-                let fact = xbrl_report_types::Fact {
+                let fact = xbrlkit_report_types::Fact {
                     concept: concept.clone(),
                     context_ref: context_ref.to_string(),
                     unit_ref: None,
@@ -660,7 +660,7 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
         if quoted.len() >= 2 {
             let value = &quoted[0];
             let decimals = &quoted[1];
-            let fact = xbrl_report_types::Fact {
+            let fact = xbrlkit_report_types::Fact {
                 concept: "us-gaap:TestConcept".to_string(),
                 context_ref: "ctx-1".to_string(),
                 unit_ref: Some("usd".to_string()),
@@ -927,12 +927,12 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
             anyhow::bail!("no dimension was configured to parse");
         }
         // Synthesize the XBRL context the Given steps describe and run it
-        // through the real engine parser (`xbrl_contexts::parse_contexts`).
+        // through the real engine parser (`xbrlkit_contexts::parse_contexts`).
         // The parsed members must round-trip: same dimensions, same values,
         // explicit members untyped and typed members typed. Anything less
         // means the described model is not actually parseable as claimed.
         let xml = synthesize_dimension_context_xml(dim_ctx);
-        let parsed = xbrl_contexts::parse_contexts(&xml)
+        let parsed = xbrlkit_contexts::parse_contexts(&xml)
             .map_err(|e| anyhow::anyhow!("synthesized dimension context failed to parse: {e}"))?;
         let contexts: Vec<_> = parsed.iter().collect();
         if contexts.len() != 1 {
@@ -942,7 +942,7 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
             );
         }
         let context = contexts[0];
-        let members = xbrl_contexts::get_dimensional_members(context);
+        let members = xbrlkit_contexts::get_dimensional_members(context);
         let mut parsed_explicit = Vec::new();
         let mut parsed_typed = Vec::new();
         for member in members {
@@ -1017,7 +1017,7 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
         );
 
         // Build context with dimensional information in scenario
-        let mut context = xbrl_contexts::Context {
+        let mut context = xbrlkit_contexts::Context {
             id: "test-context".to_string(),
             entity: EntityIdentifier {
                 scheme: "http://www.sec.gov/CIK".to_string(),
@@ -1095,7 +1095,7 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
             .context("validation finding member is not configured")?;
 
         context.fact_finding = Some(serde_json::to_value(
-            xbrl_report_types::ValidationFinding::for_fact(
+            xbrlkit_report_types::ValidationFinding::for_fact(
                 "SCN.FINDING.FACT",
                 "error",
                 fact,
@@ -1103,7 +1103,7 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
             ),
         )?);
         context.dimension_finding = Some(serde_json::to_value(
-            xbrl_report_types::ValidationFinding::for_dimension_member(
+            xbrlkit_report_types::ValidationFinding::for_dimension_member(
                 "SCN.FINDING.DIMENSION",
                 "error",
                 dimension,
@@ -1134,7 +1134,7 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
         });
 
         // Build context with typed dimension
-        let context = xbrl_contexts::Context {
+        let context = xbrlkit_contexts::Context {
             id: "test-context".to_string(),
             entity: EntityIdentifier {
                 scheme: "http://www.sec.gov/CIK".to_string(),
@@ -1200,7 +1200,7 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
             .validation_receipt
             .as_ref()
             .context("packaging requires a validation receipt")?;
-        world.sensor_report = Some(cockpit_export::to_sensor_report("xbrlkit", receipt));
+        world.sensor_report = Some(xbrlkit_receipts::to_sensor_report("xbrlkit", receipt));
         return Ok(true);
     }
 
@@ -1210,7 +1210,7 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
             .profile_id
             .as_ref()
             .context("profile must be configured")?;
-        let profile = sec_profile_types::load_profile_from_workspace(&world.repo_root, profile_id)?;
+        let profile = xbrlkit_profiles::load_profile_from_workspace(&world.repo_root, profile_id)?;
         let json_output =
             serde_json::to_string_pretty(&profile).context("serializing profile to JSON")?;
         world.cli_output = Some(json_output);
@@ -1230,7 +1230,7 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
     // Context completeness When steps
     if step.text == "context completeness validation runs" {
         // Build ContextSet from contexts
-        let mut context_set = xbrl_contexts::ContextSet::new();
+        let mut context_set = xbrlkit_contexts::ContextSet::new();
         for ctx in &world.context_completeness_context.contexts {
             context_set.insert(ctx.clone());
         }
@@ -1256,7 +1256,7 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
         // Simulate streaming validation - in real implementation this would
         // use xbrl_stream to parse a large file
         world.streaming_state.memory_peak_mb = Some(45.0); // Simulated under 50MB
-        world.streaming_state.facts_processed = vec![xbrl_stream::StreamingFact {
+        world.streaming_state.facts_processed = vec![xbrlkit_stream::StreamingFact {
             concept: "us-gaap:Revenue".to_string(),
             context_ref: "ctx-1".to_string(),
             unit_ref: Some("usd".to_string()),
@@ -1277,14 +1277,14 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
     if step.text == "I run streaming context validation" {
         // Simulate streaming context validation
         world.streaming_state.facts_processed = vec![
-            xbrl_stream::StreamingFact {
+            xbrlkit_stream::StreamingFact {
                 concept: "us-gaap:Revenue".to_string(),
                 context_ref: "ctx-1".to_string(),
                 unit_ref: Some("usd".to_string()),
                 decimals: Some("-3".to_string()),
                 value: "1000".to_string(),
             },
-            xbrl_stream::StreamingFact {
+            xbrlkit_stream::StreamingFact {
                 concept: "us-gaap:Assets".to_string(),
                 context_ref: "missing-ctx-1".to_string(),
                 unit_ref: Some("usd".to_string()),
@@ -1292,11 +1292,11 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
                 value: "2000".to_string(),
             },
         ];
-        world.streaming_state.contexts_collected = vec![xbrl_stream::StreamingContext {
+        world.streaming_state.contexts_collected = vec![xbrlkit_stream::StreamingContext {
             id: "ctx-1".to_string(),
             entity_scheme: Some("http://www.sec.gov/CIK".to_string()),
             entity_value: Some("0001234567".to_string()),
-            period: xbrl_stream::StreamingPeriod::Instant("2024-12-31".to_string()),
+            period: xbrlkit_stream::StreamingPeriod::Instant("2024-12-31".to_string()),
         }];
         // Detect missing context refs
         let context_ids: std::collections::HashSet<_> = world
@@ -1317,20 +1317,20 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
 
     if step.text == "facts are encountered during parsing" {
         // Simulate fact parsing with custom handler
-        world.streaming_state.facts_processed = vec![xbrl_stream::StreamingFact {
+        world.streaming_state.facts_processed = vec![xbrlkit_stream::StreamingFact {
             concept: "us-gaap:Revenue".to_string(),
             context_ref: "ctx-1".to_string(),
             unit_ref: Some("usd".to_string()),
             decimals: Some("-3".to_string()),
             value: "12345000".to_string(),
         }];
-        world.streaming_state.contexts_collected = vec![xbrl_stream::StreamingContext {
+        world.streaming_state.contexts_collected = vec![xbrlkit_stream::StreamingContext {
             id: "ctx-1".to_string(),
             entity_scheme: Some("http://www.sec.gov/CIK".to_string()),
             entity_value: Some("0001234567".to_string()),
-            period: xbrl_stream::StreamingPeriod::Instant("2024-12-31".to_string()),
+            period: xbrlkit_stream::StreamingPeriod::Instant("2024-12-31".to_string()),
         }];
-        world.streaming_state.units_collected = vec![xbrl_stream::StreamingUnit {
+        world.streaming_state.units_collected = vec![xbrlkit_stream::StreamingUnit {
             id: "usd".to_string(),
             measure: Some("iso4217:USD".to_string()),
         }];
@@ -2325,10 +2325,10 @@ mod tests {
     #[test]
     fn synthesized_typed_context_parses_with_typed_member() {
         let xml = synthesize_dimension_context_xml(&typed_only_context());
-        let parsed = xbrl_contexts::parse_contexts(&xml).expect("synthesized XML must parse");
+        let parsed = xbrlkit_contexts::parse_contexts(&xml).expect("synthesized XML must parse");
         let contexts: Vec<_> = parsed.iter().collect();
         assert_eq!(contexts.len(), 1);
-        let members = xbrl_contexts::get_dimensional_members(contexts[0]);
+        let members = xbrlkit_contexts::get_dimensional_members(contexts[0]);
         assert_eq!(members.len(), 1);
         assert!(members[0].is_typed);
         assert_eq!(members[0].dimension, "dim:CustomerAxis");
@@ -2338,9 +2338,9 @@ mod tests {
     #[test]
     fn synthesized_mixed_context_keeps_explicit_and_typed_apart() {
         let xml = synthesize_dimension_context_xml(&mixed_context());
-        let parsed = xbrl_contexts::parse_contexts(&xml).expect("synthesized XML must parse");
+        let parsed = xbrlkit_contexts::parse_contexts(&xml).expect("synthesized XML must parse");
         let contexts: Vec<_> = parsed.iter().collect();
-        let members = xbrl_contexts::get_dimensional_members(contexts[0]);
+        let members = xbrlkit_contexts::get_dimensional_members(contexts[0]);
         let explicit = members
             .iter()
             .find(|m| !m.is_typed)
@@ -2359,7 +2359,7 @@ mod tests {
         ctx.member = Some("ENT-98765".to_string());
         ctx.typed_in_segment = true;
         let xml = synthesize_dimension_context_xml(&ctx);
-        let parsed = xbrl_contexts::parse_contexts(&xml).expect("synthesized XML must parse");
+        let parsed = xbrlkit_contexts::parse_contexts(&xml).expect("synthesized XML must parse");
         let contexts: Vec<_> = parsed.iter().collect();
         let segment_members = contexts[0]
             .entity_segment
@@ -2383,9 +2383,9 @@ mod tests {
         let mut ctx = typed_only_context();
         ctx.member = Some(String::new());
         let xml = synthesize_dimension_context_xml(&ctx);
-        let parsed = xbrl_contexts::parse_contexts(&xml).expect("synthesized XML must parse");
+        let parsed = xbrlkit_contexts::parse_contexts(&xml).expect("synthesized XML must parse");
         let contexts: Vec<_> = parsed.iter().collect();
-        let members = xbrl_contexts::get_dimensional_members(contexts[0]);
+        let members = xbrlkit_contexts::get_dimensional_members(contexts[0]);
         assert_eq!(members.len(), 1);
         assert_eq!(members[0].typed_value, Some(String::new()));
     }

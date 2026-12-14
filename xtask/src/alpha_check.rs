@@ -222,7 +222,7 @@ fn run_bdd_count(tag: &str) -> anyhow::Result<usize> {
     let run = match xbrlkit_bdd::run(&super::repo_root(), &grid, tag) {
         Ok(run) => run,
         Err(error) => {
-            use receipt_types::{Receipt, RunResult};
+            use xbrlkit_receipts::{Receipt, RunResult};
             let mut receipt = Receipt::new("scenario.run", tag, RunResult::Error);
             receipt.notes.push(error.to_string());
             super::write_json(&path, &receipt)?;

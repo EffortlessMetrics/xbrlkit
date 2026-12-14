@@ -1,10 +1,10 @@
 //! SEC profile rule checks.
 
 use ixhtml_scan::scan_inline_fragments;
-use sec_profile_types::ProfilePack;
 use taxonomy_dts::mixed_taxonomy_years;
-use xbrl_report_types::ValidationFinding;
-use xbrl_report_types::sanitize_rule_id_component;
+use xbrlkit_profiles::ProfilePack;
+use xbrlkit_report_types::ValidationFinding;
+use xbrlkit_report_types::sanitize_rule_id_component;
 
 #[must_use]
 pub fn validate_inline_restrictions(
@@ -78,7 +78,7 @@ pub fn validate_taxonomy_years(
 /// Validates that all required DEI facts are present in the report.
 #[must_use]
 pub fn validate_required_facts(
-    facts: &[xbrl_report_types::Fact],
+    facts: &[xbrlkit_report_types::Fact],
     profile: &ProfilePack,
 ) -> Vec<ValidationFinding> {
     let mut findings = Vec::new();
@@ -129,8 +129,8 @@ fn inline_attribute_rule_id(attribute: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{validate_inline_restrictions, validate_required_facts, validate_taxonomy_years};
-    use sec_profile_types::{AcceptedTaxonomies, InlineRules, ProfilePack};
-    use xbrl_report_types::Fact;
+    use xbrlkit_profiles::{AcceptedTaxonomies, InlineRules, ProfilePack};
+    use xbrlkit_report_types::Fact;
 
     fn profile() -> ProfilePack {
         ProfilePack {

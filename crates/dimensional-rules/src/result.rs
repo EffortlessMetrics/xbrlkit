@@ -1,7 +1,7 @@
 //! Validation result aggregation.
 
 use std::collections::BTreeSet;
-use xbrl_report_types::ValidationFinding;
+use xbrlkit_report_types::ValidationFinding;
 
 /// Result of validating a context's dimensions against taxonomy.
 #[derive(Debug, Clone, PartialEq, Eq)]

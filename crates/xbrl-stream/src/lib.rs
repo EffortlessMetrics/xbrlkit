@@ -6,7 +6,7 @@
 //! # Example
 //! ```
 //! # fn main() -> anyhow::Result<()> {
-//! use xbrlkit_xbrl_stream::{XbrlStreamReader, StreamingFact, FactHandler};
+//! use xbrlkit_stream::{XbrlStreamReader, StreamingFact, FactHandler};
 //! use std::io::Cursor;
 //!
 //! #[derive(Default)]

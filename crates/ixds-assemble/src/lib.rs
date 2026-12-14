@@ -1,7 +1,7 @@
 //! IXDS assembly from one or more inline members.
 
 use ixhtml_scan::scan_inline_fragments;
-use xbrl_report_types::{CanonicalReport, Fact};
+use xbrlkit_report_types::{CanonicalReport, Fact};
 
 #[must_use]
 pub fn assemble(members: &[(&str, &str)]) -> CanonicalReport {

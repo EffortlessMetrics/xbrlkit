@@ -1786,7 +1786,7 @@ dependencies = [
  "walkdir",
  "xbrlkit-bdd-steps",
  "xbrlkit-corpus-fs",
- "xbrlkit-receipt-types",
+ "xbrlkit-receipts",
  "xbrlkit-scenario-contract",
 ]
 
@@ -1797,22 +1797,21 @@ dependencies = [
  "anyhow",
  "serde_json",
  "walkdir",
- "xbrlkit-cockpit-export",
  "xbrlkit-context-completeness",
+ "xbrlkit-contexts",
  "xbrlkit-dimensional-rules",
  "xbrlkit-edgar-attachments",
  "xbrlkit-feature-grid",
  "xbrlkit-filing-load",
  "xbrlkit-numeric-rules",
- "xbrlkit-receipt-types",
+ "xbrlkit-profiles",
+ "xbrlkit-receipts",
+ "xbrlkit-report-types",
  "xbrlkit-scenario-contract",
  "xbrlkit-scenario-runner",
- "xbrlkit-sec-profile-types",
+ "xbrlkit-stream",
  "xbrlkit-taxonomy-dimensions",
  "xbrlkit-taxonomy-loader",
- "xbrlkit-xbrl-contexts",
- "xbrlkit-xbrl-report-types",
- "xbrlkit-xbrl-stream",
 ]
 
 [[package]]
@@ -1823,23 +1822,15 @@ dependencies = [
  "clap",
  "serde_json",
  "serde_yaml_ng",
+ "xbrlkit-contexts",
  "xbrlkit-corpus-fs",
  "xbrlkit-export-run",
+ "xbrlkit-profiles",
  "xbrlkit-render-json",
- "xbrlkit-sec-profile-types",
+ "xbrlkit-report-types",
  "xbrlkit-taxonomy-dimensions",
  "xbrlkit-taxonomy-loader",
  "xbrlkit-validation-run",
- "xbrlkit-xbrl-contexts",
- "xbrlkit-xbrl-report-types",
-]
-
-[[package]]
-name = "xbrlkit-cockpit-export"
-version = "0.1.0-alpha.3"
-dependencies = [
- "serde_json",
- "xbrlkit-receipt-types",
 ]
 
 [[package]]
@@ -1853,8 +1844,17 @@ dependencies = [
 name = "xbrlkit-context-completeness"
 version = "0.1.0-alpha.3"
 dependencies = [
- "xbrlkit-xbrl-contexts",
- "xbrlkit-xbrl-report-types",
+ "xbrlkit-contexts",
+ "xbrlkit-report-types",
+]
+
+[[package]]
+name = "xbrlkit-contexts"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "roxmltree",
+ "serde",
+ "thiserror",
 ]
 
 [[package]]
@@ -1868,24 +1868,24 @@ dependencies = [
 name = "xbrlkit-diff-run"
 version = "0.1.0-alpha.3"
 dependencies = [
- "xbrlkit-receipt-types",
- "xbrlkit-xbrl-report-types",
+ "xbrlkit-receipts",
+ "xbrlkit-report-types",
 ]
 
 [[package]]
 name = "xbrlkit-dimensional-rules"
 version = "0.1.0-alpha.3"
 dependencies = [
+ "xbrlkit-contexts",
+ "xbrlkit-report-types",
  "xbrlkit-taxonomy-dimensions",
- "xbrlkit-xbrl-contexts",
- "xbrlkit-xbrl-report-types",
 ]
 
 [[package]]
 name = "xbrlkit-duplicate-facts"
 version = "0.1.0-alpha.3"
 dependencies = [
- "xbrlkit-xbrl-report-types",
+ "xbrlkit-report-types",
 ]
 
 [[package]]
@@ -1915,9 +1915,9 @@ name = "xbrlkit-efm-rules"
 version = "0.1.0-alpha.3"
 dependencies = [
  "xbrlkit-ixhtml-scan",
- "xbrlkit-sec-profile-types",
+ "xbrlkit-profiles",
+ "xbrlkit-report-types",
  "xbrlkit-taxonomy-dts",
- "xbrlkit-xbrl-report-types",
 ]
 
 [[package]]
@@ -1926,8 +1926,8 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "serde_json",
  "xbrlkit-oim-normalize",
- "xbrlkit-receipt-types",
- "xbrlkit-xbrl-report-types",
+ "xbrlkit-receipts",
+ "xbrlkit-report-types",
 ]
 
 [[package]]
@@ -1948,14 +1948,14 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "xbrlkit-edgar-attachments",
  "xbrlkit-edgar-sgml",
- "xbrlkit-receipt-types",
+ "xbrlkit-receipts",
 ]
 
 [[package]]
 name = "xbrlkit-interop-tests"
 version = "0.1.0-alpha.3"
 dependencies = [
- "xbrlkit-receipt-types",
+ "xbrlkit-receipts",
 ]
 
 [[package]]
@@ -1963,7 +1963,7 @@ name = "xbrlkit-ixds-assemble"
 version = "0.1.0-alpha.3"
 dependencies = [
  "xbrlkit-ixhtml-scan",
- "xbrlkit-xbrl-report-types",
+ "xbrlkit-report-types",
 ]
 
 [[package]]
@@ -1977,7 +1977,7 @@ dependencies = [
 name = "xbrlkit-numeric-rules"
 version = "0.1.0-alpha.3"
 dependencies = [
- "xbrlkit-xbrl-report-types",
+ "xbrlkit-report-types",
 ]
 
 [[package]]
@@ -1985,14 +1985,25 @@ name = "xbrlkit-oim-normalize"
 version = "0.1.0-alpha.3"
 dependencies = [
  "serde_json",
- "xbrlkit-xbrl-report-types",
+ "xbrlkit-report-types",
 ]
 
 [[package]]
-name = "xbrlkit-receipt-types"
+name = "xbrlkit-profiles"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_yaml_ng",
+ "xbrlkit-taxonomy-types",
+]
+
+[[package]]
+name = "xbrlkit-receipts"
 version = "0.1.0-alpha.3"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2000,15 +2011,22 @@ name = "xbrlkit-render-json"
 version = "0.1.0-alpha.3"
 
 [[package]]
+name = "xbrlkit-report-types"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "xbrlkit-rs"
 version = "0.1.0-alpha.3"
 dependencies = [
  "xbrlkit-diff-run",
  "xbrlkit-export-run",
- "xbrlkit-receipt-types",
- "xbrlkit-sec-profile-types",
+ "xbrlkit-profiles",
+ "xbrlkit-receipts",
+ "xbrlkit-report-types",
  "xbrlkit-validation-run",
- "xbrlkit-xbrl-report-types",
 ]
 
 [[package]]
@@ -2027,21 +2045,20 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "xbrlkit-export-run",
- "xbrlkit-receipt-types",
+ "xbrlkit-profiles",
+ "xbrlkit-receipts",
+ "xbrlkit-report-types",
  "xbrlkit-scenario-contract",
- "xbrlkit-sec-profile-types",
  "xbrlkit-validation-run",
- "xbrlkit-xbrl-report-types",
 ]
 
 [[package]]
-name = "xbrlkit-sec-profile-types"
+name = "xbrlkit-stream"
 version = "0.1.0-alpha.3"
 dependencies = [
  "anyhow",
- "serde",
- "serde_yaml_ng",
- "xbrlkit-taxonomy-types",
+ "quick-xml",
+ "thiserror",
 ]
 
 [[package]]
@@ -2056,7 +2073,7 @@ dependencies = [
 name = "xbrlkit-taxonomy-dts"
 version = "0.1.0-alpha.3"
 dependencies = [
- "xbrlkit-sec-profile-types",
+ "xbrlkit-profiles",
  "xbrlkit-taxonomy-types",
 ]
 
@@ -2094,8 +2111,8 @@ name = "xbrlkit-unit-rules"
 version = "0.1.0-alpha.3"
 dependencies = [
  "regex",
- "xbrlkit-sec-profile-types",
- "xbrlkit-xbrl-report-types",
+ "xbrlkit-profiles",
+ "xbrlkit-report-types",
 ]
 
 [[package]]
@@ -2103,44 +2120,19 @@ name = "xbrlkit-validation-run"
 version = "0.1.0-alpha.3"
 dependencies = [
  "anyhow",
+ "xbrlkit-contexts",
  "xbrlkit-dimensional-rules",
  "xbrlkit-duplicate-facts",
  "xbrlkit-efm-rules",
  "xbrlkit-ixds-assemble",
  "xbrlkit-numeric-rules",
- "xbrlkit-receipt-types",
- "xbrlkit-sec-profile-types",
+ "xbrlkit-profiles",
+ "xbrlkit-receipts",
+ "xbrlkit-report-types",
+ "xbrlkit-stream",
  "xbrlkit-taxonomy-dimensions",
  "xbrlkit-taxonomy-dts",
  "xbrlkit-taxonomy-types",
- "xbrlkit-xbrl-contexts",
- "xbrlkit-xbrl-report-types",
- "xbrlkit-xbrl-stream",
-]
-
-[[package]]
-name = "xbrlkit-xbrl-contexts"
-version = "0.1.0-alpha.3"
-dependencies = [
- "roxmltree",
- "serde",
- "thiserror",
-]
-
-[[package]]
-name = "xbrlkit-xbrl-report-types"
-version = "0.1.0-alpha.3"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "xbrlkit-xbrl-stream"
-version = "0.1.0-alpha.3"
-dependencies = [
- "anyhow",
- "quick-xml",
- "thiserror",
 ]
 
 [[package]]
@@ -2152,9 +2144,8 @@ dependencies = [
  "serde",
  "serde_json",
  "xbrlkit-bdd",
- "xbrlkit-cockpit-export",
  "xbrlkit-feature-grid",
- "xbrlkit-receipt-types",
+ "xbrlkit-receipts",
  "xbrlkit-scenario-contract",
  "xbrlkit-scenario-runner",
 ]

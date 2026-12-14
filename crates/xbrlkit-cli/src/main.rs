@@ -3,13 +3,13 @@
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use sec_profile_types::{
-    ProfileFiles, ProfilePack, load_profile_from_strs, load_profile_from_workspace,
-};
 use std::path::{Path, PathBuf};
 use validation_run::validate_html_members;
-use xbrl_contexts::{Period, get_dimensional_members, parse_contexts};
-use xbrl_report_types::ValidationFinding;
+use xbrlkit_contexts::{Period, get_dimensional_members, parse_contexts};
+use xbrlkit_profiles::{
+    ProfileFiles, ProfilePack, load_profile_from_strs, load_profile_from_workspace,
+};
+use xbrlkit_report_types::ValidationFinding;
 
 #[derive(Debug, Parser)]
 #[command(name = "xbrlkit")]
@@ -106,7 +106,8 @@ fn main() -> anyhow::Result<()> {
             match parse_contexts(&xml) {
                 Ok(context_set) => {
                     if json {
-                        let contexts: Vec<&xbrl_contexts::Context> = context_set.iter().collect();
+                        let contexts: Vec<&xbrlkit_contexts::Context> =
+                            context_set.iter().collect();
                         println!("{}", serde_json::to_string_pretty(&contexts).unwrap());
                     } else {
                         println!("contexts: {}", context_set.len());
@@ -168,7 +169,7 @@ fn workspace_root() -> &'static Path {
 }
 
 fn load_profile(profile_id: &str) -> anyhow::Result<ProfilePack> {
-    let workspace_dir = sec_profile_types::profile_dir(workspace_root(), profile_id);
+    let workspace_dir = xbrlkit_profiles::profile_dir(workspace_root(), profile_id);
     // Filesystem first: workspace checkouts and explicit profile directories
     // keep working exactly as before.
     if workspace_dir.join("profile.yaml").exists() {
@@ -310,7 +311,7 @@ mod tests {
             return;
         }
         let from_files =
-            sec_profile_types::load_profile_from_workspace(workspace_root(), "sec/efm-77/opco")
+            xbrlkit_profiles::load_profile_from_workspace(workspace_root(), "sec/efm-77/opco")
                 .expect("load workspace profile");
         let embedded = load_embedded_profile("sec/efm-77/opco").expect("load embedded profile");
         assert_eq!(from_files, embedded);

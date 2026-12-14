@@ -9,7 +9,7 @@ authors.workspace = true
 description = "Numeric validation rules for XBRL reports"
 
 [dependencies]
-xbrl-report-types.workspace = true
+xbrlkit-report-types.workspace = true
 
 [dev-dependencies]
 
