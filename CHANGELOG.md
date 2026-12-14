@@ -12,6 +12,7 @@
 - Made the alpha-check summary deterministic (no wall-clock timestamp or durations).
 - Completed the dimensions spec grid: `SCN-XK-DIM-005` to `017` are now in the sidecar grid, ledger and feature tags are aligned (`SEC-INLINE-002`, streaming, export, cockpit), and the feature-grid golden is regenerated.
 - Prefixed the remaining publishable crates (`xbrlkit-receipt-types`, `xbrlkit-ixhtml-scan`, `xbrlkit-edgar-identity`, `xbrlkit-calc11`, `xbrlkit-corpus-fs`, `xbrlkit-archive-zip`), inherited `repository`/`rust-version`/`authors` across crates, and fixed the workspace-only `xbrlkit-scenario-contract` README.
+- Removed ten unused placeholder crates (`archive-zip`, `calc11`, `oracle-compare`, `sec-http`, `taxonomy-cache`, `taxonomy-package`, `xbrl-dimensions`, `xbrl-linkbases`, `xbrl-units`, `render-md`) and the CLI's `render-md` edge; the workspace is 39 members with 31 publishable crates. (`xbrlkit-archive-zip` and `xbrlkit-calc11` v0.1.0-alpha.2 were published to crates.io before the removal landed and remain there orphaned; nothing further will publish under removed names.)
 - Added `cargo xtask package-check` and CI coverage to keep publishable crates packaging cleanly for crates.io.
 - Switched internal workspace dependencies to inherited workspace entries so packaged manifests carry registry-compatible versions.
 - Renamed the library facade `xbrlkit-core` to `xbrlkit-rs` (public library name `xbrlkit_rs`); the `crates/xbrlkit-core` directory is unchanged and the workspace dependency key follows the new package name.

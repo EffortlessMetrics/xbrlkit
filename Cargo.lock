@@ -1718,13 +1718,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9edde0db4769d2dc68579893f2306b26c6ecfbe0ef499b013d731b7b9247e0b9"
 
 [[package]]
-name = "xbrlkit-archive-zip"
-version = "0.1.0-alpha.2"
-dependencies = [
- "anyhow",
-]
-
-[[package]]
 name = "xbrlkit-bdd"
 version = "0.1.0-alpha.2"
 dependencies = [
@@ -1761,10 +1754,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "xbrlkit-calc11"
-version = "0.1.0-alpha.2"
-
-[[package]]
 name = "xbrlkit-cli"
 version = "0.1.0-alpha.2"
 dependencies = [
@@ -1775,7 +1764,6 @@ dependencies = [
  "xbrlkit-corpus-fs",
  "xbrlkit-export-run",
  "xbrlkit-render-json",
- "xbrlkit-render-md",
  "xbrlkit-sec-profile-types",
  "xbrlkit-taxonomy-dimensions",
  "xbrlkit-taxonomy-loader",
@@ -1940,13 +1928,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "xbrlkit-oracle-compare"
-version = "0.1.0-alpha.2"
-dependencies = [
- "xbrlkit-receipt-types",
-]
-
-[[package]]
 name = "xbrlkit-receipt-types"
 version = "0.1.0-alpha.2"
 dependencies = [
@@ -1956,10 +1937,6 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-render-json"
-version = "0.1.0-alpha.2"
-
-[[package]]
-name = "xbrlkit-render-md"
 version = "0.1.0-alpha.2"
 
 [[package]]
@@ -1999,13 +1976,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "xbrlkit-sec-http"
-version = "0.1.0-alpha.2"
-dependencies = [
- "anyhow",
-]
-
-[[package]]
 name = "xbrlkit-sec-profile-types"
 version = "0.1.0-alpha.2"
 dependencies = [
@@ -2013,13 +1983,6 @@ dependencies = [
  "serde",
  "serde_yaml_ng",
  "xbrlkit-taxonomy-types",
-]
-
-[[package]]
-name = "xbrlkit-taxonomy-cache"
-version = "0.1.0-alpha.2"
-dependencies = [
- "anyhow",
 ]
 
 [[package]]
@@ -2050,13 +2013,6 @@ dependencies = [
  "tokio",
  "url",
  "xbrlkit-taxonomy-dimensions",
-]
-
-[[package]]
-name = "xbrlkit-taxonomy-package"
-version = "0.1.0-alpha.2"
-dependencies = [
- "xbrlkit-taxonomy-types",
 ]
 
 [[package]]
@@ -2114,14 +2070,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "xbrlkit-xbrl-dimensions"
-version = "0.1.0-alpha.2"
-
-[[package]]
-name = "xbrlkit-xbrl-linkbases"
-version = "0.1.0-alpha.2"
-
-[[package]]
 name = "xbrlkit-xbrl-report-types"
 version = "0.1.0-alpha.2"
 dependencies = [
@@ -2138,10 +2086,6 @@ dependencies = [
  "tokio",
  "xbrlkit-xbrl-report-types",
 ]
-
-[[package]]
-name = "xbrlkit-xbrl-units"
-version = "0.1.0-alpha.2"
 
 [[package]]
 name = "xtask"

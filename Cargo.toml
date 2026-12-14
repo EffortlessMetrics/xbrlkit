@@ -18,26 +18,16 @@ members = [
   "crates/ixhtml-scan",
   "crates/ixds-assemble",
   "crates/xbrl-contexts",
-  "crates/xbrl-units",
-  "crates/xbrl-dimensions",
-  "crates/xbrl-linkbases",
   "crates/duplicate-facts",
-  "crates/taxonomy-package",
   "crates/taxonomy-dts",
-  "crates/calc11",
   "crates/efm-rules",
   "crates/oim-normalize",
   "crates/filing-load",
   "crates/validation-run",
   "crates/export-run",
   "crates/diff-run",
-  "crates/oracle-compare",
-  "crates/sec-http",
   "crates/corpus-fs",
-  "crates/taxonomy-cache",
-  "crates/archive-zip",
   "crates/render-json",
-  "crates/render-md",
   "crates/cockpit-export",
   "crates/xbrlkit-conform",
   "crates/xbrlkit-core",
@@ -71,8 +61,6 @@ serde_yaml = { package = "serde_yaml_ng", version = "0.10" }
 thiserror = "2.0.12"
 tokio = { version = "1.44", features = ["rt-multi-thread", "macros", "sync"] }
 walkdir = "2.5.0"
-archive-zip = { package = "xbrlkit-archive-zip", version = "0.1.0-alpha.2", path = "crates/archive-zip" }
-calc11 = { package = "xbrlkit-calc11", version = "0.1.0-alpha.2", path = "crates/calc11" }
 cockpit-export = { package = "xbrlkit-cockpit-export", version = "0.1.0-alpha.2", path = "crates/cockpit-export" }
 context-completeness = { package = "xbrlkit-context-completeness", version = "0.1.0-alpha.2", path = "crates/context-completeness" }
 corpus-fs = { package = "xbrlkit-corpus-fs", version = "0.1.0-alpha.2", path = "crates/corpus-fs" }
@@ -89,28 +77,20 @@ ixds-assemble = { package = "xbrlkit-ixds-assemble", version = "0.1.0-alpha.2", 
 ixhtml-scan = { package = "xbrlkit-ixhtml-scan", version = "0.1.0-alpha.2", path = "crates/ixhtml-scan" }
 numeric-rules = { package = "xbrlkit-numeric-rules", version = "0.1.0-alpha.2", path = "crates/numeric-rules" }
 oim-normalize = { package = "xbrlkit-oim-normalize", version = "0.1.0-alpha.2", path = "crates/oim-normalize" }
-oracle-compare = { package = "xbrlkit-oracle-compare", version = "0.1.0-alpha.2", path = "crates/oracle-compare" }
 receipt-types = { package = "xbrlkit-receipt-types", version = "0.1.0-alpha.2", path = "crates/receipt-types" }
 render-json = { package = "xbrlkit-render-json", version = "0.1.0-alpha.2", path = "crates/render-json" }
-render-md = { package = "xbrlkit-render-md", version = "0.1.0-alpha.2", path = "crates/render-md" }
 scenario-contract = { package = "xbrlkit-scenario-contract", version = "0.1.0-alpha.2", path = "crates/scenario-contract" }
 scenario-runner = { package = "xbrlkit-scenario-runner", version = "0.1.0-alpha.2", path = "crates/scenario-runner" }
-sec-http = { package = "xbrlkit-sec-http", version = "0.1.0-alpha.2", path = "crates/sec-http" }
 sec-profile-types = { package = "xbrlkit-sec-profile-types", version = "0.1.0-alpha.2", path = "crates/sec-profile-types" }
-taxonomy-cache = { package = "xbrlkit-taxonomy-cache", version = "0.1.0-alpha.2", path = "crates/taxonomy-cache" }
 taxonomy-dimensions = { package = "xbrlkit-taxonomy-dimensions", version = "0.1.0-alpha.2", path = "crates/taxonomy-dimensions" }
 taxonomy-dts = { package = "xbrlkit-taxonomy-dts", version = "0.1.0-alpha.2", path = "crates/taxonomy-dts" }
 taxonomy-loader = { package = "xbrlkit-taxonomy-loader", version = "0.1.0-alpha.2", path = "crates/taxonomy-loader" }
-taxonomy-package = { package = "xbrlkit-taxonomy-package", version = "0.1.0-alpha.2", path = "crates/taxonomy-package" }
 taxonomy-types = { package = "xbrlkit-taxonomy-types", version = "0.1.0-alpha.2", path = "crates/taxonomy-types" }
 unit-rules = { package = "xbrlkit-unit-rules", version = "0.1.0-alpha.2", path = "crates/unit-rules" }
 validation-run = { package = "xbrlkit-validation-run", version = "0.1.0-alpha.2", path = "crates/validation-run" }
 xbrl-contexts = { package = "xbrlkit-xbrl-contexts", version = "0.1.0-alpha.2", path = "crates/xbrl-contexts" }
-xbrl-dimensions = { package = "xbrlkit-xbrl-dimensions", version = "0.1.0-alpha.2", path = "crates/xbrl-dimensions" }
-xbrl-linkbases = { package = "xbrlkit-xbrl-linkbases", version = "0.1.0-alpha.2", path = "crates/xbrl-linkbases" }
 xbrl-report-types = { package = "xbrlkit-xbrl-report-types", version = "0.1.0-alpha.2", path = "crates/xbrl-report-types" }
 xbrl-stream = { package = "xbrlkit-xbrl-stream", version = "0.1.0-alpha.2", path = "crates/xbrl-stream" }
-xbrl-units = { package = "xbrlkit-xbrl-units", version = "0.1.0-alpha.2", path = "crates/xbrl-units" }
 xbrlkit-bdd = { version = "0.1.0-alpha.2", path = "crates/xbrlkit-bdd" }
 xbrlkit-bdd-steps = { version = "0.1.0-alpha.2", path = "crates/xbrlkit-bdd-steps" }
 xbrlkit-cli = { version = "0.1.0-alpha.2", path = "crates/xbrlkit-cli" }
