@@ -226,7 +226,7 @@ fn exit_code_from_findings(findings: &[ValidationFinding]) -> i32 {
     i32::from(findings.iter().any(|finding| finding.severity == "error"))
 }
 
-fn print_taxonomy_summary(taxonomy: &taxonomy_dimensions::DimensionTaxonomy) {
+fn print_taxonomy_summary(taxonomy: &xbrlkit_taxonomy_types::DimensionTaxonomy) {
     println!("taxonomy summary:");
     println!("  hypercubes: {}", taxonomy.hypercubes.len());
     for (qname, hypercube) in &taxonomy.hypercubes {

@@ -1,7 +1,7 @@
 //! SEC profile rule checks.
 
-use ixhtml_scan::scan_inline_fragments;
 use taxonomy_dts::mixed_taxonomy_years;
+use xbrlkit_inline::scan_inline_fragments;
 use xbrlkit_profiles::ProfilePack;
 use xbrlkit_report_types::ValidationFinding;
 use xbrlkit_report_types::sanitize_rule_id_component;

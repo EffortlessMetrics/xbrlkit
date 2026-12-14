@@ -9,12 +9,12 @@ use crate::error::TaxonomyLoaderError;
 use crate::xml_util;
 use roxmltree::{Document, Node};
 use std::collections::HashMap;
-use taxonomy_dimensions::{Dimension, Hypercube};
+use xbrlkit_taxonomy_types::{Dimension, Hypercube};
 
 /// Parses an XSD schema file and extracts dimension elements.
 pub fn parse_schema(
     content: &str,
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
 ) -> Result<(), TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
 
@@ -42,7 +42,7 @@ fn parse_element(
     node: Node<'_, '_>,
     target_ns: &str,
     ns_map: &HashMap<String, String>,
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
 ) {
     let name = node.attribute("name").unwrap_or("");
     let _id = node.attribute("id").unwrap_or(name);
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn test_parse_schema_detects_hypercube() {
-        let mut taxonomy = taxonomy_dimensions::DimensionTaxonomy::new();
+        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
         parse_schema(TEST_SCHEMA, &mut taxonomy).unwrap();
 
         // Debug output
@@ -207,7 +207,7 @@ mod tests {
 
     #[test]
     fn test_parse_schema_detects_dimension() {
-        let mut taxonomy = taxonomy_dimensions::DimensionTaxonomy::new();
+        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
         parse_schema(TEST_SCHEMA, &mut taxonomy).unwrap();
 
         assert!(

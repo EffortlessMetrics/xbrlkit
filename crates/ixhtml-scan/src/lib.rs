@@ -200,3 +200,7 @@ mod tests {
         assert_eq!(fragments[0].value, "10-K");
     }
 }
+
+mod assemble;
+
+pub use assemble::assemble;

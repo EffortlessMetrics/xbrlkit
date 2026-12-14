@@ -2,9 +2,9 @@ use super::{
     DimensionalValidationResult, is_descendant_member, summarize_results,
     validate_context_dimensions,
 };
-use taxonomy_dimensions::{Dimension, DimensionTaxonomy, Domain, DomainMember, Hypercube};
 use xbrlkit_contexts::{Context, DimensionMember, DimensionalContainer, EntityIdentifier, Period};
 use xbrlkit_report_types::ValidationFinding;
+use xbrlkit_taxonomy_types::{Dimension, DimensionTaxonomy, Domain, DomainMember, Hypercube};
 
 fn create_test_taxonomy() -> DimensionTaxonomy {
     let mut taxonomy = DimensionTaxonomy::new();

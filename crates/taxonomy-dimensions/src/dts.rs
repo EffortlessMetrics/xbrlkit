@@ -1,4 +1,4 @@
-//! Taxonomy DTOs.
+//! Shared DTS descriptor DTOs (folded from the former `xbrlkit-taxonomy-types` package).
 
 use serde::{Deserialize, Serialize};
 

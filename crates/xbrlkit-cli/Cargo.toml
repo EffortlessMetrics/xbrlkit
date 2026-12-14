@@ -25,7 +25,7 @@ render-json.workspace = true
 xbrlkit-report-types.workspace = true
 xbrlkit-contexts.workspace = true
 taxonomy-loader.workspace = true
-taxonomy-dimensions.workspace = true
+xbrlkit-taxonomy-types.workspace = true
 
 [lints]
 workspace = true

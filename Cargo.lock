@@ -1810,8 +1810,8 @@ dependencies = [
  "xbrlkit-scenario-contract",
  "xbrlkit-scenario-runner",
  "xbrlkit-stream",
- "xbrlkit-taxonomy-dimensions",
  "xbrlkit-taxonomy-loader",
+ "xbrlkit-taxonomy-types",
 ]
 
 [[package]]
@@ -1828,8 +1828,8 @@ dependencies = [
  "xbrlkit-profiles",
  "xbrlkit-render-json",
  "xbrlkit-report-types",
- "xbrlkit-taxonomy-dimensions",
  "xbrlkit-taxonomy-loader",
+ "xbrlkit-taxonomy-types",
  "xbrlkit-validation-run",
 ]
 
@@ -1878,7 +1878,7 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "xbrlkit-contexts",
  "xbrlkit-report-types",
- "xbrlkit-taxonomy-dimensions",
+ "xbrlkit-taxonomy-types",
 ]
 
 [[package]]
@@ -1914,7 +1914,7 @@ dependencies = [
 name = "xbrlkit-efm-rules"
 version = "0.1.0-alpha.3"
 dependencies = [
- "xbrlkit-ixhtml-scan",
+ "xbrlkit-inline",
  "xbrlkit-profiles",
  "xbrlkit-report-types",
  "xbrlkit-taxonomy-dts",
@@ -1952,25 +1952,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "xbrlkit-interop-tests"
+name = "xbrlkit-inline"
 version = "0.1.0-alpha.3"
 dependencies = [
- "xbrlkit-receipts",
-]
-
-[[package]]
-name = "xbrlkit-ixds-assemble"
-version = "0.1.0-alpha.3"
-dependencies = [
- "xbrlkit-ixhtml-scan",
+ "serde",
  "xbrlkit-report-types",
 ]
 
 [[package]]
-name = "xbrlkit-ixhtml-scan"
+name = "xbrlkit-interop-tests"
 version = "0.1.0-alpha.3"
 dependencies = [
- "serde",
+ "xbrlkit-receipts",
 ]
 
 [[package]]
@@ -2062,14 +2055,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "xbrlkit-taxonomy-dimensions"
-version = "0.1.0-alpha.3"
-dependencies = [
- "serde",
- "thiserror",
-]
-
-[[package]]
 name = "xbrlkit-taxonomy-dts"
 version = "0.1.0-alpha.3"
 dependencies = [
@@ -2089,7 +2074,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "url",
- "xbrlkit-taxonomy-dimensions",
+ "xbrlkit-taxonomy-types",
 ]
 
 [[package]]
@@ -2097,6 +2082,7 @@ name = "xbrlkit-taxonomy-types"
 version = "0.1.0-alpha.3"
 dependencies = [
  "serde",
+ "thiserror",
 ]
 
 [[package]]
@@ -2124,13 +2110,12 @@ dependencies = [
  "xbrlkit-dimensional-rules",
  "xbrlkit-duplicate-facts",
  "xbrlkit-efm-rules",
- "xbrlkit-ixds-assemble",
+ "xbrlkit-inline",
  "xbrlkit-numeric-rules",
  "xbrlkit-profiles",
  "xbrlkit-receipts",
  "xbrlkit-report-types",
  "xbrlkit-stream",
- "xbrlkit-taxonomy-dimensions",
  "xbrlkit-taxonomy-dts",
  "xbrlkit-taxonomy-types",
 ]

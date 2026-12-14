@@ -12,7 +12,7 @@ description.workspace = true
 path = "src/lib.rs"
 
 [dependencies]
-taxonomy-types.workspace = true
+xbrlkit-taxonomy-types.workspace = true
 xbrlkit-profiles.workspace = true
 
 [lints]

@@ -19,8 +19,8 @@ mod xml_util;
 pub use error::TaxonomyLoaderError;
 
 // Re-export taxonomy_dimensions types for CLI and other consumers
-pub use taxonomy_dimensions::DimensionTaxonomy;
-pub use taxonomy_dimensions::{Dimension, Domain, Hypercube};
+pub use xbrlkit_taxonomy_types::DimensionTaxonomy;
+pub use xbrlkit_taxonomy_types::{Dimension, Domain, Hypercube};
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

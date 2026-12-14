@@ -441,3 +441,7 @@ mod tests {
         );
     }
 }
+
+mod dts;
+
+pub use dts::{DtsDescriptor, NamespaceMapping};

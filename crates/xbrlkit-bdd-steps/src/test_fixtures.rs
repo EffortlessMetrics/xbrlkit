@@ -3,7 +3,7 @@
 //! Centralizes the inline `DimensionTaxonomy` fixtures previously duplicated
 //! across step handlers so scenario setup cannot drift apart.
 
-use taxonomy_dimensions::{Dimension, DimensionTaxonomy, Domain, DomainMember, Hypercube};
+use xbrlkit_taxonomy_types::{Dimension, DimensionTaxonomy, Domain, DomainMember, Hypercube};
 
 /// Statement-scenario taxonomy: explicit `us-gaap:StatementScenarioAxis`
 /// over `us-gaap:ScenarioDomain` (Actual + Forecast members, with a child

@@ -10,7 +10,7 @@ use crate::error::TaxonomyLoaderError;
 use crate::xml_util;
 use roxmltree::{Document, Node};
 use std::collections::HashMap;
-use taxonomy_dimensions::{Domain, DomainMember, Hypercube};
+use xbrlkit_taxonomy_types::{Domain, DomainMember, Hypercube};
 
 /// Arc role URIs for dimension relationships.
 pub const ARCROLE_HYPERCUBE_DIMENSION: &str = "http://xbrl.org/int/dim/arcrole/hypercube-dimension";
@@ -22,7 +22,7 @@ pub const ARCROLE_NOT_ALL: &str = "http://xbrl.org/int/dim/arcrole/notAll";
 /// Parses a definition linkbase file.
 pub fn parse_definition_linkbase(
     content: &str,
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
 ) -> Result<(), TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
 
@@ -43,7 +43,7 @@ pub fn parse_definition_linkbase(
 fn parse_definition_link(
     link_node: Node<'_, '_>,
     ns_map: &HashMap<String, String>,
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
 ) {
     // Collect all locators (xlink:href -> QName mappings)
     let locators = extract_locators(link_node, ns_map);
@@ -113,7 +113,7 @@ fn extract_qname_from_href(href: &str, ns_map: &HashMap<String, String>) -> Stri
 fn parse_definition_arc(
     arc_node: Node<'_, '_>,
     locators: &HashMap<String, String>,
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
 ) {
     // Try to get arcrole with namespace first, then without
     let arcrole = arc_node
@@ -193,7 +193,7 @@ fn parse_definition_arc(
 
 /// Links a hypercube to a dimension.
 fn link_hypercube_dimension(
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
     hypercube_qname: &str,
     dimension_qname: &str,
 ) {
@@ -208,7 +208,7 @@ fn link_hypercube_dimension(
 
 /// Links a concept to a hypercube.
 fn link_concept_hypercube(
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
     concept_qname: &str,
     hypercube_qname: &str,
     is_all: bool,
@@ -218,7 +218,7 @@ fn link_concept_hypercube(
 
 /// Adds a member to a domain.
 fn add_domain_member(
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
     parent_qname: &str,
     member_qname: &str,
     order: i32,
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn test_parse_definition_linkbase() {
-        let mut taxonomy = taxonomy_dimensions::DimensionTaxonomy::new();
+        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
 
         // Pre-populate with hypercube and dimension
         taxonomy.add_hypercube(Hypercube::new("us-gaap:StatementTable"));

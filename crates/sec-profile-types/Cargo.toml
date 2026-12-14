@@ -15,7 +15,7 @@ path = "src/lib.rs"
 anyhow.workspace = true
 serde.workspace = true
 serde_yaml.workspace = true
-taxonomy-types.workspace = true
+xbrlkit-taxonomy-types.workspace = true
 
 [lints]
 workspace = true

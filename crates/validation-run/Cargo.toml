@@ -14,15 +14,14 @@ path = "src/lib.rs"
 [dependencies]
 xbrlkit-receipts.workspace = true
 xbrlkit-profiles.workspace = true
-ixds-assemble.workspace = true
+xbrlkit-inline.workspace = true
 efm-rules.workspace = true
 duplicate-facts.workspace = true
 xbrlkit-report-types.workspace = true
 numeric-rules.workspace = true
 xbrlkit-contexts.workspace = true
 taxonomy-dts.workspace = true
-taxonomy-types.workspace = true
-taxonomy-dimensions.workspace = true
+xbrlkit-taxonomy-types.workspace = true
 dimensional-rules.workspace = true
 xbrlkit-stream.workspace = true
 anyhow = "1.0"

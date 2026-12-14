@@ -11,8 +11,8 @@ use scenario_runner::{
     execute_scenario, write_execution_receipts,
 };
 use std::path::{Path, PathBuf};
-use taxonomy_dimensions::{Dimension, DimensionTaxonomy, Domain, DomainMember};
 use xbrlkit_contexts::{DimensionMember, DimensionalContainer, EntityIdentifier, Period};
+use xbrlkit_taxonomy_types::{Dimension, DimensionTaxonomy, Domain, DomainMember};
 
 mod test_fixtures;
 

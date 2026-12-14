@@ -1,6 +1,7 @@
-//! IXDS assembly from one or more inline members.
+//! IXDS assembly from one or more inline members (folded from the former
+//! `xbrlkit-ixds-assemble` package).
 
-use ixhtml_scan::scan_inline_fragments;
+use crate::scan_inline_fragments;
 use xbrlkit_report_types::{CanonicalReport, Fact};
 
 #[must_use]

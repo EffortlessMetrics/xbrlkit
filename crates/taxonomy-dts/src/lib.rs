@@ -1,7 +1,7 @@
 //! DTS construction and profile-aware checks.
 
-use taxonomy_types::DtsDescriptor;
 use xbrlkit_profiles::ProfilePack;
+use xbrlkit_taxonomy_types::DtsDescriptor;
 
 #[must_use]
 pub fn build_dts(profile: &ProfilePack, entry_points: Vec<String>) -> DtsDescriptor {

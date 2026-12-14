@@ -3,9 +3,9 @@
 use super::findings;
 use super::result::DimensionalValidationResult;
 use super::typed_values::validate_typed_dimension_value;
-use taxonomy_dimensions::{DimensionTaxonomy, Domain};
 use xbrlkit_contexts::{Context, DimensionMember, get_dimensional_members};
 use xbrlkit_report_types::ValidationFinding;
+use xbrlkit_taxonomy_types::{DimensionTaxonomy, Domain};
 
 /// Validate dimensions for a single context against taxonomy for a specific concept.
 ///

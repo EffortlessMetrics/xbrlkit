@@ -2,15 +2,15 @@
 
 use duplicate_facts::{DuplicateDisposition, classify};
 use efm_rules::{validate_inline_restrictions, validate_required_facts, validate_taxonomy_years};
-use ixds_assemble::assemble;
 use numeric_rules::validate_negative_values;
-use taxonomy_dimensions::DimensionTaxonomy;
 use taxonomy_dts::{build_dts, nonstandard_entry_points};
-use taxonomy_types::DtsDescriptor;
 use xbrlkit_contexts::{ContextSet, parse_contexts};
+use xbrlkit_inline::assemble;
 use xbrlkit_profiles::ProfilePack;
 use xbrlkit_receipts::{Receipt, RunResult};
 use xbrlkit_report_types::{CanonicalReport, Fact, ValidationFinding};
+use xbrlkit_taxonomy_types::DimensionTaxonomy;
+use xbrlkit_taxonomy_types::DtsDescriptor;
 
 #[derive(Debug, Clone)]
 pub struct ValidationRun {

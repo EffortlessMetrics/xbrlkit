@@ -4,7 +4,6 @@ members = [
   "crates/receipt-types",
   "crates/scenario-contract",
   "crates/scenario-runner",
-  "crates/taxonomy-types",
   "crates/sec-profile-types",
   "crates/xbrl-report-types",
   "crates/xbrlkit-feature-grid",
@@ -16,7 +15,6 @@ members = [
   "crates/edgar-sgml",
   "crates/edgar-attachments",
   "crates/ixhtml-scan",
-  "crates/ixds-assemble",
   "crates/xbrl-contexts",
   "crates/duplicate-facts",
   "crates/taxonomy-dts",
@@ -71,8 +69,7 @@ edgar-sgml = { package = "xbrlkit-edgar-sgml", version = "0.1.0-alpha.3", path =
 efm-rules = { package = "xbrlkit-efm-rules", version = "0.1.0-alpha.3", path = "crates/efm-rules" }
 export-run = { package = "xbrlkit-export-run", version = "0.1.0-alpha.3", path = "crates/export-run" }
 filing-load = { package = "xbrlkit-filing-load", version = "0.1.0-alpha.3", path = "crates/filing-load" }
-ixds-assemble = { package = "xbrlkit-ixds-assemble", version = "0.1.0-alpha.3", path = "crates/ixds-assemble" }
-ixhtml-scan = { package = "xbrlkit-ixhtml-scan", version = "0.1.0-alpha.3", path = "crates/ixhtml-scan" }
+xbrlkit-inline = { version = "0.1.0-alpha.3", path = "crates/ixhtml-scan" }
 numeric-rules = { package = "xbrlkit-numeric-rules", version = "0.1.0-alpha.3", path = "crates/numeric-rules" }
 oim-normalize = { package = "xbrlkit-oim-normalize", version = "0.1.0-alpha.3", path = "crates/oim-normalize" }
 xbrlkit-receipts = { version = "0.1.0-alpha.3", path = "crates/receipt-types" }
@@ -80,10 +77,9 @@ render-json = { package = "xbrlkit-render-json", version = "0.1.0-alpha.3", path
 scenario-contract = { package = "xbrlkit-scenario-contract", version = "0.1.0-alpha.3", path = "crates/scenario-contract" }
 scenario-runner = { package = "xbrlkit-scenario-runner", version = "0.1.0-alpha.3", path = "crates/scenario-runner" }
 xbrlkit-profiles = { version = "0.1.0-alpha.3", path = "crates/sec-profile-types" }
-taxonomy-dimensions = { package = "xbrlkit-taxonomy-dimensions", version = "0.1.0-alpha.3", path = "crates/taxonomy-dimensions" }
+xbrlkit-taxonomy-types = { version = "0.1.0-alpha.3", path = "crates/taxonomy-dimensions" }
 taxonomy-dts = { package = "xbrlkit-taxonomy-dts", version = "0.1.0-alpha.3", path = "crates/taxonomy-dts" }
 taxonomy-loader = { package = "xbrlkit-taxonomy-loader", version = "0.1.0-alpha.3", path = "crates/taxonomy-loader" }
-taxonomy-types = { package = "xbrlkit-taxonomy-types", version = "0.1.0-alpha.3", path = "crates/taxonomy-types" }
 unit-rules = { package = "xbrlkit-unit-rules", version = "0.1.0-alpha.3", path = "crates/unit-rules" }
 validation-run = { package = "xbrlkit-validation-run", version = "0.1.0-alpha.3", path = "crates/validation-run" }
 xbrlkit-contexts = { version = "0.1.0-alpha.3", path = "crates/xbrl-contexts" }
