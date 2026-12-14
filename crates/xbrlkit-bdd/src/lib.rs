@@ -326,6 +326,102 @@ mod tests {
     }
 
     #[test]
+    fn taxonomy_loader_scenarios_match_when_run_alone_or_in_cohort() {
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|path| path.parent())
+            .expect("workspace root")
+            .to_path_buf();
+        let grid = xbrlkit_feature_grid::compile(&repo_root).expect("feature grid");
+        let requirement = "@REQ-XK-TAXONOMY-LOADER";
+        let selected_ids = super::selected_scenario_ids(&repo_root, &grid, requirement)
+            .expect("taxonomy loader scenario ids");
+        assert_eq!(
+            selected_ids.len(),
+            8,
+            "expected the 8 taxonomy loader scenarios, got {selected_ids:?}"
+        );
+
+        let cohort =
+            super::run(&repo_root, &grid, requirement).expect("taxonomy loader cohort run");
+        let expected_cohort_notes = selected_ids
+            .iter()
+            .map(|scenario_id| format!("{scenario_id} passed"))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            cohort.receipt.notes, expected_cohort_notes,
+            "cohort receipt notes must match selected scenario order"
+        );
+        assert_eq!(cohort.receipt.result, xbrlkit_receipts::RunResult::Success);
+        let cohort_ids = cohort
+            .selected
+            .iter()
+            .map(|scenario| scenario.scenario_id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            cohort_ids,
+            selected_ids.iter().map(String::as_str).collect::<Vec<_>>(),
+            "cohort selection order must match the compiled grid"
+        );
+
+        for scenario_id in &selected_ids {
+            let alone = super::run(&repo_root, &grid, &format!("@{scenario_id}"))
+                .unwrap_or_else(|error| panic!("{scenario_id} failed when run alone: {error}"));
+            assert_eq!(
+                alone.selected.len(),
+                1,
+                "{scenario_id} should select exactly itself"
+            );
+            assert_eq!(alone.selected[0].scenario_id, *scenario_id);
+            assert_eq!(
+                alone.receipt.result, cohort.receipt.result,
+                "{scenario_id} outcome differs between single and cohort runs"
+            );
+            let expected_note = format!("{scenario_id} passed");
+            assert_eq!(
+                alone.receipt.notes,
+                vec![expected_note.clone()],
+                "{scenario_id} single-run receipt note differs"
+            );
+            let cohort_note = cohort
+                .receipt
+                .notes
+                .iter()
+                .find(|note| **note == expected_note);
+            assert_eq!(
+                cohort_note,
+                alone.receipt.notes.first(),
+                "{scenario_id} receipt note differs between single and cohort runs"
+            );
+            let cohort_scenario = cohort
+                .selected
+                .iter()
+                .find(|scenario| scenario.scenario_id == *scenario_id)
+                .expect("cohort contains scenario");
+            assert_eq!(cohort_scenario.ac_id, alone.selected[0].ac_id);
+            assert_eq!(cohort_scenario.req_id, alone.selected[0].req_id);
+            assert_eq!(cohort_scenario.tags, alone.selected[0].tags);
+        }
+
+        let repeat =
+            super::run(&repo_root, &grid, requirement).expect("second taxonomy loader cohort run");
+        assert_eq!(
+            repeat.receipt.notes, cohort.receipt.notes,
+            "consecutive cohort runs must produce identical receipt notes"
+        );
+        assert_eq!(repeat.receipt.result, cohort.receipt.result);
+        assert_eq!(
+            repeat
+                .selected
+                .iter()
+                .map(|scenario| scenario.scenario_id.as_str())
+                .collect::<Vec<_>>(),
+            cohort_ids,
+            "consecutive cohort runs must select the same scenario order"
+        );
+    }
+
+    #[test]
     fn duplicate_scenario_ids_are_rejected_before_dispatch() {
         let dir = tempfile::tempdir().expect("temp repo");
         let features = dir.path().join("specs/features/x");
