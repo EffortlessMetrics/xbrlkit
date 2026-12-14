@@ -85,6 +85,12 @@ INTEGRATED 2026-12-14 (commit: dimensional refactor train).
   #427 (new xbrlkit-utils crate) rejected: contradicts crate reduction.
 - 22 dimensional-rules tests green (17 moved + #344 test + 3 calendar
   tests + descendant test).
+- #356 scientific notation (follow-up commit): fixed sign error
+  (decimals + e), hardened malformed/overflow/i32::MIN paths, 7 unit
+  tests, 5 BDD scenarios (011-015) + fixtures + sidecars, refreshed 4
+  stale scenario expectations to the actual `fs-0637-` rule ID (they
+  were failing before this campaign). Grid 73 scenarios; DECIMAL ACs
+  fully green (7+8).
 
 ### Lane E - dependencies/CI/docs (dep slice)
 
