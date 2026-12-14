@@ -25,3 +25,6 @@ Candidate: `main` at `e275f15` (merge of #515, expanded-name identity). alpha.3 
 4. #506 final qualification wrap-up (CI efficiency is done) and closing #218/#229/#506 with evidence.
 
 alpha.4 publication remains withheld until those are integrated and the exact candidate re-qualified on Rust 1.100.1.
+## Final outcome
+
+The four open obligations were completed in #517 (`45dee33`): unified bounded resolver, metadata package readiness, #229 decomposition, #506 qualification. The candidate was published at `0.1.0-alpha.4` from `45dee33`; checksums and registry consumers are recorded in `publication-2026-12-14-alpha4.md`. The earlier "not ready" verdict is superseded by that delivery.

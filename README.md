@@ -24,7 +24,7 @@ This workspace is designed as a governed foundation for a validating processor a
 ## Install
 
 ```bash
-cargo install xbrlkit-cli --version 0.1.0-alpha.3 --locked
+cargo install xbrlkit-cli --version 0.1.0-alpha.4 --locked
 xbrlkit-cli describe-profile --profile sec/efm-77/opco --json
 xbrlkit-cli validate-fixture --profile sec/efm-77/opco --json fixtures/synthetic/inline/ixds-two-file-01/member-a.html
 ```
@@ -33,10 +33,10 @@ Library consumers depend on the facade, which re-exports the report, receipt, pr
 
 ```toml
 [dependencies]
-xbrlkit-rs = "0.1.0-alpha.3"
+xbrlkit-rs = "0.1.0-alpha.4"
 ```
 
-Published cohort: `xbrlkit-rs`, `xbrlkit-cli`, `xbrlkit-contexts`, `xbrlkit-stream`, `xbrlkit-inline`, `xbrlkit-report-types`, `xbrlkit-receipts`, `xbrlkit-profiles`, `xbrlkit-taxonomy-types`, `xbrlkit-taxonomy-loader`, `xbrlkit-validation` (all `0.1.0-alpha.3`). The CLI is offline by default; `inspect-taxonomy --allow-network` opts into remote loading.
+Published cohort: `xbrlkit-rs`, `xbrlkit-cli`, `xbrlkit-contexts`, `xbrlkit-stream`, `xbrlkit-inline`, `xbrlkit-report-types`, `xbrlkit-receipts`, `xbrlkit-profiles`, `xbrlkit-taxonomy-types`, `xbrlkit-taxonomy-loader`, `xbrlkit-validation` (all `0.1.0-alpha.4`). The CLI is offline by default; `inspect-taxonomy --allow-network` opts into remote loading.
 ## Workspace shape
 
 - `contracts/` – JSON schemas and contract docs
