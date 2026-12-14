@@ -693,7 +693,13 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
                     .and_then(|s| s.strip_suffix("mb"))
             });
         if let Some(mb) = mb_str {
-            world.streaming_state.file_size_mb = Some(mb.parse().unwrap_or(100.0));
+            let mb: f64 = mb.parse().with_context(|| {
+                format!(
+                    "invalid file size in step (expected a number): {}",
+                    step.text
+                )
+            })?;
+            world.streaming_state.file_size_mb = Some(mb);
             return Ok(true);
         }
         anyhow::bail!("invalid file size specification: {}", step.text);
@@ -711,7 +717,13 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
                     .and_then(|s| s.strip_suffix("mb"))
             });
         if let Some(mb) = mb_str {
-            world.streaming_state.file_size_mb = Some(mb.parse().unwrap_or(10.0));
+            let mb: f64 = mb.parse().with_context(|| {
+                format!(
+                    "invalid file size in step (expected a number): {}",
+                    step.text
+                )
+            })?;
+            world.streaming_state.file_size_mb = Some(mb);
             world.streaming_state.use_streaming = true; // Always available as option
             return Ok(true);
         }
@@ -725,7 +737,12 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
                 .split('+')
                 .next()
                 .and_then(|s| s.trim().parse().ok())
-                .unwrap_or(1000);
+                .with_context(|| {
+                    format!(
+                        "invalid fact count in step (expected a number): {}",
+                        step.text
+                    )
+                })?;
             world.streaming_state.fact_count = Some(facts);
             world.streaming_state.file_size_mb = Some(50.0); // Assume large
             return Ok(true);
@@ -2066,15 +2083,74 @@ fn handle_taxonomy_structure_assertion(world: &World, step: &Step) -> anyhow::Re
         return Ok(true);
     }
 
-    if matches!(
-        step.text.as_str(),
-        "members should maintain parent-child relationships"
-            | "typed dimensions should have value types"
-            | "the value types should be valid XSD types"
-            | "hypercubes should contain their dimensions"
-    ) {
-        // Structural taxonomy checks are covered by the taxonomy loader
-        // tests; these scenario steps pin the contract, not the behavior.
+    if step.text == "members should maintain parent-child relationships" {
+        let taxonomy = world
+            .taxonomy_loader_context
+            .taxonomy
+            .as_ref()
+            .context("taxonomy not loaded")?;
+        let has_parent_child = taxonomy
+            .domains
+            .values()
+            .any(|domain| domain.members.values().any(|m| m.parent.is_some()));
+        if !has_parent_child {
+            anyhow::bail!("no members have parent-child relationships defined");
+        }
+        return Ok(true);
+    }
+
+    if step.text == "typed dimensions should have value types" {
+        let taxonomy = world
+            .taxonomy_loader_context
+            .taxonomy
+            .as_ref()
+            .context("taxonomy not loaded")?;
+        let has_value_types = taxonomy.dimensions.values().any(|d| match d {
+            Dimension::Typed { value_type, .. } => !value_type.is_empty(),
+            Dimension::Explicit { .. } => false,
+        });
+        if !has_value_types {
+            anyhow::bail!("no typed dimensions have value types defined");
+        }
+        return Ok(true);
+    }
+
+    if step.text == "the value types should be valid XSD types" {
+        let taxonomy = world
+            .taxonomy_loader_context
+            .taxonomy
+            .as_ref()
+            .context("taxonomy not loaded")?;
+        let valid_xsd = [
+            "xs:string",
+            "xs:decimal",
+            "xs:date",
+            "xs:boolean",
+            "xs:integer",
+        ];
+        let all_valid = taxonomy.dimensions.values().all(|d| match d {
+            Dimension::Typed { value_type, .. } => valid_xsd.contains(&value_type.as_str()),
+            Dimension::Explicit { .. } => true,
+        });
+        if !all_valid {
+            anyhow::bail!("some typed dimensions have invalid XSD value types");
+        }
+        return Ok(true);
+    }
+
+    if step.text == "hypercubes should contain their dimensions" {
+        let taxonomy = world
+            .taxonomy_loader_context
+            .taxonomy
+            .as_ref()
+            .context("taxonomy not loaded")?;
+        let has_hypercubes_with_dims = taxonomy
+            .hypercubes
+            .values()
+            .any(|h| !h.dimensions.is_empty());
+        if !has_hypercubes_with_dims {
+            anyhow::bail!("no hypercubes contain dimensions");
+        }
         return Ok(true);
     }
 
@@ -2107,10 +2183,15 @@ fn handle_taxonomy_storage_assertion(world: &World, step: &Step) -> anyhow::Resu
     }
 
     if step.text == "subsequent loads should use the cache" {
+        // Requires a second load through the same loader to observe a cache
+        // hit (deferred BDD slice: drive a repeat load, then assert on
+        // TaxonomyLoader::cache_hits).
         return Ok(true);
     }
 
     if step.text == "imported schemas should be loaded" {
+        // Requires import-bearing fixtures loaded through the real loader
+        // (deferred BDD slice: assert on TaxonomyLoader::loaded_schemas).
         return Ok(true);
     }
 
@@ -2456,6 +2537,44 @@ mod tests {
         )
         .expect("given step must not error");
         assert!(handled, "step was not handled: {text}");
+    }
+
+    fn run_given_err(world: &mut World, text: &str) -> String {
+        handle_given(
+            world,
+            &ScenarioRecord::default(),
+            &Step {
+                text: text.to_string(),
+                table: Vec::new(),
+            },
+        )
+        .expect_err("malformed step unexpectedly passed")
+        .to_string()
+    }
+
+    #[test]
+    fn malformed_streaming_inputs_fail_with_context() {
+        let mut world = World::new(PathBuf::from("."), FeatureGrid::default());
+        for (text, fragment) in [
+            (
+                "an XBRL filing larger than bigMB",
+                "invalid file size in step",
+            ),
+            (
+                "an XBRL filing smaller than hugeMB",
+                "invalid file size in step",
+            ),
+            (
+                "a large XBRL filing with many+ facts",
+                "invalid fact count in step",
+            ),
+        ] {
+            let error = run_given_err(&mut world, text);
+            assert!(
+                error.contains(fragment),
+                "missing context in error for {text:?}: {error}"
+            );
+        }
     }
 
     #[test]

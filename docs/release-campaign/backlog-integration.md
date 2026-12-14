@@ -82,6 +82,10 @@ pass; @alpha-candidate); Batch B (#367 quoted parsing, #368 prefix
 or_else merge, #382 test_fixtures module, #383 load_fixture_schema;
 #433 closed as duplicate of #368). #371 DEFERRED (needs the
 writer-invalidation audit; perf-only).
+DONE this train: real taxonomy structure assertions (#247 salvage:
+parent-child, value types, XSD validity, hypercubes checked against
+the loaded taxonomy; fixture enriched); fallible streaming numeric
+inputs.
 
 ### Lane D - rules/validation/dimensional chain
 
