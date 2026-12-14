@@ -80,6 +80,24 @@ pub fn compile(root: &Path) -> anyhow::Result<FeatureGrid> {
         }
     }
     scenarios.sort_by(|a, b| a.scenario_id.cmp(&b.scenario_id));
+    // Duplicate scenario identity must fail before dispatch: a repeated ID
+    // would otherwise silently overwrite/replace another scenario's record
+    // when selected by ID.
+    let mut duplicates = Vec::new();
+    for pair in scenarios.windows(2) {
+        if pair[0].scenario_id == pair[1].scenario_id {
+            duplicates.push(format!(
+                "{} ({} and {})",
+                pair[0].scenario_id, pair[0].sidecar_file, pair[1].sidecar_file
+            ));
+        }
+    }
+    if !duplicates.is_empty() {
+        anyhow::bail!(
+            "duplicate scenario IDs in the feature grid: {}",
+            duplicates.join(", ")
+        );
+    }
     Ok(FeatureGrid { scenarios })
 }
 

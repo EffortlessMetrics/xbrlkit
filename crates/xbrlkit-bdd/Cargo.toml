@@ -21,6 +21,7 @@ xbrlkit-bdd-steps.workspace = true
 
 [dev-dependencies]
 xbrlkit-feature-grid.workspace = true
+tempfile = "3"
 
 [lints]
 workspace = true

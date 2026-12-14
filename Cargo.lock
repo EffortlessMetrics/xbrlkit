@@ -1783,6 +1783,7 @@ name = "xbrlkit-bdd"
 version = "0.1.0-alpha.3"
 dependencies = [
  "anyhow",
+ "tempfile",
  "walkdir",
  "xbrlkit-bdd-steps",
  "xbrlkit-cli",

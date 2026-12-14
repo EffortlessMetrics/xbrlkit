@@ -18,6 +18,8 @@ struct ParsedScenario {
     scenario_id: String,
     tags: Vec<String>,
     steps: Vec<Step>,
+    /// Feature file that declared the scenario (duplicate-ID diagnostics).
+    source: std::path::PathBuf,
 }
 
 pub fn run(repo_root: &Path, grid: &FeatureGrid, tag: &str) -> anyhow::Result<BddRun> {
@@ -45,6 +47,25 @@ pub fn run(repo_root: &Path, grid: &FeatureGrid, tag: &str) -> anyhow::Result<Bd
         receipt
             .notes
             .push(format!("{} passed", scenario.scenario_id));
+    }
+
+    // The executed set must equal the selected set exactly: a silently skipped
+    // or duplicated scenario would otherwise look like a clean run.
+    if receipt.notes.len() != selected.len() {
+        anyhow::bail!(
+            "bdd: {} scenarios selected but {} executed",
+            selected.len(),
+            receipt.notes.len()
+        );
+    }
+    for scenario in &selected {
+        let expected = format!("{} passed", scenario.scenario_id);
+        if !receipt.notes.contains(&expected) {
+            anyhow::bail!(
+                "bdd: selected scenario {} did not execute",
+                scenario.scenario_id
+            );
+        }
     }
 
     Ok(BddRun { selected, receipt })
@@ -84,6 +105,20 @@ fn parse_feature_scenarios(repo_root: &Path) -> anyhow::Result<Vec<ParsedScenari
             continue;
         }
         parsed.extend(parse_feature_file(entry.path())?);
+    }
+
+    // Scenario identity must be unambiguous before any map insertion or
+    // dispatch: a duplicate ID would silently shadow the earlier declaration.
+    let mut seen = BTreeMap::<&str, &Path>::new();
+    for scenario in &parsed {
+        if let Some(previous) = seen.insert(scenario.scenario_id.as_str(), &scenario.source) {
+            anyhow::bail!(
+                "duplicate scenario id {} declared in {} and {}",
+                scenario.scenario_id,
+                previous.display(),
+                scenario.source.display()
+            );
+        }
     }
     Ok(parsed)
 }
@@ -136,6 +171,7 @@ fn parse_feature_file(path: &Path) -> anyhow::Result<Vec<ParsedScenario>> {
                 scenario_id,
                 tags,
                 steps: Vec::new(),
+                source: path.to_path_buf(),
             });
             continue;
         }
@@ -204,6 +240,26 @@ mod tests {
             run.selected.len() >= 6,
             "expected the taxonomy loader cohort, got {}",
             run.selected.len()
+        );
+    }
+
+    #[test]
+    fn duplicate_scenario_ids_are_rejected_before_dispatch() {
+        let dir = tempfile::tempdir().expect("temp repo");
+        let features = dir.path().join("specs/features/x");
+        std::fs::create_dir_all(&features).expect("features dir");
+        for name in ["one.feature", "two.feature"] {
+            std::fs::write(
+                features.join(name),
+                "@SCN-XK-DUPLICATE-001\nScenario: duplicate\n  Given a fact\n",
+            )
+            .expect("write feature");
+        }
+        let error = super::parse_feature_scenarios(dir.path())
+            .expect_err("duplicate scenario IDs must fail");
+        assert!(
+            error.to_string().contains("duplicate scenario id"),
+            "unexpected error: {error}"
         );
     }
 
