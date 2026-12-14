@@ -243,10 +243,7 @@ fn parse_dimensional_container(node: &roxmltree::Node<'_, '_>) -> DimensionalCon
         // Look for explicitMember elements (XBRL Dimensions)
         if tag_name == "explicitMember" {
             if let Some(dim_attr) = child.attribute("dimension") {
-                let member = child
-                    .text()
-                    .map(|t| t.trim().to_string())
-                    .unwrap_or_default();
+                let member = child.text().map_or_default(|t| t.trim().to_string());
 
                 dimensions.push(DimensionMember {
                     dimension: dim_attr.to_string(),
@@ -295,8 +292,7 @@ fn parse_typed_member(node: &roxmltree::Node<'_, '_>) -> TypedMemberValue {
         .children()
         .find(roxmltree::Node::is_element)
         .and_then(|child| child.text())
-        .map(|t| t.trim().to_string())
-        .unwrap_or_default();
+        .map_or_default(|t| t.trim().to_string());
 
     TypedMemberValue { value }
 }

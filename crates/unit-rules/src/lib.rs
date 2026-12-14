@@ -11,6 +11,7 @@ pub use patterns::ExpectedUnitType;
 pub use validator::{UnitValidator, validate_unit_consistency};
 
 /// Check if a unit matches the expected type
+#[must_use]
 pub fn unit_matches_type(unit_measure: &str, expected: &ExpectedUnitType) -> bool {
     match expected {
         ExpectedUnitType::Monetary => {

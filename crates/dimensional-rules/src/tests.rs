@@ -91,7 +91,11 @@ fn test_validate_context_with_valid_dimensions() {
         "Expected no findings for valid dimensions"
     );
     assert_eq!(result.present_dimensions.len(), 1);
-    assert!(result.missing_dimensions.is_empty());
+    assert!(
+        result.missing_dimensions.is_empty(),
+        "expected empty: {:?}",
+        result.missing_dimensions
+    );
 }
 
 #[test]

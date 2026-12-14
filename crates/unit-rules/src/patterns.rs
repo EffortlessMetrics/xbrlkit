@@ -87,6 +87,7 @@ impl ConceptUnitPatterns {
     }
 
     /// Determine expected unit type for a concept
+    #[must_use]
     pub fn expected_type(&self, concept: &str) -> Option<ExpectedUnitType> {
         // Check explicit mappings first
         if let Some(unit_type) = self.explicit.get(concept) {

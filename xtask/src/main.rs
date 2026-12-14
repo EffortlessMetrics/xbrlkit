@@ -650,7 +650,10 @@ mod tests {
             select_matching_scenarios(&grid, "@SCN-XK-WORKFLOW-002").len(),
             1
         );
-        assert!(select_matching_scenarios(&grid, "AC-XK-DOES-NOT-EXIST").is_empty());
+        assert!(
+            select_matching_scenarios(&grid, "AC-XK-DOES-NOT-EXIST").is_empty(),
+            "unknown selector matched scenarios"
+        );
     }
 
     #[test]

@@ -45,8 +45,7 @@ fn has_http_scheme(path: &str) -> bool {
 pub(crate) fn base_dir_from_path(base_path: &str) -> String {
     let native_parent = std::path::Path::new(base_path)
         .parent()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_default();
+        .map_or_default(|p| p.to_string_lossy().to_string());
     if !native_parent.is_empty() {
         return native_parent;
     }

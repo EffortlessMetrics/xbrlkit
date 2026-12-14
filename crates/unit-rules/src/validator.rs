@@ -14,6 +14,7 @@ pub struct UnitValidator {
 
 impl UnitValidator {
     /// Create a new validator with default patterns
+    #[must_use]
     pub fn new() -> Self {
         Self {
             patterns: ConceptUnitPatterns::new(),
@@ -21,6 +22,7 @@ impl UnitValidator {
     }
 
     /// Create a validator with custom rules from profile
+    #[must_use]
     pub fn with_rules(rules: &UnitRules) -> Self {
         let mut patterns = ConceptUnitPatterns::new();
 
@@ -42,6 +44,7 @@ impl UnitValidator {
     }
 
     /// Validate a single fact's unit consistency
+    #[must_use]
     pub fn validate_fact(
         &self,
         fact: &Fact,
@@ -85,6 +88,7 @@ impl UnitValidator {
     }
 
     /// Validate all facts in a report
+    #[must_use]
     pub fn validate_facts(
         &self,
         facts: &[Fact],
@@ -109,6 +113,7 @@ impl Default for UnitValidator {
 }
 
 /// Convenience function for validation-run integration
+#[must_use]
 pub fn validate_unit_consistency(
     facts: &[Fact],
     units: &[(String, String)],
@@ -131,7 +136,7 @@ mod tests {
         Fact {
             concept: concept.to_string(),
             context_ref: "ctx-1".to_string(),
-            unit_ref: unit_ref.map(|s| s.to_string()),
+            unit_ref: unit_ref.map(ToString::to_string),
             decimals: Some("2".to_string()),
             value: "1000".to_string(),
             member: String::new(),

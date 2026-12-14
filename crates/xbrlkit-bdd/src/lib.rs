@@ -146,8 +146,7 @@ fn parse_feature_file(path: &Path) -> anyhow::Result<Vec<ParsedScenario>> {
         if matches_step_line(line) {
             let step_text = line
                 .split_once(' ')
-                .map(|(_, remainder)| remainder.to_string())
-                .unwrap_or_default();
+                .map_or_default(|(_, remainder)| remainder.to_string());
             if let Some(scenario) = &mut current {
                 scenario.steps.push(Step {
                     text: step_text,

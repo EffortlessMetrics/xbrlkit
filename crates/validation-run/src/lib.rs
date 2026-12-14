@@ -40,8 +40,7 @@ pub fn validate_html_members(members: &[(&str, &str)], profile: &ProfilePack) ->
     let prohibited_concepts = profile
         .numeric_rules
         .as_ref()
-        .map(|nr| nr.negative_value_rules.prohibited_concepts.clone())
-        .unwrap_or_default();
+        .map_or_default(|nr| nr.negative_value_rules.prohibited_concepts.clone());
     report.findings.extend(validate_negative_values(
         &report.facts,
         &prohibited_concepts,

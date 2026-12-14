@@ -1,7 +1,7 @@
 //! Context Completeness Validation
 //!
 //! Validates that all XBRL facts reference valid, defined contexts.
-//! A fact's context_ref must resolve to an existing context in the report.
+//! A fact's `context_ref` must resolve to an existing context in the report.
 
 use xbrl_contexts::ContextSet;
 use xbrl_report_types::{Fact, ValidationFinding};
@@ -33,7 +33,7 @@ pub fn validate_context_completeness(
                 "SEC-CONTEXT-001",
                 "error",
                 fact,
-                format!("Fact references undefined context: '{}'", context_ref),
+                format!("Fact references undefined context: '{context_ref}'"),
             ));
         }
     }
@@ -107,7 +107,7 @@ mod tests {
         let facts = vec![create_test_fact("us-gaap:Revenue", "ctx-1")];
         let findings = validate_context_completeness(&facts, &contexts);
 
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "expected empty: {findings:?}");
     }
 
     #[test]
@@ -129,7 +129,7 @@ mod tests {
         let facts = vec![create_test_fact("us-gaap:Revenue", "ctx-1")]; // lowercase
         let findings = validate_context_completeness(&facts, &contexts);
 
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "expected empty: {findings:?}");
     }
 
     #[test]
@@ -155,7 +155,7 @@ mod tests {
         let facts: Vec<Fact> = vec![];
         let findings = validate_context_completeness(&facts, &contexts);
 
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "expected empty: {findings:?}");
     }
 
     #[test]

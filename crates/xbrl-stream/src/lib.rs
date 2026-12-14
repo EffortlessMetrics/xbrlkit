@@ -109,15 +109,26 @@ pub enum StreamError {
     #[error("XML parsing error: {source}")]
     XmlError {
         /// Source XML error.
-        #[from]
+        #[source]
         source: quick_xml::Error,
     },
+
     /// Structural error (missing required element, etc.).
     #[error("Structure error: {0}")]
     StructureError(String),
     /// Handler callback error.
     #[error("Handler error: {0}")]
     HandlerError(#[source] anyhow::Error),
+}
+
+// Written out instead of `#[from]`: `thiserror`'s generated initializer trips
+// clippy 1.100's `redundant_field_names` in derived code that item-level
+// `allow` attributes cannot reach. Behavior (`?` conversion plus the
+// `Error::source` chain via `#[source]`) is identical.
+impl From<quick_xml::Error> for StreamError {
+    fn from(source: quick_xml::Error) -> Self {
+        Self::XmlError { source }
+    }
 }
 
 /// Streaming XBRL parser using SAX-style event parsing.
@@ -130,8 +141,11 @@ pub struct XbrlStreamReader<R: BufRead, H: FactHandler> {
 impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
     /// Create a new streaming XBRL parser.
     pub fn new(source: R, handler: H) -> Self {
-        let mut reader = Reader::from_reader(source);
-        reader.config_mut().trim_text(true);
+        let reader = Reader::from_reader(source);
+        // Do NOT trim text per event: a logical value split across Text /
+        // GeneralRef / CData events would lose its internal spaces
+        // ("Fish &amp; Chips" became "Fish&Chips"). Assemble raw chunks
+        // and trim once at the completed value instead.
         Self {
             reader,
             handler,
@@ -153,7 +167,7 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
         loop {
             self.buffer.clear();
             match self.reader.read_event_into(&mut self.buffer) {
-                Ok(Event::Start(e) | Event::Empty(e)) => {
+                Ok(Event::Start(e)) => {
                     let name_bytes = e.name();
                     let name = std::str::from_utf8(name_bytes.as_ref()).map_err(|_| {
                         StreamError::StructureError("Invalid UTF-8 in tag name".into())
@@ -163,18 +177,8 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
                     depth += 1;
 
                     // Check if this is a fact element (has contextRef attribute)
-                    if let Some(ctx_ref) = Self::get_attr(&e, b"contextRef")? {
-                        let concept = name.clone();
-                        let unit_ref = Self::get_attr(&e, b"unitRef")?;
-                        let decimals = Self::get_attr(&e, b"decimals")?;
-
-                        current_fact = Some(StreamingFactBuilder {
-                            concept,
-                            context_ref: ctx_ref,
-                            unit_ref,
-                            decimals,
-                            value: String::new(),
-                        });
+                    if let Some(builder) = Self::start_fact(&e, &name)? {
+                        current_fact = Some(builder);
                     }
 
                     // Check for context definition
@@ -196,6 +200,23 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
                         && let Some(id) = Self::get_attr(&e, b"id")?
                     {
                         current_unit = Some(StreamingUnitBuilder { id, measure: None });
+                    }
+                }
+
+                Ok(Event::Empty(e)) => {
+                    // Self-closing elements never produce an End event;
+                    // complete them immediately so empty facts are reported
+                    // instead of silently dropped.
+                    let name_bytes = e.name();
+                    let name = std::str::from_utf8(name_bytes.as_ref()).map_err(|_| {
+                        StreamError::StructureError("Invalid UTF-8 in tag name".into())
+                    })?;
+                    let name = name.to_string();
+                    if let Some(builder) = Self::start_fact(&e, &name)? {
+                        let fact = builder.build();
+                        self.handler
+                            .on_fact(fact)
+                            .map_err(StreamError::HandlerError)?;
                     }
                 }
 
@@ -289,6 +310,26 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
         }
 
         Ok(self.handler)
+    }
+
+    /// Builds a fact accumulator for a start (or empty) element carrying
+    /// a `contextRef` attribute. Returns `None` for non-fact elements.
+    fn start_fact(
+        e: &quick_xml::events::BytesStart<'_>,
+        name: &str,
+    ) -> Result<Option<StreamingFactBuilder>, StreamError> {
+        if let Some(ctx_ref) = Self::get_attr(e, b"contextRef")? {
+            let unit_ref = Self::get_attr(e, b"unitRef")?;
+            let decimals = Self::get_attr(e, b"decimals")?;
+            return Ok(Some(StreamingFactBuilder {
+                concept: name.to_string(),
+                context_ref: ctx_ref,
+                unit_ref,
+                decimals,
+                value: String::new(),
+            }));
+        }
+        Ok(None)
     }
 
     fn resolve_reference(e: &quick_xml::events::BytesRef<'_>) -> Result<String, StreamError> {
@@ -487,7 +528,11 @@ mod tests {
         let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
         let handler = reader.parse()?;
 
-        assert!(handler.facts.is_empty());
+        assert!(
+            handler.facts.is_empty(),
+            "expected no facts, got {:?}",
+            handler.facts
+        );
         Ok(())
     }
 
@@ -632,5 +677,31 @@ mod tests {
             Err(error) => anyhow::bail!("expected an XML parser error, got {error:?}"),
             Ok(_) => anyhow::bail!("malformed XML unexpectedly parsed"),
         }
+    }
+
+    #[test]
+    fn preserves_internal_spaces_around_entity_references() {
+        let xml = r#"<?xml version="1.0"?>
+<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:us-gaap="http://fasb.org/us-gaap/2023">
+    <us-gaap:Name contextRef="ctx-1">Fish &amp; Chips</us-gaap:Name>
+    <us-gaap:Code contextRef="ctx-1">A&#65; B</us-gaap:Code>
+    <us-gaap:Note contextRef="ctx-1">a <!-- a comment --> <![CDATA[b &amp; c]]> d<?pi data?></us-gaap:Note>
+    <us-gaap:Empty contextRef="ctx-1"></us-gaap:Empty>
+    <us-gaap:EmptySelfClosed contextRef="ctx-1" />
+</xbrl>
+"#;
+
+        let handler = TestHandler::default();
+        let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
+        let handler = reader.parse().expect("parse failed");
+
+        assert_eq!(handler.facts.len(), 5);
+        assert_eq!(handler.facts[0].value, "Fish & Chips");
+        assert_eq!(handler.facts[1].value, "AA B");
+        // CDATA sections are literal; comments and PIs contribute nothing
+        // but the whitespace around them is preserved, as in DOM text.
+        assert_eq!(handler.facts[2].value, "a  b &amp; c d");
+        assert_eq!(handler.facts[3].value, "");
+        assert_eq!(handler.facts[4].value, "");
     }
 }

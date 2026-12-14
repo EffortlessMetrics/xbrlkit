@@ -125,7 +125,12 @@ fn would_truncate_nonzero_digits(value: &str, decimals: i32) -> bool {
     if decimals >= 0 {
         // Positive decimals: preserve fractional digits
         // Check if we have more significant fractional digits than allowed
-        let sig_frac_digits = frac_digits.iter().rev().skip_while(|&&c| c == '0').count() as i32;
+        let sig_frac_digits = frac_digits.iter().rev().skip_while(|&&c| c == '0').count();
+        // More significant fractional digits than `i32` can count can never be
+        // preserved by a `decimals` value, which is an `i32`.
+        let Ok(sig_frac_digits) = i32::try_from(sig_frac_digits) else {
+            return true;
+        };
 
         if sig_frac_digits > decimals {
             // We have more significant fractional digits than decimals allows
@@ -182,7 +187,7 @@ mod tests {
     fn valid_exact_value_with_inf() {
         let facts = vec![fact_with_decimals("us-gaap:Revenue", "1234.56", "INF")];
         let findings = validate_decimal_precision(&facts);
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]
@@ -190,7 +195,7 @@ mod tests {
         // Value is exact to units, decimals="0" is valid
         let facts = vec![fact_with_decimals("us-gaap:Revenue", "1234.00", "0")];
         let findings = validate_decimal_precision(&facts);
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]
@@ -215,14 +220,14 @@ mod tests {
         // Value is exactly 1000000, decimals="-5" is valid (no truncation of non-zero digits)
         let facts = vec![fact_with_decimals("us-gaap:Revenue", "1000000", "-5")];
         let findings = validate_decimal_precision(&facts);
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]
     fn valid_two_decimal_places() {
         let facts = vec![fact_with_decimals("us-gaap:EarningsPerShare", "1.23", "2")];
         let findings = validate_decimal_precision(&facts);
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]
@@ -240,7 +245,7 @@ mod tests {
             "INF",
         )];
         let findings = validate_decimal_precision(&facts);
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]
@@ -258,7 +263,7 @@ mod tests {
             "2",
         )];
         let findings = validate_decimal_precision(&facts);
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]
@@ -272,7 +277,7 @@ mod tests {
             member: String::new(),
         }];
         let findings = validate_decimal_precision(&facts);
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]
@@ -280,7 +285,7 @@ mod tests {
         // 1234000 with decimals="-3" is valid (rounds to thousands, 1234 is preserved)
         let facts = vec![fact_with_decimals("us-gaap:Revenue", "1234000", "-3")];
         let findings = validate_decimal_precision(&facts);
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]
@@ -305,7 +310,7 @@ mod tests {
         // 1.5e-2 = 0.015. decimals="3" keeps all significant digits.
         let facts = vec![fact_with_decimals("us-gaap:Revenue", "1.5e-2", "3")];
         let findings = validate_decimal_precision(&facts);
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]
@@ -313,21 +318,21 @@ mod tests {
         // 1.0E3 = 1000. decimals="-3" exactly rounds to thousands, no truncation.
         let facts = vec![fact_with_decimals("us-gaap:Revenue", "1.0E3", "-3")];
         let findings = validate_decimal_precision(&facts);
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]
     fn ignores_malformed_scientific_notation() {
         let facts = vec![fact_with_decimals("us-gaap:Revenue", "1.567e-invalid", "2")];
         let findings = validate_decimal_precision(&facts);
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]
     fn ignores_scientific_notation_adjusted_precision_overflow() {
         let facts = vec![fact_with_decimals("us-gaap:Revenue", "1.5e2147483648", "1")];
         let findings = validate_decimal_precision(&facts);
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]
@@ -340,6 +345,6 @@ mod tests {
             "-2147483647",
         )];
         let findings = validate_decimal_precision(&facts);
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 }

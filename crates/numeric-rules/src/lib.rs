@@ -13,7 +13,7 @@ pub use decimal_precision::validate_decimal_precision;
 /// Validates that numeric facts don't have negative values where prohibited.
 ///
 /// A negative value is considered prohibited if:
-/// 1. The concept name matches known non-negative patterns (Shares, Count, NumberOf)
+/// 1. The concept name matches known non-negative patterns (`Shares`, `Count`, `NumberOf`)
 /// 2. The concept is explicitly listed in the prohibited concepts list
 ///
 /// # Arguments
@@ -79,7 +79,7 @@ fn is_negative_numeric(value: &str) -> Option<bool> {
 ///
 /// A concept prohibits negative values if:
 /// 1. It's in the explicit prohibited list
-/// 2. Its name matches non-negative patterns (Shares, Count, NumberOf)
+/// 2. Its name matches non-negative patterns (`Shares`, `Count`, `NumberOf`)
 fn concept_prohibits_negative(concept: &str, prohibited_concepts: &[String]) -> bool {
     // Check explicit prohibition list
     if prohibited_concepts.iter().any(|c| c == concept) {
@@ -160,7 +160,7 @@ mod tests {
 
         let findings = validate_negative_values(&facts, &prohibited);
 
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]
@@ -195,7 +195,7 @@ mod tests {
 
         let findings = validate_negative_values(&facts, &prohibited);
 
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]
@@ -206,7 +206,7 @@ mod tests {
 
         let findings = validate_negative_values(&facts, &prohibited);
 
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "unexpected findings: {findings:?}");
     }
 
     #[test]

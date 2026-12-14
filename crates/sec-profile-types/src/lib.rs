@@ -98,8 +98,7 @@ pub fn load_profile_from_strs(
     profile.standard_taxonomy_uris =
         extract_attribute_values(files.edgartaxonomies_xml, "namespace");
     profile.required_facts = parse_yaml::<RequiredFactsFile>(files.required_facts_yaml, profile_id)
-        .map(|f| f.required_facts)
-        .unwrap_or_default();
+        .map_or_default(|f| f.required_facts);
     Ok(profile)
 }
 

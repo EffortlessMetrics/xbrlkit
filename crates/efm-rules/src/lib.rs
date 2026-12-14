@@ -267,6 +267,6 @@ mod tests {
 
         let findings = validate_required_facts(&facts, &profile_with_required_facts());
 
-        assert!(findings.is_empty());
+        assert!(findings.is_empty(), "expected empty: {findings:?}");
     }
 }

@@ -12,3 +12,6 @@ description = "Numeric validation rules for XBRL reports"
 xbrl-report-types.workspace = true
 
 [dev-dependencies]
+
+[lints]
+workspace = true

@@ -577,7 +577,7 @@ impl TaxonomyLoader {
         // wraps the writer error in its own decode error, so the quota flag
         // (not the message) identifies the cause deterministically.
         match response.copy_to(&mut sink) {
-            Err(e) if exceeded.get() => {
+            Err(_) if exceeded.get() => {
                 return Err(TaxonomyLoaderError::HttpError(
                     url.to_string(),
                     format!("response exceeds {cap} byte limit"),
