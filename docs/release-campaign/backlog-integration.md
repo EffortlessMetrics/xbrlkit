@@ -47,9 +47,24 @@ INTEGRATED 2026-12-14 (commit: reduction train).
   orphaned on crates.io. Decision: LEAVE (alpha, no dependents, yank
   solves nothing). Nothing further publishes under removed names.
 
-### Lane B — taxonomy transport/caching
+### Lane B - taxonomy transport/caching
 
-_To be filled from lane report._
+INTEGRATED (commit: taxonomy hardening train, lib core).
+- #435 xml_util.rs dedup (extract_namespaces/resolve_path/base_dir_from_path
+  + 12 tests) ported verbatim; schema.rs/linkbase.rs rewired; plus the
+  #366/#352 micro-hunks (Self:: normalization, qname move, domain_qname let).
+- #386 cache hash: DefaultHasher replaced with SHA-256 (stable across
+  processes/releases — the hasher choice is load-bearing for a disk cache),
+  + deterministic vector test.
+- #401 lib core ported: per-load `visited.clear()` (fixes loader-reuse
+  no-op), cache_hits/loaded_schemas tracking + accessors, offline_contents
+  seam + 4 unit tests. BDD scenario slices deferred.
+- #436 transport seam ported adapted: HttpResponse/HttpTransport/
+  ReqwestTransport/TestTransport; ReqwestTransport preserves resolver,
+  no_proxy, redirect policy, content-length fast path, capped reads,
+  UTF-8 handling; + 4 transport tests.
+- #387: SUPERSEDED BY DESIGN (conflicts with ADR-008 hybrid model).
+  #400: DEFERRED (one call site does not justify a tracing dependency).
 
 ### Lane C — BDD harness/scenarios
 
