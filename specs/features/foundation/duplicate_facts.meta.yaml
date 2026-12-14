@@ -10,6 +10,7 @@ scenarios:
     receipts: [validation.report.v1, scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: direct
     allowed_edit_roots:
       - crates/validation-run
       - crates/validation-run

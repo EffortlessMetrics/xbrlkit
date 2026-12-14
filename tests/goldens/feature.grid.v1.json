@@ -26,7 +26,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-CLI",
+        "@layer.cli",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-CLI-001",
+        "@SCN-XK-CLI-001",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-CONTEXT-001",
@@ -58,7 +67,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-CONTEXT",
+        "@layer.foundation",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-CONTEXT-001",
+        "@SCN-XK-CONTEXT-001",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-CONTEXT-002",
@@ -90,7 +108,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-CONTEXT",
+        "@layer.foundation",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-CONTEXT-002",
+        "@SCN-XK-CONTEXT-002",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-CONTEXT-003",
@@ -122,7 +149,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-CONTEXT",
+        "@layer.foundation",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-CONTEXT-003",
+        "@SCN-XK-CONTEXT-003",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-CONTEXT-004",
@@ -154,7 +190,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-CONTEXT",
+        "@layer.foundation",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-CONTEXT-004",
+        "@SCN-XK-CONTEXT-004",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-001",
@@ -191,7 +236,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-001",
+        "@AC-XK-DIM-001"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-002",
@@ -228,7 +279,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-002",
+        "@AC-XK-DIM-002"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-003",
@@ -265,7 +322,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-003",
+        "@AC-XK-DIM-003"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-004",
@@ -302,7 +365,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-004",
+        "@AC-XK-DIM-004"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-005",
@@ -339,7 +408,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-005",
+        "@AC-XK-DIM-005"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-006",
@@ -376,7 +451,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-006",
+        "@AC-XK-DIM-006"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-007",
@@ -413,7 +494,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-007",
+        "@AC-XK-DIM-007"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-008",
@@ -450,7 +537,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-008",
+        "@AC-XK-DIM-008"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-009",
@@ -487,7 +580,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-009",
+        "@AC-XK-DIM-009"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-010",
@@ -524,7 +623,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-010",
+        "@AC-XK-DIM-010"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-011",
@@ -561,7 +666,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-011",
+        "@AC-XK-DIM-011"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-012",
@@ -598,7 +709,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-012",
+        "@AC-XK-DIM-012"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-013",
@@ -635,7 +752,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-013",
+        "@AC-XK-DIM-013"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-014",
@@ -672,7 +795,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-014",
+        "@AC-XK-DIM-014"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-015",
@@ -709,7 +838,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-015",
+        "@AC-XK-DIM-015"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-016",
@@ -746,7 +881,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-016",
+        "@AC-XK-DIM-016"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DIM-017",
@@ -783,7 +924,13 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-DIMENSIONS",
+        "@alpha-active",
+        "@SCN-XK-DIM-017",
+        "@AC-XK-DIM-017"
+      ]
     },
     {
       "scenario_id": "SCN-XK-DUPLICATES-001",
@@ -821,7 +968,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-DUPLICATES",
+        "@layer.standard",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-DUPLICATES-001",
+        "@SCN-XK-DUPLICATES-001",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-EXPORT-001",
@@ -848,7 +1004,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-EXPORT",
+        "@layer.workflow",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@SCN-XK-EXPORT-001",
+        "@AC-XK-EXPORT-001",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-IXDS-001",
@@ -889,7 +1054,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-IXDS",
+        "@layer.standard",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-IXDS-001",
+        "@SCN-XK-IXDS-001",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-IXDS-002",
@@ -930,7 +1104,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-IXDS",
+        "@layer.standard",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-IXDS-002",
+        "@SCN-XK-IXDS-002",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-MANIFEST-001",
@@ -964,7 +1147,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-MANIFEST",
+        "@layer.standard",
+        "@suite.synthetic",
+        "@AC-XK-MANIFEST-001",
+        "@SCN-XK-MANIFEST-001",
+        "@speed.fast",
+        "@alpha-active"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-001",
@@ -993,7 +1185,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-001",
+        "@SCN-XK-SEC-DECIMAL-001",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-002",
@@ -1022,7 +1223,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-001",
+        "@SCN-XK-SEC-DECIMAL-002",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-003",
@@ -1051,7 +1261,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-001",
+        "@SCN-XK-SEC-DECIMAL-003",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-004",
@@ -1080,7 +1299,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-001",
+        "@SCN-XK-SEC-DECIMAL-004",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-005",
@@ -1109,7 +1337,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-002",
+        "@SCN-XK-SEC-DECIMAL-005",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-006",
@@ -1138,7 +1375,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-002",
+        "@SCN-XK-SEC-DECIMAL-006",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-007",
@@ -1167,7 +1413,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-001",
+        "@SCN-XK-SEC-DECIMAL-007",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-008",
@@ -1196,7 +1451,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-002",
+        "@SCN-XK-SEC-DECIMAL-008",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-009",
@@ -1225,7 +1489,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-002",
+        "@SCN-XK-SEC-DECIMAL-009",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-010",
@@ -1254,7 +1527,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-001",
+        "@SCN-XK-SEC-DECIMAL-010",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-011",
@@ -1283,7 +1565,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-001",
+        "@SCN-XK-SEC-DECIMAL-011",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-012",
@@ -1312,7 +1603,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-002",
+        "@SCN-XK-SEC-DECIMAL-012",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-013",
@@ -1341,7 +1641,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-002",
+        "@SCN-XK-SEC-DECIMAL-013",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-014",
@@ -1370,7 +1679,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-002",
+        "@SCN-XK-SEC-DECIMAL-014",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-DECIMAL-015",
@@ -1399,7 +1717,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-DECIMAL",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-DECIMAL-002",
+        "@SCN-XK-SEC-DECIMAL-015",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-INLINE-001",
@@ -1447,7 +1774,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-INLINE",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-INLINE-001",
+        "@SCN-XK-SEC-INLINE-001",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-INLINE-002",
@@ -1495,7 +1831,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-INLINE",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-INLINE-002",
+        "@SCN-XK-SEC-INLINE-002",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-NEGATIVE-001",
@@ -1527,7 +1872,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-NEGATIVE",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-NEGATIVE-001",
+        "@SCN-XK-SEC-NEGATIVE-001",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-NEGATIVE-002",
@@ -1559,7 +1913,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-NEGATIVE",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-NEGATIVE-002",
+        "@SCN-XK-SEC-NEGATIVE-002",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-NEGATIVE-003",
@@ -1591,7 +1954,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-NEGATIVE",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-NEGATIVE-003",
+        "@SCN-XK-SEC-NEGATIVE-003",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-NEGATIVE-004",
@@ -1623,7 +1995,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-NEGATIVE",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-NEGATIVE-004",
+        "@SCN-XK-SEC-NEGATIVE-004",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-NEGATIVE-005",
@@ -1655,7 +2036,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-NEGATIVE",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-NEGATIVE-005",
+        "@SCN-XK-SEC-NEGATIVE-005",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-REQUIRED-001",
@@ -1699,7 +2089,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-REQUIRED",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-REQUIRED-001",
+        "@SCN-XK-SEC-REQUIRED-001",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-SEC-REQUIRED-002",
@@ -1743,7 +2142,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-REQUIRED",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-REQUIRED-002",
+        "@SCN-XK-SEC-REQUIRED-002",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-STREAM-001",
@@ -1773,7 +2181,17 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@alpha-active",
+        "@REQ-XK-PERFORMANCE",
+        "@layer.performance",
+        "@suite.synthetic",
+        "@streaming",
+        "@SCN-XK-STREAM-001",
+        "@AC-XK-STREAM-001",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-STREAM-002",
@@ -1803,7 +2221,18 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@alpha-active",
+        "@REQ-XK-PERFORMANCE",
+        "@layer.performance",
+        "@suite.synthetic",
+        "@streaming",
+        "@fallback",
+        "@SCN-XK-STREAM-002",
+        "@AC-XK-STREAM-002",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-STREAM-003",
@@ -1833,7 +2262,18 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@alpha-active",
+        "@REQ-XK-PERFORMANCE",
+        "@layer.performance",
+        "@suite.synthetic",
+        "@streaming",
+        "@context",
+        "@SCN-XK-STREAM-003",
+        "@AC-XK-STREAM-003",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-STREAM-004",
@@ -1863,7 +2303,18 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@alpha-active",
+        "@REQ-XK-PERFORMANCE",
+        "@layer.performance",
+        "@suite.synthetic",
+        "@streaming",
+        "@handler",
+        "@SCN-XK-STREAM-004",
+        "@AC-XK-STREAM-004",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-001",
@@ -1895,7 +2346,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-TAXONOMY-LOADER",
+        "@layer.taxonomy",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@SCN-XK-TAX-LOAD-001",
+        "@AC-XK-TAX-LOAD-001",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-002",
@@ -1927,7 +2387,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-TAXONOMY-LOADER",
+        "@layer.taxonomy",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@SCN-XK-TAX-LOAD-002",
+        "@AC-XK-TAX-LOAD-002",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-003",
@@ -1959,7 +2428,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-TAXONOMY-LOADER",
+        "@layer.taxonomy",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@SCN-XK-TAX-LOAD-003",
+        "@AC-XK-TAX-LOAD-003",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-004",
@@ -1991,7 +2469,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-TAXONOMY-LOADER",
+        "@layer.taxonomy",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@SCN-XK-TAX-LOAD-004",
+        "@AC-XK-TAX-LOAD-004",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-005",
@@ -2023,7 +2510,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-TAXONOMY-LOADER",
+        "@layer.taxonomy",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@SCN-XK-TAX-LOAD-005",
+        "@AC-XK-TAX-LOAD-005",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-006",
@@ -2055,7 +2551,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-TAXONOMY-LOADER",
+        "@layer.taxonomy",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@SCN-XK-TAX-LOAD-006",
+        "@AC-XK-TAX-LOAD-006",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-007",
@@ -2089,7 +2594,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-TAXONOMY-LOADER",
+        "@layer.taxonomy",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@SCN-XK-TAX-LOAD-007",
+        "@AC-XK-TAX-LOAD-007",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-TAX-LOAD-008",
@@ -2123,7 +2637,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-TAXONOMY-LOADER",
+        "@layer.taxonomy",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@SCN-XK-TAX-LOAD-008",
+        "@AC-XK-TAX-LOAD-008",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-TAXONOMY-001",
@@ -2163,7 +2686,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-TAXONOMY",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-TAXONOMY-001",
+        "@SCN-XK-TAXONOMY-001",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-TAXONOMY-002",
@@ -2205,7 +2737,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-TAXONOMY",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-TAXONOMY-002",
+        "@SCN-XK-TAXONOMY-002",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-VALIDATION-FINDINGS-001",
@@ -2236,7 +2777,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-VALIDATION-FINDINGS",
+        "@layer.foundation",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-VALIDATION-FINDINGS-001",
+        "@SCN-XK-VALIDATION-FINDINGS-001",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-001",
@@ -2263,7 +2813,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-WORKFLOW",
+        "@layer.workflow",
+        "@suite.synthetic",
+        "@AC-XK-WORKFLOW-001",
+        "@SCN-XK-WORKFLOW-001",
+        "@speed.fast",
+        "@alpha-active"
+      ]
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-002",
@@ -2292,7 +2851,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-WORKFLOW",
+        "@layer.workflow",
+        "@suite.synthetic",
+        "@AC-XK-WORKFLOW-002",
+        "@SCN-XK-WORKFLOW-002",
+        "@speed.fast",
+        "@alpha-active"
+      ]
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-003",
@@ -2321,7 +2889,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-WORKFLOW",
+        "@layer.workflow",
+        "@suite.synthetic",
+        "@SCN-XK-WORKFLOW-003",
+        "@AC-XK-WORKFLOW-003",
+        "@speed.fast",
+        "@alpha-active"
+      ]
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-004",
@@ -2350,7 +2927,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-WORKFLOW",
+        "@layer.workflow",
+        "@suite.synthetic",
+        "@AC-XK-WORKFLOW-002",
+        "@SCN-XK-WORKFLOW-004",
+        "@speed.fast",
+        "@alpha-active"
+      ]
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-005",
@@ -2381,7 +2967,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-WORKFLOW",
+        "@layer.workflow",
+        "@suite.synthetic",
+        "@AC-XK-WORKFLOW-003",
+        "@SCN-XK-WORKFLOW-005",
+        "@speed.fast",
+        "@alpha-active"
+      ]
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-006",
@@ -2411,7 +3006,15 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": null
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-WORKFLOW",
+        "@layer.workflow",
+        "@suite.synthetic",
+        "@AC-XK-WORKFLOW-004",
+        "@SCN-XK-WORKFLOW-006",
+        "@speed.fast"
+      ]
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-007",
@@ -2441,7 +3044,16 @@
       ],
       "suite": "synthetic",
       "speed": "fast",
-      "execution": "bdd"
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-WORKFLOW",
+        "@layer.workflow",
+        "@suite.synthetic",
+        "@AC-XK-WORKFLOW-005",
+        "@SCN-XK-WORKFLOW-007",
+        "@speed.fast",
+        "@alpha-active"
+      ]
     }
   ]
 }

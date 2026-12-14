@@ -10,6 +10,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - Cargo.toml
       - CHANGELOG.md

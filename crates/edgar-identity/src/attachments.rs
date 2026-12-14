@@ -24,3 +24,25 @@ pub fn build_manifest(filing: FilingIdentity, attachments: Vec<Attachment>) -> F
         attachments,
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_manifest_preserves_the_filing_and_attachments() {
+        let filing = FilingIdentity {
+            accession: "0000320193-24-000001".to_string(),
+            cik: "0000320193".to_string(),
+            form: "10-K".to_string(),
+        };
+        let manifest = build_manifest(
+            filing.clone(),
+            vec![Attachment {
+                name: "primary.html".to_string(),
+                kind: "primary".to_string(),
+            }],
+        );
+        assert_eq!(manifest.filing, filing);
+        assert_eq!(manifest.attachments.len(), 1);
+    }
+}

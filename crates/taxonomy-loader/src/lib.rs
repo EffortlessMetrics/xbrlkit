@@ -24,7 +24,6 @@ pub use xbrlkit_taxonomy_types::{Dimension, Domain, Hypercube};
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-#[cfg(feature = "http")]
 use std::time::Duration;
 
 /// Default timeout for HTTP requests (30 seconds).
@@ -106,9 +105,24 @@ impl reqwest::dns::Resolve for PublicOnlyResolver {
                     message,
                 ))
             };
-            let public: Vec<std::net::SocketAddr> = (host.as_str(), 0_u16)
-                .to_socket_addrs()
-                .map_err(|e| to_error(format!("taxonomy DNS resolution failed for {host}: {e}")))?
+            // Resolution runs on a blocking pool task, never on the runtime
+            // thread, and the wait is bounded. A stalled lookup fails closed
+            // instead of pinning the connector's runtime.
+            let lookup_host = host.clone();
+            let lookup = tokio::task::spawn_blocking(move || {
+                (lookup_host.as_str(), 0_u16)
+                    .to_socket_addrs()
+                    .map(Iterator::collect::<Vec<_>>)
+            });
+            let resolved = tokio::time::timeout(DNS_RESOLVE_TIMEOUT, lookup)
+                .await
+                .map_err(|_| to_error(format!("taxonomy DNS resolution timed out for {host}")))?
+                .map_err(|e| to_error(format!("taxonomy DNS task failed for {host}: {e}")))?;
+            let addrs = resolved
+                .map_err(|e| to_error(format!("taxonomy DNS resolution failed for {host}: {e}")))?;
+
+            let public: Vec<std::net::SocketAddr> = addrs
+                .into_iter()
                 .filter(|addr| !is_non_public_ip(addr.ip()))
                 .collect();
             if public.is_empty() {
@@ -122,13 +136,36 @@ impl reqwest::dns::Resolve for PublicOnlyResolver {
     }
 }
 
+/// Upper bound for any single DNS resolution performed by the loader.
+const DNS_RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Runs blocking work on a helper thread and gives up after `timeout`.
+fn run_with_deadline<T: Send + 'static>(
+    timeout: Duration,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(work());
+    });
+    rx.recv_timeout(timeout).ok()
+}
+
 /// Returns true when DNS resolves `host` to any non-public address.
-/// Resolution failure is not a rejection; the HTTP client will surface it.
+///
+/// Resolution failure or timeout is a rejection (fail closed): a stalled lookup
+/// must not let a fetch continue without the address check.
 fn resolves_to_non_public(host: &str, port: u16) -> bool {
     use std::net::ToSocketAddrs;
-    (host, port)
-        .to_socket_addrs()
-        .is_ok_and(|addrs| addrs.into_iter().any(|a| is_non_public_ip(a.ip())))
+    let host = host.to_string();
+    run_with_deadline(DNS_RESOLVE_TIMEOUT, move || {
+        (host.as_str(), port)
+            .to_socket_addrs()
+            .map(|addrs| addrs.into_iter().collect::<Vec<_>>())
+    })
+    .is_none_or(|result| {
+        result.is_ok_and(|addrs| addrs.into_iter().any(|a| is_non_public_ip(a.ip())))
+    })
 }
 
 /// Validates a remote taxonomy URL before any network I/O (SSRF guard).
@@ -220,14 +257,24 @@ fn redacted_url(url: &url::Url) -> String {
 }
 
 fn validate_allowlist(url: &url::Url, host: &str) -> Result<(), TaxonomyLoaderError> {
-    if let Ok(allowlist) = std::env::var("XBRLKIT_TAXONOMY_ALLOWED_HOSTS") {
+    let configured = std::env::var("XBRLKIT_TAXONOMY_ALLOWED_HOSTS").ok();
+    validate_allowlist_value(url, host, configured.as_deref())
+}
+
+/// Pure allowlist check so tests do not mutate process-wide environment state.
+fn validate_allowlist_value(
+    url: &url::Url,
+    host: &str,
+    configured: Option<&str>,
+) -> Result<(), TaxonomyLoaderError> {
+    if let Some(allowlist) = configured {
         let allowed: Vec<String> = allowlist
             .split(',')
             .map(|h| h.trim().to_ascii_lowercase())
             .filter(|h| !h.is_empty())
             .collect();
         if !allowed.is_empty() && !allowed.iter().any(|h| h == &host.to_ascii_lowercase()) {
-            return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+            return Err(TaxonomyLoaderError::UnsupportedUrl(redacted_url(url)));
         }
     }
     Ok(())
@@ -313,6 +360,10 @@ pub struct TaxonomyLoader {
     /// Runtime network policy: when true, URL fetches fail instead of
     /// opening a socket (cache and offline content still resolve).
     offline: bool,
+    /// Canonical prefix per namespace URI, learned from loaded schemas so
+    /// linkbase locators resolve to the same identity regardless of the prefix
+    /// the linkbase document happens to declare.
+    canonical_prefixes: std::cell::RefCell<HashMap<String, String>>,
 }
 
 impl Default for TaxonomyLoader {
@@ -333,6 +384,7 @@ impl TaxonomyLoader {
             offline_contents: None,
             http_transport: None,
             offline: false,
+            canonical_prefixes: std::cell::RefCell::new(HashMap::new()),
         }
     }
 
@@ -371,6 +423,7 @@ impl TaxonomyLoader {
             offline_contents,
             http_transport,
             offline: false,
+            canonical_prefixes: std::cell::RefCell::new(HashMap::new()),
         }
     }
 
@@ -473,6 +526,7 @@ impl TaxonomyLoader {
 
         // Parse schema for dimension elements
         schema::parse_schema(&content, taxonomy)?;
+        self.record_canonical_prefixes(&content)?;
 
         // Find and load linked linkbases
         let linkbase_refs = linkbase::extract_linkbase_refs(&content, path)?;
@@ -491,13 +545,42 @@ impl TaxonomyLoader {
         Ok(())
     }
 
+    /// Records the deterministic prefix a schema uses for each namespace URI.
+    ///
+    /// Linkbase locators are resolved to a URI and then mapped through this
+    /// table, so a linkbase that declares a different prefix for the same
+    /// namespace still produces the same taxonomy identity as the schema.
+    fn record_canonical_prefixes(&self, schema_content: &str) -> Result<(), TaxonomyLoaderError> {
+        let doc = roxmltree::Document::parse(schema_content)?;
+        let mut canonical = self.canonical_prefixes.borrow_mut();
+        for namespace in doc.root_element().namespaces() {
+            let Some(prefix) = namespace.name() else {
+                continue;
+            };
+            if prefix.is_empty() {
+                // A default prefix is never preferred for QName identity.
+                continue;
+            }
+            let uri = namespace.uri().to_string();
+            canonical
+                .entry(uri)
+                .and_modify(|existing| {
+                    if prefix < existing.as_str() {
+                        *existing = prefix.to_string();
+                    }
+                })
+                .or_insert_with(|| prefix.to_string());
+        }
+        Ok(())
+    }
+
     fn load_linkbase(
         &self,
         path: &str,
         taxonomy: &mut DimensionTaxonomy,
     ) -> Result<(), TaxonomyLoaderError> {
         let content = self.fetch_content(path)?;
-        linkbase::parse_definition_linkbase(&content, taxonomy)?;
+        linkbase::parse_definition_linkbase(&content, taxonomy, &self.canonical_prefixes.borrow())?;
         Ok(())
     }
 
@@ -554,7 +637,12 @@ impl TaxonomyLoader {
             ));
         }
         // Network stage: DNS is resolved only when a fetch is actually needed.
-        validate_remote_url_dns(&parsed_url)?;
+        // An explicitly injected transport is the trust boundary (test doubles
+        // and embedders), so the built-client preflight does not run for it.
+        if self.http_transport.is_none() {
+            validate_remote_url_dns(&parsed_url)?;
+        }
+        let safe_url = redacted_url(&parsed_url);
         let transport = self
             .http_transport
             .clone()
@@ -569,7 +657,7 @@ impl TaxonomyLoader {
         // Fetch content via the configured transport (or its test double).
         let response = transport
             .fetch(url)
-            .map_err(|e| TaxonomyLoaderError::HttpError(url.to_string(), e))?;
+            .map_err(|e| TaxonomyLoaderError::HttpError(safe_url.clone(), e))?;
 
         // Check for HTTP errors
         if !response.is_success() {
@@ -580,7 +668,7 @@ impl TaxonomyLoader {
         }
 
         let content = String::from_utf8(response.body).map_err(|e| {
-            TaxonomyLoaderError::HttpError(url.to_string(), format!("invalid UTF-8: {e}"))
+            TaxonomyLoaderError::HttpError(safe_url.clone(), format!("invalid UTF-8: {e}"))
         })?;
 
         // Write to cache if configured
@@ -758,6 +846,7 @@ mod tests {
             offline_contents: None,
             http_transport: Some(transport),
             offline: false,
+            canonical_prefixes: std::cell::RefCell::new(HashMap::new()),
         }
     }
 
@@ -1191,5 +1280,36 @@ mod tests {
             )
             .expect("local load under offline policy");
         assert!(local.dimensions.contains_key("demo:ScenarioAxis"));
+    }
+    #[test]
+    fn deadline_bounds_blocking_work() {
+        let fast = run_with_deadline(Duration::from_secs(1), || 42);
+        assert_eq!(fast, Some(42));
+
+        let slow = run_with_deadline(Duration::from_millis(30), || {
+            std::thread::sleep(Duration::from_millis(300));
+            7
+        });
+        assert_eq!(slow, None, "a stalled lookup must hit the deadline");
+    }
+
+    #[test]
+    fn redacted_url_hides_credentials_query_and_fragment() {
+        let url =
+            url::Url::parse("https://user:secret@example.com/tax.xsd?token=abc#frag").expect("url");
+        let redacted = redacted_url(&url);
+        assert!(!redacted.contains("secret"), "password leaked: {redacted}");
+        assert!(!redacted.contains("token"), "query leaked: {redacted}");
+        assert!(!redacted.contains("frag"), "fragment leaked: {redacted}");
+        assert!(redacted.contains("example.com"));
+    }
+
+    #[test]
+    fn allowlist_rejection_does_not_echo_credentials_or_query() {
+        let url = url::Url::parse("https://example.com/tax.xsd?token=abc").expect("url");
+        let error = validate_allowlist_value(&url, "example.com", Some("allowed.example"))
+            .expect_err("host not allowlisted");
+        let message = error.to_string();
+        assert!(!message.contains("token"), "query leaked: {message}");
     }
 }

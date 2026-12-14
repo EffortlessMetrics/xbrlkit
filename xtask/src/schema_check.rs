@@ -45,6 +45,22 @@ pub(super) fn run() -> anyhow::Result<()> {
         validate_document(&repo_root.join(schema_path), &repo_root.join(document_path))?;
     }
 
+    // Negative control: a four-field envelope must not satisfy the sensor
+    // schema. Without this, a permissive schema would silently pass the
+    // producer check above.
+    let sensor_schema = read_json(&repo_root.join("contracts/schemas/sensor.report.v1.json"))?;
+    let incomplete = serde_json::json!({
+        "kind": "sensor.report",
+        "version": "v1",
+        "subject": "example",
+        "result": "success"
+    });
+    if validate_value(&sensor_schema, &sensor_schema, &incomplete, "$").is_ok() {
+        anyhow::bail!(
+            "sensor.report.v1 accepted an envelope without sensor_id/inner_receipt; the schema does not describe the producer contract"
+        );
+    }
+
     println!("schema-check: validated {} artifact(s)", checks.len());
     Ok(())
 }

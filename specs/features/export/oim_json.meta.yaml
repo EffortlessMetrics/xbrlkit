@@ -11,6 +11,7 @@ scenarios:
     receipts: [export.report.v1, scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: direct
     allowed_edit_roots:
       - crates/xbrlkit-core
       - specs/features/export

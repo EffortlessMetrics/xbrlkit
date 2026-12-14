@@ -635,6 +635,7 @@ mod tests {
             suite: Some("synthetic".to_string()),
             speed: Some("fast".to_string()),
             execution: None,
+            tags: Vec::new(),
         }
     }
 

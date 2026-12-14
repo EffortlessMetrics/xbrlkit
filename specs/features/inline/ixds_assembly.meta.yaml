@@ -11,6 +11,7 @@ scenarios:
     receipts: [ixds.assembly.v1, validation.report.v1, scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: direct
     allowed_edit_roots:
       - crates/ixhtml-scan
       - crates/ixhtml-scan
@@ -30,6 +31,7 @@ scenarios:
     receipts: [ixds.assembly.v1, validation.report.v1, scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: direct
     allowed_edit_roots:
       - crates/ixhtml-scan
       - crates/ixhtml-scan

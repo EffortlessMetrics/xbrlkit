@@ -123,13 +123,21 @@ pub(super) fn run() -> anyhow::Result<()> {
     // `@alpha-active` scenarios, then require every one of their acceptance
     // criteria to be covered by the runner its sidecar declares. There is no
     // hand-maintained AC list here.
+    let expected = active_partition(&grid)?;
+
     let bdd_count =
         runner.run_step_with_count("bdd:@alpha-active", || run_bdd_count("@alpha-active"))?;
+    if bdd_count != expected.bdd_ids.len() {
+        anyhow::bail!(
+            "alpha gate: bdd executed {bdd_count} scenarios but the grid declares {} bdd-active",
+            expected.bdd_ids.len()
+        );
+    }
     runner.add_scenarios(bdd_count);
 
-    for ac_id in derive_direct_acs(&grid)? {
+    for ac_id in &expected.direct_acs {
         let step_name = format!("test-ac:{ac_id}");
-        runner.run_step(&step_name, || super::test_ac(&ac_id))?;
+        runner.run_step(&step_name, || super::test_ac(ac_id))?;
     }
 
     runner.run_step("golden:feature-grid", || {
@@ -261,6 +269,12 @@ fn normalize(value: &str) -> String {
     value.replace("\r\n", "\n").trim().to_string()
 }
 
+/// Active cohort partition derived from the compiled grid.
+struct ActivePartition {
+    bdd_ids: Vec<String>,
+    direct_acs: Vec<String>,
+}
+
 /// Acceptance criteria of the active cohort that the direct runner must
 /// verify, derived from the compiled grid.
 ///
@@ -268,32 +282,29 @@ fn normalize(value: &str) -> String {
 /// `bdd` scenarios are covered by the BDD step above; `direct` scenarios need a
 /// real direct assertion. Anything else fails the gate instead of passing
 /// silently.
-fn derive_direct_acs(grid: &scenario_contract::FeatureGrid) -> anyhow::Result<Vec<String>> {
-    let active_ids =
-        xbrlkit_bdd::selected_scenario_ids(&super::repo_root(), grid, "@alpha-active")?;
+fn active_partition(grid: &scenario_contract::FeatureGrid) -> anyhow::Result<ActivePartition> {
+    let mut bdd_ids = Vec::new();
     let mut direct_acs = std::collections::BTreeSet::new();
     let mut unverified = Vec::new();
-    for scenario_id in &active_ids {
-        let Some(scenario) = grid
-            .scenarios
-            .iter()
-            .find(|candidate| &candidate.scenario_id == scenario_id)
-        else {
-            unverified.push(format!("{scenario_id} (missing from the compiled grid)"));
-            continue;
-        };
+    for scenario in grid
+        .scenarios
+        .iter()
+        .filter(|scenario| scenario.tags.iter().any(|tag| tag == "@alpha-active"))
+    {
         let Some(ac_id) = scenario.ac_id.as_deref() else {
-            unverified.push(format!("{scenario_id} (no AC id)"));
+            unverified.push(format!("{} (no AC id)", scenario.scenario_id));
             continue;
         };
         if scenario.is_bdd() {
+            bdd_ids.push(scenario.scenario_id.clone());
             continue;
         }
         if scenario_runner::direct_assertion_supported(ac_id) {
             direct_acs.insert(ac_id.to_string());
         } else {
             unverified.push(format!(
-                "{scenario_id} ({ac_id}: direct mode but no direct assertion)"
+                "{} ({ac_id}: direct mode but no direct assertion)",
+                scenario.scenario_id
             ));
         }
     }
@@ -303,5 +314,8 @@ fn derive_direct_acs(grid: &scenario_contract::FeatureGrid) -> anyhow::Result<Ve
             unverified.join(", ")
         );
     }
-    Ok(direct_acs.into_iter().collect())
+    Ok(ActivePartition {
+        bdd_ids,
+        direct_acs: direct_acs.into_iter().collect(),
+    })
 }

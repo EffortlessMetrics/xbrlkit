@@ -27,6 +27,11 @@ pub struct ScenarioRecord {
     /// not be inferred from whichever runner happens to accept the scenario.
     #[serde(default)]
     pub execution: Option<String>,
+    /// Gherkin tags declared for the scenario (for example @alpha-active).
+    /// Compiled from the feature file so selection does not depend on a second
+    /// parse that can disagree with the grid.
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 impl ScenarioRecord {
