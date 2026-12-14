@@ -10,6 +10,7 @@ scenarios:
     receipts: [feature.grid.v1, scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/xbrlkit-feature-grid
       - xtask

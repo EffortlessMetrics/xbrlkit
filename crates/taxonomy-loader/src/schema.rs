@@ -155,15 +155,17 @@ fn resolve_qname(qname: &str, ns_map: &HashMap<String, String>) -> Option<(Strin
 
 /// Finds a prefix for a given namespace URI.
 ///
-/// When several prefixes map to the same URI, the lexicographically smallest
-/// prefix wins so repeated parses produce identical qnames regardless of
-/// hash-map iteration order.
+/// A named prefix is preferred over the default prefix: when a schema maps its
+/// target namespace as both `xmlns="…"` and `xmlns:tns="…"`, instances refer
+/// to `tns:Name`, so the stored identity must be `tns:Name` rather than
+/// `:Name`. Among named prefixes the lexicographically smallest wins, which
+/// keeps repeated parses deterministic.
 fn prefix_for_ns<'a>(ns_map: &'a HashMap<String, String>, ns_uri: &str) -> Option<&'a str> {
     ns_map
         .iter()
         .filter(|(_, v)| *v == ns_uri)
         .map(|(k, _)| k.as_str())
-        .min()
+        .min_by_key(|prefix| (prefix.is_empty(), *prefix))
 }
 
 /// Extracts schema import/include references from the schema.
@@ -278,5 +280,31 @@ mod tests {
             "ScenarioAxis stays explicit"
         );
         assert!(taxonomy.hypercubes.contains_key("demo:StatementTable"));
+    }
+
+    #[test]
+    fn named_prefix_wins_when_target_namespace_is_also_default() {
+        // Instances refer to tns:Axis when the schema declares both
+        // xmlns="…" and xmlns:tns="…"; the stored identity must match that.
+        let schema = r#"<?xml version="1.0"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            xmlns:xbrldt="http://xbrl.org/2005/xbrldt"
+            xmlns="http://example.com/tns"
+            xmlns:tns="http://example.com/tns"
+            targetNamespace="http://example.com/tns">
+  <xsd:element name="Axis" id="tns_Axis"
+               substitutionGroup="xbrldt:dimensionItem" type="xsd:string"/>
+</xsd:schema>"#;
+        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
+        parse_schema(schema, &mut taxonomy).expect("schema parse");
+        assert!(
+            taxonomy.dimensions.contains_key("tns:Axis"),
+            "expected tns:Axis, got {:?}",
+            taxonomy.dimensions.keys().collect::<Vec<_>>()
+        );
+        assert!(
+            !taxonomy.dimensions.contains_key(":Axis"),
+            "empty-prefix identity must not be produced when a named prefix exists"
+        );
     }
 }

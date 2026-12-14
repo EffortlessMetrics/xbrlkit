@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-### 0.1.0-alpha.3 (release candidate, not yet published)
+### 0.1.0-alpha.3 - 2026-12-14 (published)
 
 - Toolchain baseline moved to Rust stable **1.100.1** (MSRV, clippy policy, CI,
   release and coverage workflows); `anyhow`, `tokio` and `rustix` moved to

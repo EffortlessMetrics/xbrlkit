@@ -10,6 +10,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - crates/xbrlkit-bdd-steps
@@ -23,6 +24,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - crates/xbrlkit-bdd-steps
@@ -36,6 +38,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - crates/xbrlkit-bdd-steps
@@ -49,6 +52,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - crates/xbrlkit-bdd-steps

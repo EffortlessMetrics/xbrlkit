@@ -12,9 +12,9 @@ Disposition totals: consolidate: 25, defer: 7, integrate behavior: 32, refresh d
 | --- | --- | --- | --- | --- |
 | #133 | release base | #499 | required | integrated locally in ae4d934 (namespace migration + publishable CLI; vehicle PR still awaiting review/merge) |
 | #247 | repair and port | #214 | required | integrated locally in 6c177c0 (real taxonomy structure assertions; #247 salvage) |
-| #279 | consolidate | #229 | conditional | planned - no integrated replacement recorded yet |
+| #279 | consolidate | #229 | conditional | closed 2026-12-14 (disposition in the reconciliation section) |
 | #344 | integrate behavior | #502 | selected | integrated locally in d20c5f2 (dimensional-rules restructure; ok_or_else fix) |
-| #351 | superseded | #214 | none | planned - no integrated replacement recorded yet |
+| #351 | superseded | #214 | none | closed 2026-12-14 (disposition in the reconciliation section) |
 | #352 | consolidate | #248 | optional | integrated locally in 40c326c (micro-hunks only: Self:: normalization) |
 | #353 | integrate behavior | #502 | optional | integrated locally in 5f30595 (LazyLock regex cache) |
 | #354 | integrate behavior | #286 | required | integrated locally in 8eaff81 (drop CLI render-md edge) |
@@ -22,9 +22,9 @@ Disposition totals: consolidate: 25, defer: 7, integrate behavior: 32, refresh d
 | #356 | integrate behavior | #502 | required | integrated locally in 5a4d80b (scientific-notation truncation + DECIMAL BDD) |
 | #357 | integrate behavior | #502 | selected | integrated locally in 5f30595 (streaming threshold overflow safety) |
 | #358 | integrate behavior | #334 | required | integrated locally in 1317912 (export/facade errors reach the external consumer) |
-| #359 | repair and port | #506 | optional | planned - no integrated replacement recorded yet |
+| #359 | repair and port | #506 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
 | #360 | integrate behavior | #502 | selected | integrated locally in d20c5f2 (shared sanitize_rule_id_component) |
-| #361 | refresh docs | #123 | optional | planned - no integrated replacement recorded yet |
+| #361 | refresh docs | #123 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
 | #362 | repair and port | #502 | selected | integrated locally in 5f30595 (shared finding constructors; #362 salvage) |
 | #363 | integrate behavior | #286 | required | integrated locally in 8eaff81 (remove ten placeholder crates) |
 | #364 | refresh docs | #505 | optional | integrated locally in 5f30595 (Errors docs) |
@@ -32,10 +32,10 @@ Disposition totals: consolidate: 25, defer: 7, integrate behavior: 32, refresh d
 | #367 | integrate behavior | #214 | selected | integrated locally in 528d0b8 (quoted-string parsing helpers) |
 | #368 | consolidate | #214 | optional | integrated locally in 528d0b8 (dimension/member prefix or_else merge) |
 | #369 | integrate behavior | #235 | required | integrated locally in 1317912 (CLI profile/output error paths verified on an installed binary) |
-| #370 | defer | #349 | none | planned - no integrated replacement recorded yet |
-| #371 | defer | #296 | none | planned - no integrated replacement recorded yet |
+| #370 | defer | #349 | none | closed 2026-12-14 (disposition in the reconciliation section) |
+| #371 | defer | #296 | none | closed 2026-12-14 (disposition in the reconciliation section) |
 | #372 | consolidate | #214 | optional | integrated locally in f112381 (ensure_empty_findings centralized) |
-| #373 | consolidate | #248 | optional | planned - no integrated replacement recorded yet |
+| #373 | consolidate | #248 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
 | #374 | consolidate | #214 | optional | integrated locally in f112381 (handler split into family handlers) |
 | #375 | consolidate | #501 | optional | integrated locally in 5f30595 (panic-free context tests) |
 | #378 | repair and port | #377 | required | integrated locally in 96bb52b (fail-closed fixture-path escape; merged with #472) |
@@ -49,73 +49,73 @@ Disposition totals: consolidate: 25, defer: 7, integrate behavior: 32, refresh d
 | #389 | repair and port | #388 | required | integrated locally in 2d2fe13 (scenario identity + dispatch guard) |
 | #390 | reject boundary | #214 | none | integrated locally in f112381 (BddWorldState rename) |
 | #391 | integrate behavior | #203 | selected | integrated locally in 4f39df1 (receipt-types/scenario-contract serde_json cut) |
-| #392 | refresh docs | #388 | optional | planned - no integrated replacement recorded yet |
+| #392 | refresh docs | #388 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
 | #394 | superseded | #500 | none | integrated locally in 4f39df1 (thiserror 1.x evicted; content folded into dep cleanup) |
 | #395 | consolidate | #338 | conditional | integrated locally in d20c5f2 (dimensional-rules restructure; commit cites range #395-#494) |
-| #396 | refresh docs | #504 | optional | planned - no integrated replacement recorded yet |
+| #396 | refresh docs | #504 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
 | #397 | reject boundary | #504 | none | integrated locally in 5f30595 (oracle receipt factory) |
-| #398 | defer | #208 | none | planned - no integrated replacement recorded yet |
-| #400 | repair and port | #248 | optional | planned - no integrated replacement recorded yet |
+| #398 | defer | #208 | none | closed 2026-12-14 (disposition in the reconciliation section) |
+| #400 | repair and port | #248 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
 | #401 | repair and port | #248 | required | integrated locally in 40c326c (loader visited.clear + cache tracking) |
 | #403 | integrate behavior | #213 | required | integrated locally in 2d2fe13 (executed set must equal selected set) |
-| #404 | refresh docs | #123 | optional | planned - no integrated replacement recorded yet |
+| #404 | refresh docs | #123 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
 | #405 | integrate behavior | #203 | selected | integrated locally in 4f39df1 (xtask unused dependency cuts) |
 | #406 | integrate behavior | #501 | selected | integrated locally in 5f30595 (fallible xbrl-stream tests) |
-| #408 | repair and port | #250 | optional | planned - no integrated replacement recorded yet |
-| #409 | defer | #407 | none | planned - no integrated replacement recorded yet |
-| #411 | refresh docs | #235 | optional | planned - no integrated replacement recorded yet |
+| #408 | repair and port | #250 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #409 | defer | #407 | none | closed 2026-12-14 (disposition in the reconciliation section) |
+| #411 | refresh docs | #235 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
 | #412 | consolidate | #501 | optional | integrated locally in cdc76ac (context/unit payload assertions; with #375,#406) |
-| #415 | refresh docs | #123 | optional | planned - no integrated replacement recorded yet |
-| #416 | refresh docs | #123 | optional | planned - no integrated replacement recorded yet |
-| #417 | repair and port | #218 | conditional | planned - no integrated replacement recorded yet |
-| #419 | superseded | #507 | none | planned - no integrated replacement recorded yet |
-| #420 | consolidate | #506 | optional | planned - no integrated replacement recorded yet |
-| #421 | repair and port | #212 | required | planned - no integrated replacement recorded yet |
+| #415 | refresh docs | #123 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #416 | refresh docs | #123 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #417 | repair and port | #218 | conditional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #419 | superseded | #507 | none | closed 2026-12-14 (disposition in the reconciliation section) |
+| #420 | consolidate | #506 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #421 | repair and port | #212 | required | closed 2026-12-14 (disposition in the reconciliation section) |
 | #422 | consolidate | #338 | conditional | integrated locally in d20c5f2 (dimensional-rules restructure chain) |
 | #424 | consolidate | #338 | conditional | integrated locally in d20c5f2 (dimensional-rules restructure chain) |
 | #425 | consolidate | #338 | conditional | integrated locally in d20c5f2 (dimensional-rules restructure chain) |
 | #426 | repair and port | #214 | selected | integrated locally in 528d0b8 (numeric validation BDD seam) |
-| #427 | reject boundary | #502 | none | planned - no integrated replacement recorded yet |
-| #428 | consolidate | #248 | optional | planned - no integrated replacement recorded yet |
-| #429 | refresh docs | #211 | optional | planned - no integrated replacement recorded yet |
-| #430 | refresh docs | #211 | optional | planned - no integrated replacement recorded yet |
-| #431 | refresh docs | #214 | optional | planned - no integrated replacement recorded yet |
-| #432 | refresh docs | #500 | optional | planned - no integrated replacement recorded yet |
-| #433 | consolidate | #214 | optional | planned - no integrated replacement recorded yet |
+| #427 | reject boundary | #502 | none | closed 2026-12-14 (disposition in the reconciliation section) |
+| #428 | consolidate | #248 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #429 | refresh docs | #211 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #430 | refresh docs | #211 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #431 | refresh docs | #214 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #432 | refresh docs | #500 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #433 | consolidate | #214 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
 | #435 | consolidate | #248 | optional | integrated locally in 40c326c (xml_util extraction + tests) |
 | #436 | repair and port | #211 | required | integrated locally in 40c326c (HttpTransport seam) |
-| #437 | refresh docs | #211 | optional | planned - no integrated replacement recorded yet |
-| #440 | integrate behavior | #504 | optional | planned - no integrated replacement recorded yet |
-| #442 | integrate behavior | #505 | optional | planned - no integrated replacement recorded yet |
-| #444 | repair and port | #504 | optional | planned - no integrated replacement recorded yet |
-| #446 | integrate behavior | #504 | optional | planned - no integrated replacement recorded yet |
-| #448 | superseded | #503 | none | planned - no integrated replacement recorded yet |
-| #451 | integrate behavior | #502 | optional | planned - no integrated replacement recorded yet |
-| #453 | repair and port | #505 | optional | planned - no integrated replacement recorded yet |
-| #455 | integrate behavior | #469 | optional | planned - no integrated replacement recorded yet |
-| #457 | consolidate | #150 | selected | planned - no integrated replacement recorded yet |
-| #459 | integrate behavior | #150 | required | planned - no integrated replacement recorded yet |
-| #462 | integrate behavior | #503 | optional | planned - no integrated replacement recorded yet |
-| #464 | integrate behavior | #504 | optional | planned - no integrated replacement recorded yet |
-| #466 | integrate behavior | #150 | selected | planned - no integrated replacement recorded yet |
-| #468 | integrate behavior | #504 | optional | planned - no integrated replacement recorded yet |
+| #437 | refresh docs | #211 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #440 | integrate behavior | #504 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #442 | integrate behavior | #505 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #444 | repair and port | #504 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #446 | integrate behavior | #504 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #448 | superseded | #503 | none | closed 2026-12-14 (disposition in the reconciliation section) |
+| #451 | integrate behavior | #502 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #453 | repair and port | #505 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #455 | integrate behavior | #469 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #457 | consolidate | #150 | selected | closed 2026-12-14 (disposition in the reconciliation section) |
+| #459 | integrate behavior | #150 | required | closed 2026-12-14 (disposition in the reconciliation section) |
+| #462 | integrate behavior | #503 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #464 | integrate behavior | #504 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #466 | integrate behavior | #150 | selected | closed 2026-12-14 (disposition in the reconciliation section) |
+| #468 | integrate behavior | #504 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
 | #470 | integrate behavior | #469 | required | integrated locally in 5f30595 (single-quote ixhtml attributes) |
 | #472 | superseded | #377 | none | integrated locally in 96bb52b (fixture-path escape; superseded by the merged #378/#472 implementation) |
-| #473 | refresh docs | #214 | optional | planned - no integrated replacement recorded yet |
+| #473 | refresh docs | #214 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
 | #475 | integrate behavior | #203 | selected | integrated locally in 4f39df1 (unit-rules serde cut) |
-| #477 | consolidate | #214 | optional | planned - no integrated replacement recorded yet |
-| #479 | consolidate | #503 | optional | planned - no integrated replacement recorded yet |
-| #481 | consolidate | #502 | optional | planned - no integrated replacement recorded yet |
-| #483 | consolidate | #504 | optional | planned - no integrated replacement recorded yet |
-| #485 | consolidate | #502 | optional | planned - no integrated replacement recorded yet |
-| #487 | defer | #504 | none | planned - no integrated replacement recorded yet |
-| #489 | refresh docs | #488 | optional | planned - no integrated replacement recorded yet |
+| #477 | consolidate | #214 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #479 | consolidate | #503 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #481 | consolidate | #502 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #483 | consolidate | #504 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #485 | consolidate | #502 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
+| #487 | defer | #504 | none | closed 2026-12-14 (disposition in the reconciliation section) |
+| #489 | refresh docs | #488 | optional | closed 2026-12-14 (disposition in the reconciliation section) |
 | #491 | integrate behavior | #203 | selected | integrated locally in 4f39df1 (validation-run edge cut) |
 | #492 | integrate behavior | #203 | selected | integrated locally in 4f39df1 (dimensional-rules serde/thiserror cut) |
 | #494 | consolidate | #338 | conditional | integrated locally in d20c5f2 (dimensional-rules restructure; commit cites range #395-#494) |
 | #495 | integrate behavior | #286 | required | integrated locally in 8eaff81 (delete render-md stub) |
-| #497 | defer | #496 | none | planned - no integrated replacement recorded yet |
-| #498 | defer | #496 | none | planned - no integrated replacement recorded yet |
+| #497 | defer | #496 | none | closed 2026-12-14 (disposition in the reconciliation section) |
+| #498 | defer | #496 | none | closed 2026-12-14 (disposition in the reconciliation section) |
 
 > Required refers to behavior/proof, not a demand to merge a branch. Preserve useful tests when their owner moves. Explicit deferrals (#370, #371, #398, #409) and the existing hosted CLA work (#496) do not become release prerequisites. A source branch being old is not evidence of supersession.
 
@@ -269,3 +269,21 @@ These local commits carry the campaign work on `chore/prefix-unpublished-crates`
 | `2d2fe13` | #379/#388/#213 duplicate scenario identity and executed-set equality |
 
 Publication has not happened for this cohort. Registry state is unchanged: five alpha.2 helpers exist (`xbrlkit-archive-zip`, `xbrlkit-calc11`, `xbrlkit-conform`, `xbrlkit-corpus-fs`, `xbrlkit-edgar-identity`); the 11 alpha.3 target names are unpublished.
+## Backlog reconciliation (2026-12-14)
+
+All 105 PRs that remained open after #133 merged were closed with an
+individually attributable disposition comment on the PR itself:
+
+- **52 integrated**: behavior is on `main` in the commit named in the row and
+  shipped in v0.1.0-alpha.3 (published source `2237ef9`).
+- **53 planned rows resolved** as superseded by the alpha.3 consolidation or a
+  named replacement, rejected on package/interface boundaries, or deferred to a
+  concrete tracking issue (#349, #296, #208, #250, #407, #496, #218, #229,
+  #235, #248, #506). Later integrations from the post-publication correctness
+  batch are `1317912` (offline policy, CLI/facade), `633a6a7` (fixtures,
+  isolation), `80d7d52` (streaming evidence), `2d2fe13` (scenario identity) and
+  `2e0965a` (declared execution modes, fallible export, contract validation,
+  review findings).
+
+Open PR count after the sweep: **0**. No source branch was deleted; every
+closed PR can be reopened from its branch if a disposition is challenged.

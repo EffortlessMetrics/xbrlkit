@@ -8,6 +8,7 @@ scenarios:
     crates: [xbrlkit-cli, xbrlkit-profiles, xbrlkit-bdd-steps]
     suite: synthetic
     speed: fast
+    execution: bdd
     receipts: [scenario.run.v1]
     allowed_edit_roots:
       - crates/xbrlkit-cli

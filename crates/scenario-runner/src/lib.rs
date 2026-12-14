@@ -95,7 +95,8 @@ pub fn execute_scenario(
         .receipts
         .iter()
         .any(|receipt| receipt == "export.report.v1")
-        .then(|| xbrlkit_rs::export_json(&validation_run.report).1);
+        .then(|| xbrlkit_rs::export_json(&validation_run.report).map(|(_, receipt)| receipt))
+        .transpose()?;
     Ok(ScenarioExecution {
         validation_run: Some(validation_run),
         taxonomy_resolution: None,
@@ -234,23 +235,38 @@ pub fn assert_scenario_outcome(
             Ok(())
         }
 
-        // Typed dimensions, streaming parser, and filing manifest:
-        // BDD steps handle the assertions for these ACs.
-        Some(
-            "AC-XK-DIM-005" | "AC-XK-DIM-006" | "AC-XK-DIM-007" | "AC-XK-DIM-008" | "AC-XK-DIM-009"
-            | "AC-XK-DIM-010" | "AC-XK-DIM-011" | "AC-XK-DIM-012" | "AC-XK-DIM-013"
-            | "AC-XK-DIM-014" | "AC-XK-DIM-015" | "AC-XK-DIM-016" | "AC-XK-DIM-017"
-            | "AC-XK-STREAM-001" | "AC-XK-STREAM-002" | "AC-XK-STREAM-003" | "AC-XK-STREAM-004"
-            | "AC-XK-MANIFEST-001",
-        )
-        // Scenarios without AC ID use BDD step definitions
-        | None => Ok(()),
-
+        // Everything else is dispatched by the BDD step runner, which owns the
+        // acceptance assertions for those scenarios. The direct runner must not
+        // report a pass it did not verify.
         _ => anyhow::bail!(
-            "no scenario assertions implemented for {}",
+            "{} ({}) is verified by BDD steps, not by the direct runner; run \
+             `cargo xtask bdd --tags @{}`",
+            scenario.scenario_id,
+            scenario.ac_id.as_deref().unwrap_or("no AC"),
             scenario.scenario_id
         ),
     }
+}
+
+/// Acceptance criteria whose outcome the fixture-driven direct runner can
+/// actually verify. `test-ac` and the alpha gate use this capability registry
+/// instead of a per-release list: an AC is direct-qualified only if a real
+/// assertion exists for it here.
+#[must_use]
+pub fn direct_assertion_supported(ac_id: &str) -> bool {
+    matches!(
+        ac_id,
+        "AC-XK-SEC-INLINE-001"
+            | "AC-XK-SEC-INLINE-002"
+            | "AC-XK-SEC-REQUIRED-001"
+            | "AC-XK-SEC-REQUIRED-002"
+            | "AC-XK-TAXONOMY-001"
+            | "AC-XK-TAXONOMY-002"
+            | "AC-XK-DUPLICATES-001"
+            | "AC-XK-IXDS-001"
+            | "AC-XK-IXDS-002"
+            | "AC-XK-EXPORT-001"
+    )
 }
 
 /// Helper: Check validation report contains expected rule

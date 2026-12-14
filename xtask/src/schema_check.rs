@@ -35,13 +35,17 @@ pub(super) fn run() -> anyhow::Result<()> {
             "contracts/schemas/validation.report.v1.json",
             "artifacts/validation/validation.report.v1.json",
         ),
+        (
+            "contracts/schemas/sensor.report.v1.json",
+            "artifacts/sensor/sensor.report.v1.json",
+        ),
     ];
 
     for (schema_path, document_path) in checks {
         validate_document(&repo_root.join(schema_path), &repo_root.join(document_path))?;
     }
 
-    println!("schema-check: validated 7 artifact(s)");
+    println!("schema-check: validated {} artifact(s)", checks.len());
     Ok(())
 }
 
@@ -55,6 +59,17 @@ fn write_contract_artifacts() -> anyhow::Result<()> {
     super::impact(&["specs/features/workflow/bundle.feature".to_string()])?;
     super::test_ac("AC-XK-TAXONOMY-001")?;
     super::test_ac("AC-XK-IXDS-002")?;
+    // Producer-to-schema check for the sensor projection: the artifact is
+    // produced by the same function consumers call, not hand-written.
+    let receipt = xbrlkit_receipts::Receipt::new(
+        "scenario.run",
+        "sensor-contract-check",
+        xbrlkit_receipts::RunResult::Success,
+    );
+    super::write_json(
+        &super::repo_root().join("artifacts/sensor/sensor.report.v1.json"),
+        &xbrlkit_receipts::to_sensor_report("contract-check", &receipt),
+    )?;
     Ok(())
 }
 

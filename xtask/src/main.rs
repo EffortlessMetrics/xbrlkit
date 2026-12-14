@@ -157,6 +157,15 @@ fn test_ac(ac_id: &str) -> anyhow::Result<()> {
     if scenarios.is_empty() {
         anyhow::bail!("test-ac: selector matched no scenarios: {ac_id}");
     }
+    // Declared execution mode decides the runner. A BDD-owned scenario may not
+    // be executed (or reported) by the direct runner.
+    if let Some(scenario) = scenarios.iter().find(|scenario| scenario.is_bdd()) {
+        anyhow::bail!(
+            "test-ac: {} is declared execution=bdd; run `cargo xtask bdd --tags @{}`",
+            scenario.scenario_id,
+            scenario.scenario_id
+        );
+    }
 
     let mut scenario_receipt = Receipt::new("scenario.run", ac_id, RunResult::Success);
     for scenario in &scenarios {
@@ -572,14 +581,10 @@ fn select_matching_scenarios(grid: &FeatureGrid, selector: &str) -> Vec<Scenario
 }
 
 fn selector_matches(scenario: &ScenarioRecord, selector: &str) -> bool {
-    scenario.scenario_id == selector
-        || scenario.ac_id.as_deref() == Some(selector)
-        || scenario.req_id.as_deref() == Some(selector)
-        || format!("@{}", scenario.scenario_id) == selector
-        || scenario
-            .ac_id
-            .as_ref()
-            .is_some_and(|ac| format!("@{ac}") == selector)
+    // One selector implementation for every entry point. The `@` prefix is the
+    // tag form used by `bdd`; the contract owns id/AC/requirement matching.
+    scenario.matches_selector(selector)
+        || scenario.matches_selector(selector.trim_start_matches('@'))
 }
 
 fn normalize_repo_path(path: &str) -> String {
@@ -629,6 +634,7 @@ mod tests {
             allowed_edit_roots: vec!["specs/features/workflow".to_string(), "xtask".to_string()],
             suite: Some("synthetic".to_string()),
             speed: Some("fast".to_string()),
+            execution: None,
         }
     }
 

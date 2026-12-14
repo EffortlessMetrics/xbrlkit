@@ -11,6 +11,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec
@@ -24,6 +25,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec
@@ -37,6 +39,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec
@@ -50,6 +53,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec
@@ -63,6 +67,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec
@@ -76,6 +81,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec
@@ -89,6 +95,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec
@@ -102,6 +109,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec
@@ -115,6 +123,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec
@@ -128,6 +137,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec
@@ -141,6 +151,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec
@@ -154,6 +165,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec
@@ -167,6 +179,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec
@@ -180,6 +193,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec
@@ -193,6 +207,7 @@ scenarios:
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast
+    execution: bdd
     allowed_edit_roots:
       - crates/validation-run
       - specs/features/sec

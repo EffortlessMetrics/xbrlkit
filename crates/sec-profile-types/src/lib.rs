@@ -97,8 +97,13 @@ pub fn load_profile_from_strs(
     profile.accepted_taxonomies = parse_yaml(files.accepted_taxonomies_yaml, profile_id)?;
     profile.standard_taxonomy_uris =
         extract_attribute_values(files.edgartaxonomies_xml, "namespace");
-    profile.required_facts = parse_yaml::<RequiredFactsFile>(files.required_facts_yaml, profile_id)
-        .map_or_default(|f| f.required_facts);
+    profile.required_facts = if files.required_facts_yaml.trim().is_empty() {
+        // The file is optional; absence (or an empty file) means no required
+        // facts. Malformed content is still an error.
+        Vec::new()
+    } else {
+        parse_yaml::<RequiredFactsFile>(files.required_facts_yaml, profile_id)?.required_facts
+    };
     Ok(profile)
 }
 
@@ -107,7 +112,9 @@ pub fn load_profile_from_strs(
 /// # Errors
 ///
 /// Returns an error if the profile, inline-rules, accepted-taxonomies, or
-/// standard-taxonomy files cannot be read or parsed.
+/// standard-taxonomy files cannot be read or parsed. `required_facts.yaml` is
+/// optional: a profile without it yields an empty required-facts list, and
+/// other read failures still error.
 pub fn load_profile_from_workspace(root: &Path, profile_id: &str) -> anyhow::Result<ProfilePack> {
     let profile_dir = profile_dir(root, profile_id);
     let read = |name: &str| {
@@ -118,7 +125,15 @@ pub fn load_profile_from_workspace(root: &Path, profile_id: &str) -> anyhow::Res
     let inline_rules_yaml = read("inline_rules.yaml")?;
     let accepted_taxonomies_yaml = read("accepted_taxonomies.yaml")?;
     let edgartaxonomies_xml = read("edgartaxonomies.xml")?;
-    let required_facts_yaml = read("required_facts.yaml")?;
+    let required_facts_yaml = match std::fs::read_to_string(profile_dir.join("required_facts.yaml"))
+    {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("reading profile pack {profile_id} required_facts.yaml"));
+        }
+    };
     load_profile_from_strs(
         &ProfileFiles {
             profile_yaml: &profile_yaml,

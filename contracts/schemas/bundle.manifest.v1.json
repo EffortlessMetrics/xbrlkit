@@ -42,7 +42,12 @@
           "items": { "type": "string" }
         },
         "suite": { "type": ["string", "null"] },
-        "speed": { "type": ["string", "null"] }
+        "speed": { "type": ["string", "null"] },
+        "execution": {
+          "type": ["string", "null"],
+          "enum": ["direct", "bdd", null],
+          "description": "Declared runner: direct (fixture-driven test-ac) or bdd (Gherkin steps)."
+        }
       },
       "required": [
         "scenario_id",
@@ -58,7 +63,8 @@
         "receipts",
         "allowed_edit_roots",
         "suite",
-        "speed"
+        "speed",
+        "execution"
       ]
     }
   }

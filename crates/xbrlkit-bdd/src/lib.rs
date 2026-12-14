@@ -71,6 +71,25 @@ pub fn run(repo_root: &Path, grid: &FeatureGrid, tag: &str) -> anyhow::Result<Bd
     Ok(BddRun { selected, receipt })
 }
 
+/// Scenario IDs selected by a feature tag, without executing them.
+///
+/// Used by the alpha gate to derive its acceptance-criterion set from the
+/// compiled scenario metadata instead of a hand-maintained list.
+///
+/// # Errors
+/// Returns an error when the feature files cannot be parsed.
+pub fn selected_scenario_ids(
+    repo_root: &Path,
+    grid: &FeatureGrid,
+    tag: &str,
+) -> anyhow::Result<Vec<String>> {
+    let parsed = parse_feature_scenarios(repo_root)?;
+    let selected = select_by_tag(grid, &parsed, tag);
+    Ok(selected
+        .into_iter()
+        .map(|scenario| scenario.scenario_id)
+        .collect())
+}
 fn select_by_tag(grid: &FeatureGrid, parsed: &[ParsedScenario], tag: &str) -> Vec<ScenarioRecord> {
     let selected_ids = parsed
         .iter()
