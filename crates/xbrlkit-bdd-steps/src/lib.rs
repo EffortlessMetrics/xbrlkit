@@ -805,7 +805,9 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
 
     // Taxonomy loader Given steps
     if step.text == "the taxonomy loader is available" {
-        world.taxonomy_loader_context.loader = Some(taxonomy_loader::TaxonomyLoader::new());
+        // Normal acceptance never opens a socket, regardless of which Cargo
+        // features other workspace consumers enable.
+        world.taxonomy_loader_context.loader = Some(taxonomy_loader::TaxonomyLoader::offline());
         return Ok(true);
     }
 

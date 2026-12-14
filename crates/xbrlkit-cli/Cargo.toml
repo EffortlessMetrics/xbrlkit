@@ -25,7 +25,7 @@ xbrlkit-profiles.workspace = true
 xbrlkit-validation.workspace = true
 xbrlkit-report-types.workspace = true
 xbrlkit-contexts.workspace = true
-taxonomy-loader.workspace = true
+taxonomy-loader = { workspace = true, features = ["http"] }
 xbrlkit-taxonomy-types.workspace = true
 
 [lints]

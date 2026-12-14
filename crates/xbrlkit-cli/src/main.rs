@@ -15,6 +15,11 @@ use xbrlkit_validation::validate_html_members;
 #[command(name = "xbrlkit")]
 #[command(about = "Scenario-driven XBRL / EDGAR workspace CLI")]
 struct Cli {
+    /// Load profile packs from this directory tree instead of the packaged
+    /// snapshot. Without it the binary always uses its packaged profile, so an
+    /// installed CLI never depends on its build checkout.
+    #[arg(long, global = true, value_name = "DIR")]
+    profile_root: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
@@ -50,18 +55,23 @@ enum Command {
         entrypoint: String,
         #[arg(long)]
         json: bool,
+        /// Allow the loader to fetch a remote taxonomy. Without this flag
+        /// inspection is offline: local paths, cache and packaged content only.
+        #[arg(long)]
+        allow_network: bool,
     },
 }
 
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    let profile_root = cli.profile_root.as_deref();
     let exit_code = match cli.command {
         Command::ValidateFixture {
             profile,
             json,
             files,
         } => {
-            let profile = load_profile(&profile)?;
+            let profile = load_profile(&profile, profile_root)?;
             let mut owned = Vec::<(String, String)>::new();
             for path in files {
                 let html = xbrlkit_cli::corpus::read_to_string(&path)?;
@@ -87,7 +97,7 @@ fn main() -> anyhow::Result<()> {
             exit_code_from_findings(&run.report.findings)
         }
         Command::DescribeProfile { profile, json } => {
-            let profile = load_profile(&profile)?;
+            let profile = load_profile(&profile, profile_root)?;
             if json {
                 println!(
                     "{}",
@@ -141,8 +151,17 @@ fn main() -> anyhow::Result<()> {
                 }
             }
         }
-        Command::InspectTaxonomy { entrypoint, json } => {
-            match taxonomy_loader::load_taxonomy(&entrypoint) {
+        Command::InspectTaxonomy {
+            entrypoint,
+            json,
+            allow_network,
+        } => {
+            let loader = if allow_network {
+                taxonomy_loader::TaxonomyLoader::new()
+            } else {
+                taxonomy_loader::TaxonomyLoader::offline()
+            };
+            match loader.load(&entrypoint) {
                 Ok(taxonomy) => {
                     if json {
                         println!("{}", serde_json::to_string_pretty(&taxonomy).unwrap());
@@ -161,6 +180,7 @@ fn main() -> anyhow::Result<()> {
     std::process::exit(exit_code)
 }
 
+#[cfg(test)]
 fn workspace_root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -168,21 +188,22 @@ fn workspace_root() -> &'static Path {
         .expect("workspace root")
 }
 
-fn load_profile(profile_id: &str) -> anyhow::Result<ProfilePack> {
-    let workspace_dir = xbrlkit_profiles::profile_dir(workspace_root(), profile_id);
-    // Filesystem first: workspace checkouts and explicit profile directories
-    // keep working exactly as before.
-    if workspace_dir.join("profile.yaml").exists() {
-        return load_profile_from_workspace(workspace_root(), profile_id);
+fn load_profile(profile_id: &str, root: Option<&Path>) -> anyhow::Result<ProfilePack> {
+    // Precedence: an explicit `--profile-root` wins; otherwise the packaged
+    // snapshot is used. The build checkout is never consulted implicitly.
+    if let Some(root) = root {
+        let profile_dir = xbrlkit_profiles::profile_dir(root, profile_id);
+        if !profile_dir.join("profile.yaml").exists() {
+            anyhow::bail!(
+                "profile pack {profile_id} not found under {}",
+                root.display()
+            );
+        }
+        return load_profile_from_workspace(root, profile_id)
+            .with_context(|| format!("loading profile pack {profile_id} from {}", root.display()));
     }
-    // Installed environment: the binary runs outside any workspace checkout,
-    // so fall back to the profile snapshot packaged inside this crate.
     load_embedded_profile(profile_id).with_context(|| {
-        format!(
-            "profile pack {profile_id} is not available outside a workspace checkout \
-             (no {} and no packaged snapshot)",
-            workspace_dir.display()
-        )
+        format!("profile pack {profile_id} has no packaged snapshot (use --profile-root)")
     })
 }
 

@@ -1896,9 +1896,11 @@ name = "xbrlkit-rs"
 version = "0.1.0-alpha.3"
 dependencies = [
  "serde_json",
+ "xbrlkit-contexts",
  "xbrlkit-profiles",
  "xbrlkit-receipts",
  "xbrlkit-report-types",
+ "xbrlkit-taxonomy-types",
  "xbrlkit-validation",
 ]
 

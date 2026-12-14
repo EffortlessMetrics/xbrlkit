@@ -24,15 +24,19 @@ pub use xbrlkit_taxonomy_types::{Dimension, Domain, Hypercube};
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+#[cfg(feature = "http")]
 use std::time::Duration;
 
 /// Default timeout for HTTP requests (30 seconds).
+#[cfg(feature = "http")]
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Maximum taxonomy document size accepted from a remote host (10 MiB).
+#[cfg(feature = "http")]
 const MAX_REMOTE_BYTES: usize = 10 * 1024 * 1024;
 
 /// Maximum HTTP redirects followed for a taxonomy fetch.
+#[cfg(feature = "http")]
 const MAX_REDIRECTS: usize = 5;
 
 /// Returns true for loopback, private, link-local, CGNAT, reserved, or
@@ -86,9 +90,11 @@ fn is_non_public_ip(ip: std::net::IpAddr) -> bool {
 /// resolver closes that window: a private address can never be handed to the
 /// connector, no matter when the records change. Resolution failure (or zero
 /// public addresses) fails closed.
+#[cfg(feature = "http")]
 #[derive(Debug, Default)]
 struct PublicOnlyResolver;
 
+#[cfg(feature = "http")]
 impl reqwest::dns::Resolve for PublicOnlyResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         let host = name.as_str().to_owned();
@@ -219,11 +225,13 @@ trait HttpTransport: std::fmt::Debug + Send + Sync {
     fn fetch(&self, url: &str) -> Result<HttpResponse, String>;
 }
 
+#[cfg(feature = "http")]
 #[derive(Debug, Clone)]
 struct ReqwestTransport {
     client: reqwest::blocking::Client,
 }
 
+#[cfg(feature = "http")]
 impl HttpTransport for ReqwestTransport {
     fn fetch(&self, url: &str) -> Result<HttpResponse, String> {
         let response = self.client.get(url).send().map_err(|e| e.to_string())?;
@@ -274,6 +282,9 @@ pub struct TaxonomyLoader {
     loaded_schemas: std::cell::RefCell<HashSet<String>>,
     offline_contents: Option<HashMap<String, String>>,
     http_transport: Option<std::sync::Arc<dyn HttpTransport>>,
+    /// Runtime network policy: when true, URL fetches fail instead of
+    /// opening a socket (cache and offline content still resolve).
+    offline: bool,
 }
 
 impl Default for TaxonomyLoader {
@@ -293,6 +304,7 @@ impl TaxonomyLoader {
             loaded_schemas: std::cell::RefCell::new(HashSet::new()),
             offline_contents: None,
             http_transport: None,
+            offline: false,
         }
     }
 
@@ -330,6 +342,20 @@ impl TaxonomyLoader {
             loaded_schemas: std::cell::RefCell::new(HashSet::new()),
             offline_contents,
             http_transport,
+            offline: false,
+        }
+    }
+
+    /// Creates a loader that never opens a network connection.
+    ///
+    /// Local paths, the cache and deterministic offline content still resolve;
+    /// any other URL fails with an explicit offline-policy error.
+    #[must_use]
+    pub fn offline() -> Self {
+        Self {
+            offline: true,
+            http_transport: None,
+            ..Self::new()
         }
     }
 
@@ -346,6 +372,7 @@ impl TaxonomyLoader {
     }
 
     /// Builds the HTTP transport with proper configuration.
+    #[cfg(feature = "http")]
     fn build_http_transport() -> Option<std::sync::Arc<dyn HttpTransport>> {
         reqwest::blocking::Client::builder()
             .timeout(HTTP_TIMEOUT)
@@ -377,6 +404,12 @@ impl TaxonomyLoader {
                 std::sync::Arc::new(ReqwestTransport { client })
                     as std::sync::Arc<dyn HttpTransport>
             })
+    }
+
+    /// Builds no transport when the http feature is disabled.
+    #[cfg(not(feature = "http"))]
+    fn build_http_transport() -> Option<std::sync::Arc<dyn HttpTransport>> {
+        None
     }
 
     /// Loads a dimension taxonomy from an entrypoint.
@@ -486,6 +519,12 @@ impl TaxonomyLoader {
         }
 
         // Ensure we have an HTTP transport.
+        if self.offline {
+            return Err(TaxonomyLoaderError::HttpError(
+                url.to_string(),
+                "network access disabled by the offline policy".into(),
+            ));
+        }
         let transport = self
             .http_transport
             .clone()
@@ -540,6 +579,7 @@ impl TaxonomyLoader {
 
     /// Streams a response body into memory with a hard byte budget enforced
     /// during transfer (not after buffering).
+    #[cfg(feature = "http")]
     fn read_capped_body(
         mut response: reqwest::blocking::Response,
         url: &str,
@@ -687,6 +727,7 @@ mod tests {
             loaded_schemas: std::cell::RefCell::new(HashSet::new()),
             offline_contents: None,
             http_transport: Some(transport),
+            offline: false,
         }
     }
 
@@ -786,6 +827,7 @@ mod tests {
     /// Serves one HTTP response on loopback and returns its socket address.
     /// The response deliberately omits `Content-Length` (chunked framing) so
     /// the client cannot rely on the header fast path.
+    #[cfg(feature = "http")]
     fn serve_one_chunked_response(body: Vec<u8>) -> std::net::SocketAddr {
         use std::io::{Read, Write};
         let listener =
@@ -810,6 +852,7 @@ mod tests {
         addr
     }
 
+    #[cfg(feature = "http")]
     fn get_loopback_response(addr: std::net::SocketAddr) -> reqwest::blocking::Response {
         // Plain client with the default resolver: loopback is reachable here
         // because this bypasses `validate_remote_url` (which would reject it).
@@ -819,6 +862,7 @@ mod tests {
             .expect("loopback request in test")
     }
 
+    #[cfg(feature = "http")]
     #[test]
     fn test_read_capped_body_accepts_small_body() {
         let addr = serve_one_chunked_response(b"hello".to_vec());
@@ -828,6 +872,7 @@ mod tests {
         assert_eq!(body, b"hello");
     }
 
+    #[cfg(feature = "http")]
     #[test]
     fn test_read_capped_body_enforces_limit_during_transfer() {
         // 1 KiB served chunked with no Content-Length; cap is 16 bytes. A
@@ -1036,5 +1081,47 @@ mod tests {
             .filter(|(_, d)| d.members.contains_key("demo:ScenarioActualChildMember"))
             .count();
         assert_eq!(hosts, 1, "a member belongs to exactly one domain");
+    }
+
+    #[test]
+    fn offline_policy_refuses_network_but_serves_cache_and_content() {
+        let cache_dir = tempfile::tempdir().expect("temp cache dir");
+        let url = "https://example.com/offline/schema.xsd";
+        let fixture = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/synthetic/taxonomy/remote-01/schema.xsd"),
+        )
+        .expect("remote fixture");
+
+        // Deterministic content resolves without a socket and is cached.
+        let loader = TaxonomyLoader::with_cache_dir_and_offline_content(
+            cache_dir.path(),
+            url,
+            fixture.clone(),
+        );
+        let first = loader.load(url).expect("offline content load");
+        assert!(first.dimensions.contains_key("remote:RegionAxis"));
+
+        // A plain offline loader refuses the same URL instead of networking.
+        let offline = TaxonomyLoader::offline();
+        let error = offline
+            .load("https://example.com/not-cached.xsd")
+            .expect_err("offline policy must refuse a network fetch");
+        assert!(
+            matches!(error, TaxonomyLoaderError::HttpError(_, ref message)
+                if message.contains("offline policy")),
+            "expected offline-policy error, got {error:?}"
+        );
+
+        // Local paths still resolve under the offline policy.
+        let local = TaxonomyLoader::offline()
+            .load(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../fixtures/synthetic/taxonomy/standard-location-01/schema.xsd")
+                    .to_string_lossy()
+                    .as_ref(),
+            )
+            .expect("local load under offline policy");
+        assert!(local.dimensions.contains_key("demo:ScenarioAxis"));
     }
 }

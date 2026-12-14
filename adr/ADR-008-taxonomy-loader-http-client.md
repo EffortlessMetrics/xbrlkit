@@ -40,13 +40,36 @@ url = "2.5"
 ### Pattern
 
 The loader uses a hybrid approach:
-- **With cache**: `TaxonomyLoader::with_cache_dir()` builds the HTTP client up
-  front and caches fetched documents on disk.
-- **Without cache**: `TaxonomyLoader::new()` supports local files, and builds
-  the same guarded HTTP client on demand if given a remote URL. Remote
-  fetching is therefore available from both constructors; the SSRF guard
-  (`validate_remote_url` pre-flight, connect-time `PublicOnlyResolver`,
-  no ambient proxies, capped body reads) applies identically either way.
+- `TaxonomyLoader::new()` builds the HTTP transport on demand (only when the
+  `http` Cargo feature is enabled) for remote URLs; local files need no client.
+- `TaxonomyLoader::with_cache_dir()` adds the on-disk cache and uses the same
+  transport.
+- `TaxonomyLoader::offline()` never opens a socket: local paths, the cache and
+  deterministic offline content still resolve, and any other URL fails with an
+  explicit offline-policy error. Normal BDD/acceptance uses this policy
+  regardless of feature unification in the workspace.
+
+The SSRF guard (`validate_remote_url` pre-flight, connect-time
+`PublicOnlyResolver`, no ambient proxies, capped body reads) applies identically
+wherever the transport is built.
+
+### Capability and policy (updated 2026-12)
+
+Transport is a Cargo feature, not an ambient property:
+
+```toml
+[features]
+default = []
+http = ["dep:reqwest"]
+```
+
+A library consumer that does not enable `http` cannot reach the network at all;
+`fetch_url` reports `HTTP support is disabled (enable the \`http\` feature)`.
+The CLI enables the feature but requires `--allow-network` on `inspect-taxonomy`
+to use it, so an installed binary is offline by default. Runtime policy and
+build capability are separate facts: enabling the feature never by itself makes
+acceptance runs network-dependent.
+
 
 ### SSRF controls (added after the original decision)
 
@@ -204,6 +227,6 @@ let taxonomy = loader.load("/local/path/to/taxonomy.xsd")?;
 
 - The decision is already implemented; this ADR captures the rationale for future reference
 - Cache write failures are non-fatal: network fetch succeeds even if disk write fails
-- Remote fetching is available from both constructors and guarded identically;
-  the earlier "HTTP is opt-in via `with_cache_dir()`" framing no longer holds
-  since `fetch_url` builds the guarded client on demand
+- Remote fetching requires the `http` feature and is refused by the offline
+  policy (the default for acceptance and for the installed CLI without
+  `--allow-network`). The synchronous blocking architecture above is unchanged.

@@ -9,6 +9,9 @@ pub mod numeric;
 #[cfg(feature = "unit-rules")]
 pub mod unit;
 
+pub use completeness::validate_context_completeness;
+pub use dimensional::validate_fact_dimensions;
+
 use crate::dts::{build_dts, nonstandard_entry_points};
 use crate::duplicate::{DuplicateDisposition, classify};
 use crate::efm::{validate_inline_restrictions, validate_required_facts, validate_taxonomy_years};
@@ -289,16 +292,18 @@ pub fn validate_context_completeness_streaming(xbrl_xml: &str) -> Vec<Validation
     }
 }
 
-/// Returns whether streaming parser should be used for given content size.
+/// Returns true when the content size exceeds [`DEFAULT_STREAMING_THRESHOLD_MB`].
 ///
-/// Default threshold is 100MB to avoid excessive memory usage with DOM parsing.
-/// Overflow-safe: an unrepresentable threshold disables streaming instead of
-/// wrapping around to a tiny limit.
+/// Callers that already know their document size can use this to choose the
+/// streaming reader instead of the DOM parser.
 #[must_use]
-pub fn should_use_streaming(content_size_bytes: usize, threshold_mb: Option<usize>) -> bool {
-    let threshold = threshold_mb.unwrap_or(100);
-    streaming_threshold_bytes(threshold).is_some_and(|limit| content_size_bytes > limit)
+pub fn should_use_streaming(content_size_bytes: usize) -> bool {
+    streaming_threshold_bytes(DEFAULT_STREAMING_THRESHOLD_MB)
+        .is_some_and(|limit| content_size_bytes > limit)
 }
+
+/// Default size above which callers are advised to use the streaming reader.
+pub const DEFAULT_STREAMING_THRESHOLD_MB: usize = 100;
 
 fn streaming_threshold_bytes(threshold_mb: usize) -> Option<usize> {
     threshold_mb.checked_mul(1024)?.checked_mul(1024)
@@ -320,11 +325,9 @@ mod tests {
     }
 
     #[test]
-    fn should_use_streaming_respects_default_and_explicit_thresholds() {
-        assert!(super::should_use_streaming(101 * 1024 * 1024, None));
-        assert!(!super::should_use_streaming(100 * 1024 * 1024, None));
-        assert!(super::should_use_streaming(11 * 1024 * 1024, Some(10)));
-        assert!(!super::should_use_streaming(10 * 1024 * 1024, Some(10)));
-        assert!(!super::should_use_streaming(usize::MAX, Some(usize::MAX)));
+    fn should_use_streaming_uses_the_default_threshold() {
+        assert!(super::should_use_streaming(101 * 1024 * 1024));
+        assert!(!super::should_use_streaming(100 * 1024 * 1024));
+        assert!(!super::should_use_streaming(0));
     }
 }
