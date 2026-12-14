@@ -18,7 +18,9 @@ xbrlkit-profiles.workspace = true
 xbrlkit-contexts.workspace = true
 xbrlkit-taxonomy-types.workspace = true
 xbrlkit-validation.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 anyhow.workspace = true
 
 [lints]

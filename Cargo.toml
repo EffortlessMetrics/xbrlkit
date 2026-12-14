@@ -9,7 +9,6 @@ members = [
   "crates/xbrlkit-feature-grid",
   "crates/xbrlkit-bdd",
   "crates/xbrlkit-bdd-steps",
-  "crates/edgar-identity",
   "crates/ixhtml-scan",
   "crates/xbrl-contexts",
   "crates/validation-run",
@@ -40,7 +39,6 @@ serde_yaml = { package = "serde_yaml_ng", version = "0.10" }
 thiserror = "2.0.12"
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "sync"] }
 walkdir = "2.5.0"
-xbrlkit-edgar = { version = "0.1.0-alpha.4", path = "crates/edgar-identity" }
 xbrlkit-inline = { version = "0.1.0-alpha.4", path = "crates/ixhtml-scan" }
 xbrlkit-receipts = { version = "0.1.0-alpha.4", path = "crates/receipt-types" }
 scenario-contract = { package = "xbrlkit-scenario-contract", version = "0.1.0-alpha.4", path = "crates/scenario-contract" }

@@ -9,7 +9,8 @@ mod filing;
 mod identity;
 mod sgml;
 
-pub use attachments::{Attachment, FilingManifest, build_manifest};
-pub use filing::load_from_submission;
-pub use identity::FilingIdentity;
-pub use sgml::parse_identity;
+pub use attachments::Attachment;
+pub use identity::{
+    Document, FilingIdentity, FilingLoadError, FilingManifest, load_from_submission,
+    parse_documents, parse_identity,
+};

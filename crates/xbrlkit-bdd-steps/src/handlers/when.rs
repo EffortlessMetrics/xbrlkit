@@ -438,7 +438,8 @@ pub(crate) fn handle_when(
                 fixture_dir.display()
             )
         })?;
-        let (manifest, receipt) = xbrlkit_edgar::load_from_submission(&submission);
+        let (manifest, receipt) = xbrlkit_rs::load_from_submission(&submission)
+            .context("loading the filing submission failed")?;
         world.filing_manifest = Some(manifest);
         world.filing_receipt = Some(receipt);
         return Ok(true);
