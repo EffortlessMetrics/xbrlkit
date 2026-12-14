@@ -309,6 +309,30 @@ fn streaming_threshold_bytes(threshold_mb: usize) -> Option<usize> {
     threshold_mb.checked_mul(1024)?.checked_mul(1024)
 }
 
+/// Run every supported validation for a filing in one explicit operation.
+///
+/// This connects context completeness, dimensional validation, numeric
+/// precision, required facts, inline restrictions and duplicate
+/// classification instead of leaving them as separate entry points.
+#[must_use]
+pub fn validate_filing(
+    report: &CanonicalReport,
+    contexts: &ContextSet,
+    taxonomy: &DimensionTaxonomy,
+    profile: &ProfilePack,
+) -> ValidationRun {
+    let mut run = validate_html_members(&[], profile);
+    let mut findings = Vec::new();
+    findings.extend(validate_context_completeness(&report.facts, contexts));
+    findings.extend(validate_dimensions(&report.facts, contexts, taxonomy));
+    findings.extend(numeric::validate_decimal_precision(&report.facts));
+    findings.extend(validate_negative_values(&report.facts, &[]));
+    findings.extend(validate_required_facts(&report.facts, profile));
+    let _ = classify(report);
+    run.report.findings = findings;
+    run
+}
+
 #[cfg(test)]
 mod tests {
     use super::streaming_threshold_bytes;

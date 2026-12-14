@@ -20,3 +20,11 @@ pub use oim::to_json_value;
 pub use xbrlkit_contexts::{
     Context, ContextSet, DimensionMember, DimensionalContainer, EntityIdentifier, Period,
 };
+pub use xbrlkit_profiles::*;
+pub use xbrlkit_receipts::*;
+pub use xbrlkit_report_types::*;
+pub use xbrlkit_taxonomy_types::{
+    Dimension, DimensionTaxonomy, Domain, DomainMember, DtsDescriptor, Hypercube, NamespaceMapping,
+};
+pub use xbrlkit_validation::validate_filing;
+pub use xbrlkit_validation::*;
