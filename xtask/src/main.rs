@@ -151,7 +151,7 @@ fn impact(changed: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn test_ac(ac_id: &str) -> anyhow::Result<usize> {
+fn test_ac(ac_id: &str) -> anyhow::Result<Vec<String>> {
     let grid = load_grid()?;
     let scenarios = select_matching_scenarios(&grid, ac_id);
     if scenarios.is_empty() {
@@ -184,7 +184,10 @@ fn test_ac(ac_id: &str) -> anyhow::Result<usize> {
         scenarios.len(),
         ac_id
     );
-    Ok(scenarios.len())
+    Ok(scenarios
+        .iter()
+        .map(|scenario| scenario.scenario_id.clone())
+        .collect())
 }
 
 fn bdd(tag: &str) -> anyhow::Result<()> {

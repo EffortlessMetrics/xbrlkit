@@ -23,6 +23,7 @@ pub use xbrlkit_taxonomy_types::DimensionTaxonomy;
 pub use xbrlkit_taxonomy_types::{Dimension, Domain, Hypercube};
 
 use std::collections::{HashMap, HashSet};
+use std::net::ToSocketAddrs;
 use std::path::Path;
 use std::time::Duration;
 
@@ -105,9 +106,12 @@ impl reqwest::dns::Resolve for PublicOnlyResolver {
                     message,
                 ))
             };
-            // Resolution runs on a blocking pool task, never on the runtime
-            // thread, and the wait is bounded. A stalled lookup fails closed
-            // instead of pinning the connector's runtime.
+            // Resolution runs on the runtime's bounded blocking pool, never on
+            // the async runtime thread, and the caller stops waiting after the
+            // deadline. `getaddrinfo` itself is not cancellable, so the worker
+            // may finish later; the pool bounds concurrent workers and the
+            // deadline bounds how long a fetch can be held. Timeout fails the
+            // lookup closed.
             let lookup_host = host.clone();
             let lookup = tokio::task::spawn_blocking(move || {
                 (lookup_host.as_str(), 0_u16)
@@ -137,9 +141,59 @@ impl reqwest::dns::Resolve for PublicOnlyResolver {
 }
 
 /// Upper bound for any single DNS resolution performed by the loader.
+/// Upper bound for any single DNS resolution performed by the loader.
 const DNS_RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Fixed resolver worker count; lookups beyond this queue up rather than
+/// spawning unbounded threads when DNS stalls.
+const DNS_WORKERS: usize = 2;
+const DNS_QUEUE: usize = 32;
+
+type ResolveOutcome = std::io::Result<Vec<std::net::SocketAddr>>;
+type ResolveJob = (String, u16, std::sync::mpsc::Sender<ResolveOutcome>);
+
+/// Bounded resolver pool shared by all loaders in the process.
+///
+/// A stalled `getaddrinfo` cannot be cancelled portably, so the bound is on
+/// worker lifetime and queued work: two long-lived workers, a bounded queue,
+/// and a caller deadline. Once the queue is full, new lookups fail closed
+/// instead of accumulating threads.
+fn dns_pool() -> &'static std::sync::mpsc::SyncSender<ResolveJob> {
+    use std::sync::{Arc, Mutex, OnceLock};
+    static POOL: OnceLock<std::sync::mpsc::SyncSender<ResolveJob>> = OnceLock::new();
+    POOL.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<ResolveJob>(DNS_QUEUE);
+        let rx = Arc::new(Mutex::new(rx));
+        for _ in 0..DNS_WORKERS {
+            let rx = Arc::clone(&rx);
+            std::thread::spawn(move || {
+                loop {
+                    let job = {
+                        let guard = rx.lock().expect("dns queue mutex");
+                        guard.recv()
+                    };
+                    let Ok((host, port, respond)) = job else {
+                        return;
+                    };
+                    let outcome = (host.as_str(), port)
+                        .to_socket_addrs()
+                        .map(Iterator::collect::<Vec<_>>);
+                    let _ = respond.send(outcome);
+                }
+            });
+        }
+        tx
+    })
+}
+
+fn resolve_bounded(host: &str, port: u16, timeout: Duration) -> Option<ResolveOutcome> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    dns_pool().try_send((host.to_string(), port, tx)).ok()?;
+    rx.recv_timeout(timeout).ok()
+}
 
 /// Runs blocking work on a helper thread and gives up after `timeout`.
+/// Retained for deadline regression tests.
+#[cfg(test)]
 fn run_with_deadline<T: Send + 'static>(
     timeout: Duration,
     work: impl FnOnce() -> T + Send + 'static,
@@ -153,19 +207,13 @@ fn run_with_deadline<T: Send + 'static>(
 
 /// Returns true when DNS resolves `host` to any non-public address.
 ///
-/// Resolution failure or timeout is a rejection (fail closed): a stalled lookup
-/// must not let a fetch continue without the address check.
+/// Fail closed: resolution error, timeout and queue saturation are all treated
+/// as rejections, so a fetch never proceeds without a completed address check.
 fn resolves_to_non_public(host: &str, port: u16) -> bool {
-    use std::net::ToSocketAddrs;
-    let host = host.to_string();
-    run_with_deadline(DNS_RESOLVE_TIMEOUT, move || {
-        (host.as_str(), port)
-            .to_socket_addrs()
-            .map(|addrs| addrs.into_iter().collect::<Vec<_>>())
-    })
-    .is_none_or(|result| {
-        result.is_ok_and(|addrs| addrs.into_iter().any(|a| is_non_public_ip(a.ip())))
-    })
+    match resolve_bounded(host, port, DNS_RESOLVE_TIMEOUT) {
+        Some(Ok(addrs)) => addrs.iter().any(|addr| is_non_public_ip(addr.ip())),
+        Some(Err(_)) | None => true,
+    }
 }
 
 /// Validates a remote taxonomy URL before any network I/O (SSRF guard).
@@ -623,7 +671,13 @@ impl TaxonomyLoader {
             if let Some(ref cache_dir) = self.cache_dir {
                 let cache_path = Self::url_to_cache_path(url, cache_dir);
                 if let Err(e) = Self::write_to_cache(&content, &cache_path) {
-                    eprintln!("Warning: Failed to write cache for {url}: {e}");
+                    eprintln!(
+                        "Warning: Failed to write cache for {}: {e}",
+                        url.parse::<url::Url>().map_or_else(
+                            |_| "<invalid url>".to_string(),
+                            |parsed| redacted_url(&parsed)
+                        )
+                    );
                 }
             }
             return Ok(content);
@@ -649,20 +703,21 @@ impl TaxonomyLoader {
             .or_else(Self::build_http_transport)
             .ok_or_else(|| {
                 TaxonomyLoaderError::HttpError(
-                    url.to_string(),
-                    "Failed to build HTTP client".into(),
+                    safe_url.clone(),
+                    "HTTP support is disabled (enable the `http` feature)".into(),
                 )
             })?;
 
         // Fetch content via the configured transport (or its test double).
-        let response = transport
-            .fetch(url)
-            .map_err(|e| TaxonomyLoaderError::HttpError(safe_url.clone(), e))?;
+        // Transport messages can embed the raw URL; scrub it before surfacing.
+        let response = transport.fetch(url).map_err(|error| {
+            TaxonomyLoaderError::HttpError(safe_url.clone(), error.replace(url, &safe_url))
+        })?;
 
         // Check for HTTP errors
         if !response.is_success() {
             return Err(TaxonomyLoaderError::HttpError(
-                url.to_string(),
+                safe_url.clone(),
                 format!("HTTP {}", response.status_text),
             ));
         }
@@ -675,8 +730,8 @@ impl TaxonomyLoader {
         if let Some(ref cache_dir) = self.cache_dir {
             let cache_path = Self::url_to_cache_path(url, cache_dir);
             if let Err(e) = Self::write_to_cache(&content, &cache_path) {
-                // Cache write failure is non-fatal, just log it
-                eprintln!("Warning: Failed to write cache for {url}: {e}");
+                // Cache write failure is non-fatal, just log it (redacted URL).
+                eprintln!("Warning: Failed to write cache for {safe_url}: {e}");
             }
         }
 
@@ -734,16 +789,20 @@ impl TaxonomyLoader {
         // transfer instead of completing into an oversized buffer. reqwest
         // wraps the writer error in its own decode error, so the quota flag
         // (not the message) identifies the cause deterministically.
+        let safe_url = url.parse::<url::Url>().map_or_else(
+            |_| "<invalid url>".to_string(),
+            |parsed| redacted_url(&parsed),
+        );
         match response.copy_to(&mut sink) {
             Err(_) if exceeded.get() => {
                 return Err(TaxonomyLoaderError::HttpError(
-                    url.to_string(),
+                    safe_url.clone(),
                     format!("response exceeds {cap} byte limit"),
                 ));
             }
             Err(e) => {
                 return Err(TaxonomyLoaderError::HttpError(
-                    url.to_string(),
+                    safe_url.clone(),
                     e.to_string(),
                 ));
             }
@@ -751,7 +810,7 @@ impl TaxonomyLoader {
         }
         if sink.buf.len() > cap {
             return Err(TaxonomyLoaderError::HttpError(
-                url.to_string(),
+                safe_url,
                 format!("response exceeds {cap} byte limit"),
             ));
         }
