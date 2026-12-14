@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 0.1.0-alpha.4 - 2026-12-14 (published)
+
+- Expanded-name identity: `ExpandedName` in `xbrlkit-report-types`; schema, definition-linkbase locators (resolved against actual element IDs) and instance context dimension/member QNames share canonical `{uri}local` identity. Dimensional names in taxonomy/contexts are canonical keys; unresolved prefixes stay `?prefix:local`.
+- Fallible export: `export_json` returns `Result`; `export_json_to(writer)` propagates write/flush failures; CLI stdout errors propagate.
+- Loader: single bounded process-wide resolver service for preflight and connect-time DNS (fail-closed deadlines, bounded queue/workers), no DNS on HTTP-disabled/offline paths, redacted diagnostics.
+- Contracts: `sensor.report.v1` requires `sensor_id`/`inner_receipt` and validates artifacts/null hashes/notes with a negative control.
+- Scenario contract: explicit `direct|bdd` modes, compiled lifecycle tags, authoritative selection and exact mode-specific executed-ID proof.
+- Package readiness: metadata-driven validation of the 11/7 sets, release metadata and dependency closure.
+- Harness: BDD phase-module decomposition with cohort/individual/repeat isolation regression.
 ### 0.1.0-alpha.3 - 2026-12-14 (published)
 
 - Toolchain baseline moved to Rust stable **1.100.1** (MSRV, clippy policy, CI,
