@@ -62,7 +62,7 @@ fn main() -> anyhow::Result<()> {
         }
         Command::Bundle { selector } => bundle(&selector),
         Command::Impact { changed } => impact(&changed),
-        Command::TestAc { ac_id } => test_ac(&ac_id),
+        Command::TestAc { ac_id } => test_ac(&ac_id).map(|_| ()),
         Command::SchemaCheck => schema_check::run(),
         Command::AlphaCheck => alpha_check::run(),
         Command::PackageCheck => package_check(),
@@ -151,7 +151,7 @@ fn impact(changed: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn test_ac(ac_id: &str) -> anyhow::Result<()> {
+fn test_ac(ac_id: &str) -> anyhow::Result<usize> {
     let grid = load_grid()?;
     let scenarios = select_matching_scenarios(&grid, ac_id);
     if scenarios.is_empty() {
@@ -184,7 +184,7 @@ fn test_ac(ac_id: &str) -> anyhow::Result<()> {
         scenarios.len(),
         ac_id
     );
-    Ok(())
+    Ok(scenarios.len())
 }
 
 fn bdd(tag: &str) -> anyhow::Result<()> {
