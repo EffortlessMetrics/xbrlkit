@@ -2,6 +2,23 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Sanitizes a value for use as a rule-ID component: ASCII alphanumerics
+/// are uppercased, everything else becomes `_`. Shared so rule families
+/// cannot drift apart with private duplicates.
+#[must_use]
+pub fn sanitize_rule_id_component(value: &str) -> String {
+    value
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() {
+                ch.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Fact {
     pub concept: String,

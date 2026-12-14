@@ -70,9 +70,21 @@ INTEGRATED (commit: taxonomy hardening train, lib core).
 
 _To be filled from lane report._
 
-### Lane D — rules/validation/dimensional chain
+### Lane D - rules/validation/dimensional chain
 
-_To be filled from lane report._
+INTEGRATED 2026-12-14 (commit: dimensional refactor train).
+- Chain #395 -> #422 -> #424 -> #425 -> #494 landed as one squashed
+  concept in constructor style: findings.rs (5 helpers), validate.rs
+  (context/member validation), typed_values.rs (validators), result.rs
+  (aggregation), tests.rs (moved + imports). #344's `ok_or_else` fix
+  baked in (no contains_key + unwrap pair); #384 Gregorian calendar
+  validation (is_valid_iso_date/days_in_month/is_leap_year) + 4 tests;
+  #426 handlers NOT in this train (BDD seam, separate).
+- #360 share sanitize helper: `sanitize_rule_id_component` in
+  xbrl-report-types, privates removed from efm-rules + numeric-rules.
+  #427 (new xbrlkit-utils crate) rejected: contradicts crate reduction.
+- 22 dimensional-rules tests green (17 moved + #344 test + 3 calendar
+  tests + descendant test).
 
 ### Lane E - dependencies/CI/docs (dep slice)
 
