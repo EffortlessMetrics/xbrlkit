@@ -1,5 +1,5 @@
 [package]
-name = "xbrlkit-validation-run"
+name = "xbrlkit-validation"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,20 +11,22 @@ description.workspace = true
 [lib]
 path = "src/lib.rs"
 
+[features]
+default = []
+# Dormant unit-consistency rules. Kept opt-in so default validation does not
+# activate them or gain their regex dependency.
+unit-rules = ["dep:regex"]
+
 [dependencies]
 xbrlkit-receipts.workspace = true
 xbrlkit-profiles.workspace = true
 xbrlkit-inline.workspace = true
-efm-rules.workspace = true
-duplicate-facts.workspace = true
 xbrlkit-report-types.workspace = true
-numeric-rules.workspace = true
 xbrlkit-contexts.workspace = true
-taxonomy-dts.workspace = true
 xbrlkit-taxonomy-types.workspace = true
-dimensional-rules.workspace = true
 xbrlkit-stream.workspace = true
 anyhow = "1.0"
+regex = { version = "1.10", optional = true }
 
 [lints]
 workspace = true

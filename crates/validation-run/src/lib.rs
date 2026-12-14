@@ -1,9 +1,18 @@
 //! Main validation orchestrator.
 
-use duplicate_facts::{DuplicateDisposition, classify};
-use efm_rules::{validate_inline_restrictions, validate_required_facts, validate_taxonomy_years};
-use numeric_rules::validate_negative_values;
-use taxonomy_dts::{build_dts, nonstandard_entry_points};
+pub mod completeness;
+pub mod dimensional;
+pub mod dts;
+pub mod duplicate;
+pub mod efm;
+pub mod numeric;
+#[cfg(feature = "unit-rules")]
+pub mod unit;
+
+use crate::dts::{build_dts, nonstandard_entry_points};
+use crate::duplicate::{DuplicateDisposition, classify};
+use crate::efm::{validate_inline_restrictions, validate_required_facts, validate_taxonomy_years};
+use crate::numeric::validate_negative_values;
 use xbrlkit_contexts::{ContextSet, parse_contexts};
 use xbrlkit_inline::assemble;
 use xbrlkit_profiles::ProfilePack;
@@ -194,7 +203,7 @@ pub fn validate_dimensions(
     context_set: &ContextSet,
     dim_taxonomy: &DimensionTaxonomy,
 ) -> Vec<ValidationFinding> {
-    use dimensional_rules::validate_fact_dimensions;
+    use crate::dimensional::validate_fact_dimensions;
 
     let results = validate_fact_dimensions(facts, context_set, dim_taxonomy);
     let mut findings = Vec::new();

@@ -1,6 +1,6 @@
-//! Minimal SGML/header parsing.
+//! Minimal SGML header parsing (folded from the former `xbrlkit-edgar-sgml`).
 
-use edgar_identity::FilingIdentity;
+use crate::FilingIdentity;
 
 #[must_use]
 pub fn parse_identity(input: &str) -> FilingIdentity {

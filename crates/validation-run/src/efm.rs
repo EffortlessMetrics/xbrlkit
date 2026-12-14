@@ -1,6 +1,6 @@
 //! SEC profile rule checks.
 
-use taxonomy_dts::mixed_taxonomy_years;
+use crate::dts::mixed_taxonomy_years;
 use xbrlkit_inline::scan_inline_fragments;
 use xbrlkit_profiles::ProfilePack;
 use xbrlkit_report_types::ValidationFinding;

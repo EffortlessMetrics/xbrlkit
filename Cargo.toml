@@ -10,23 +10,13 @@ members = [
   "crates/xbrlkit-bdd",
   "crates/xbrlkit-bdd-steps",
   "crates/edgar-identity",
-  "crates/edgar-sgml",
-  "crates/edgar-attachments",
   "crates/ixhtml-scan",
   "crates/xbrl-contexts",
-  "crates/duplicate-facts",
-  "crates/taxonomy-dts",
-  "crates/efm-rules",
-  "crates/filing-load",
   "crates/validation-run",
   "crates/xbrlkit-core",
   "crates/xbrlkit-cli",
   "xtask",
   "crates/taxonomy-dimensions",
-  "crates/dimensional-rules",
-  "crates/numeric-rules",
-  "crates/unit-rules",
-  "crates/context-completeness",
   "crates/taxonomy-loader",
   "crates/xbrl-stream",
 ]
@@ -50,25 +40,15 @@ serde_yaml = { package = "serde_yaml_ng", version = "0.10" }
 thiserror = "2.0.12"
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "sync"] }
 walkdir = "2.5.0"
-context-completeness = { package = "xbrlkit-context-completeness", version = "0.1.0-alpha.3", path = "crates/context-completeness" }
-dimensional-rules = { package = "xbrlkit-dimensional-rules", version = "0.1.0-alpha.3", path = "crates/dimensional-rules" }
-duplicate-facts = { package = "xbrlkit-duplicate-facts", version = "0.1.0-alpha.3", path = "crates/duplicate-facts" }
-edgar-attachments = { package = "xbrlkit-edgar-attachments", version = "0.1.0-alpha.3", path = "crates/edgar-attachments" }
-edgar-identity = { package = "xbrlkit-edgar-identity", version = "0.1.0-alpha.3", path = "crates/edgar-identity" }
-edgar-sgml = { package = "xbrlkit-edgar-sgml", version = "0.1.0-alpha.3", path = "crates/edgar-sgml" }
-efm-rules = { package = "xbrlkit-efm-rules", version = "0.1.0-alpha.3", path = "crates/efm-rules" }
-filing-load = { package = "xbrlkit-filing-load", version = "0.1.0-alpha.3", path = "crates/filing-load" }
+xbrlkit-edgar = { version = "0.1.0-alpha.3", path = "crates/edgar-identity" }
 xbrlkit-inline = { version = "0.1.0-alpha.3", path = "crates/ixhtml-scan" }
-numeric-rules = { package = "xbrlkit-numeric-rules", version = "0.1.0-alpha.3", path = "crates/numeric-rules" }
 xbrlkit-receipts = { version = "0.1.0-alpha.3", path = "crates/receipt-types" }
 scenario-contract = { package = "xbrlkit-scenario-contract", version = "0.1.0-alpha.3", path = "crates/scenario-contract" }
 scenario-runner = { package = "xbrlkit-scenario-runner", version = "0.1.0-alpha.3", path = "crates/scenario-runner" }
 xbrlkit-profiles = { version = "0.1.0-alpha.3", path = "crates/sec-profile-types" }
 xbrlkit-taxonomy-types = { version = "0.1.0-alpha.3", path = "crates/taxonomy-dimensions" }
-taxonomy-dts = { package = "xbrlkit-taxonomy-dts", version = "0.1.0-alpha.3", path = "crates/taxonomy-dts" }
 taxonomy-loader = { package = "xbrlkit-taxonomy-loader", version = "0.1.0-alpha.3", path = "crates/taxonomy-loader" }
-unit-rules = { package = "xbrlkit-unit-rules", version = "0.1.0-alpha.3", path = "crates/unit-rules" }
-validation-run = { package = "xbrlkit-validation-run", version = "0.1.0-alpha.3", path = "crates/validation-run" }
+xbrlkit-validation = { version = "0.1.0-alpha.3", path = "crates/validation-run" }
 xbrlkit-contexts = { version = "0.1.0-alpha.3", path = "crates/xbrl-contexts" }
 xbrlkit-report-types = { version = "0.1.0-alpha.3", path = "crates/xbrl-report-types" }
 xbrlkit-stream = { version = "0.1.0-alpha.3", path = "crates/xbrl-stream" }

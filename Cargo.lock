@@ -1797,13 +1797,9 @@ dependencies = [
  "anyhow",
  "serde_json",
  "walkdir",
- "xbrlkit-context-completeness",
  "xbrlkit-contexts",
- "xbrlkit-dimensional-rules",
- "xbrlkit-edgar-attachments",
+ "xbrlkit-edgar",
  "xbrlkit-feature-grid",
- "xbrlkit-filing-load",
- "xbrlkit-numeric-rules",
  "xbrlkit-profiles",
  "xbrlkit-receipts",
  "xbrlkit-report-types",
@@ -1812,6 +1808,7 @@ dependencies = [
  "xbrlkit-stream",
  "xbrlkit-taxonomy-loader",
  "xbrlkit-taxonomy-types",
+ "xbrlkit-validation",
 ]
 
 [[package]]
@@ -1828,15 +1825,7 @@ dependencies = [
  "xbrlkit-rs",
  "xbrlkit-taxonomy-loader",
  "xbrlkit-taxonomy-types",
- "xbrlkit-validation-run",
-]
-
-[[package]]
-name = "xbrlkit-context-completeness"
-version = "0.1.0-alpha.3"
-dependencies = [
- "xbrlkit-contexts",
- "xbrlkit-report-types",
+ "xbrlkit-validation",
 ]
 
 [[package]]
@@ -1849,51 +1838,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "xbrlkit-dimensional-rules"
-version = "0.1.0-alpha.3"
-dependencies = [
- "xbrlkit-contexts",
- "xbrlkit-report-types",
- "xbrlkit-taxonomy-types",
-]
-
-[[package]]
-name = "xbrlkit-duplicate-facts"
-version = "0.1.0-alpha.3"
-dependencies = [
- "xbrlkit-report-types",
-]
-
-[[package]]
-name = "xbrlkit-edgar-attachments"
+name = "xbrlkit-edgar"
 version = "0.1.0-alpha.3"
 dependencies = [
  "serde",
- "xbrlkit-edgar-identity",
-]
-
-[[package]]
-name = "xbrlkit-edgar-identity"
-version = "0.1.0-alpha.3"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "xbrlkit-edgar-sgml"
-version = "0.1.0-alpha.3"
-dependencies = [
- "xbrlkit-edgar-identity",
-]
-
-[[package]]
-name = "xbrlkit-efm-rules"
-version = "0.1.0-alpha.3"
-dependencies = [
- "xbrlkit-inline",
- "xbrlkit-profiles",
- "xbrlkit-report-types",
- "xbrlkit-taxonomy-dts",
+ "xbrlkit-receipts",
 ]
 
 [[package]]
@@ -1909,26 +1858,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "xbrlkit-filing-load"
-version = "0.1.0-alpha.3"
-dependencies = [
- "xbrlkit-edgar-attachments",
- "xbrlkit-edgar-sgml",
- "xbrlkit-receipts",
-]
-
-[[package]]
 name = "xbrlkit-inline"
 version = "0.1.0-alpha.3"
 dependencies = [
  "serde",
- "xbrlkit-report-types",
-]
-
-[[package]]
-name = "xbrlkit-numeric-rules"
-version = "0.1.0-alpha.3"
-dependencies = [
  "xbrlkit-report-types",
 ]
 
@@ -1965,7 +1898,7 @@ dependencies = [
  "xbrlkit-profiles",
  "xbrlkit-receipts",
  "xbrlkit-report-types",
- "xbrlkit-validation-run",
+ "xbrlkit-validation",
 ]
 
 [[package]]
@@ -1988,7 +1921,7 @@ dependencies = [
  "xbrlkit-report-types",
  "xbrlkit-rs",
  "xbrlkit-scenario-contract",
- "xbrlkit-validation-run",
+ "xbrlkit-validation",
 ]
 
 [[package]]
@@ -1998,14 +1931,6 @@ dependencies = [
  "anyhow",
  "quick-xml",
  "thiserror",
-]
-
-[[package]]
-name = "xbrlkit-taxonomy-dts"
-version = "0.1.0-alpha.3"
-dependencies = [
- "xbrlkit-profiles",
- "xbrlkit-taxonomy-types",
 ]
 
 [[package]]
@@ -2032,30 +1957,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "xbrlkit-unit-rules"
-version = "0.1.0-alpha.3"
-dependencies = [
- "regex",
- "xbrlkit-profiles",
- "xbrlkit-report-types",
-]
-
-[[package]]
-name = "xbrlkit-validation-run"
+name = "xbrlkit-validation"
 version = "0.1.0-alpha.3"
 dependencies = [
  "anyhow",
+ "regex",
  "xbrlkit-contexts",
- "xbrlkit-dimensional-rules",
- "xbrlkit-duplicate-facts",
- "xbrlkit-efm-rules",
  "xbrlkit-inline",
- "xbrlkit-numeric-rules",
  "xbrlkit-profiles",
  "xbrlkit-receipts",
  "xbrlkit-report-types",
  "xbrlkit-stream",
- "xbrlkit-taxonomy-dts",
  "xbrlkit-taxonomy-types",
 ]
 

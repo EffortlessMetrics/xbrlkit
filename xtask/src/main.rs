@@ -215,7 +215,11 @@ fn package_check() -> anyhow::Result<()> {
     for package in &packages {
         run_cargo_package(package)?;
     }
-    println!("package-check: packaged {} crate(s)", packages.len());
+    println!(
+        "package-check: inventoried {} crate archive(s) with cargo package --list; \
+         archive build/verification is the publish dry-run",
+        packages.len()
+    );
     Ok(())
 }
 

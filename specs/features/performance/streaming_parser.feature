@@ -8,7 +8,7 @@ Feature: Streaming Parser for Large Files
   So that I can process 100MB+ files efficiently
 
   Background:
-    Given the xbrl-stream crate is available
+    Given the xbrlkit-stream crate is available
 
   @streaming @memory @SCN-XK-STREAM-001 @AC-XK-STREAM-001
   Scenario: SCN-XK-STREAM-001 — Stream parse a large XBRL file

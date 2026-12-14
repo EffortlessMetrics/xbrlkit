@@ -1,7 +1,7 @@
-//! Filing load use case.
+//! Filing load use case (folded from the former `xbrlkit-filing-load`).
 
-use edgar_attachments::{Attachment, FilingManifest, build_manifest};
-use edgar_sgml::parse_identity;
+use crate::attachments::{Attachment, FilingManifest, build_manifest};
+use crate::sgml::parse_identity;
 use xbrlkit_receipts::{Receipt, RunResult};
 
 #[must_use]

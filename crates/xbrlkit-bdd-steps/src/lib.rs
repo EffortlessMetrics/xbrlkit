@@ -1,7 +1,6 @@
 //! Minimal step execution for the active BDD slices.
 
 use anyhow::Context;
-use dimensional_rules::validate_context_dimensions;
 use scenario_contract::{BundleManifest, FeatureGrid, ScenarioRecord};
 use scenario_runner::{
     ScenarioExecution, assert_scenario_outcome, ensure_ixds_member_count,
@@ -13,6 +12,7 @@ use scenario_runner::{
 use std::path::{Path, PathBuf};
 use xbrlkit_contexts::{DimensionMember, DimensionalContainer, EntityIdentifier, Period};
 use xbrlkit_taxonomy_types::{Dimension, DimensionTaxonomy, Domain, DomainMember};
+use xbrlkit_validation::dimensional::validate_context_dimensions;
 
 mod test_fixtures;
 
@@ -38,7 +38,7 @@ pub struct World {
     pub bundle_manifest: Option<BundleManifest>,
     pub validation_receipt: Option<xbrlkit_receipts::Receipt>,
     pub sensor_report: Option<serde_json::Value>,
-    pub filing_manifest: Option<edgar_attachments::FilingManifest>,
+    pub filing_manifest: Option<xbrlkit_edgar::FilingManifest>,
     pub filing_receipt: Option<xbrlkit_receipts::Receipt>,
     pub compiled_grid: Option<FeatureGrid>,
     pub cli_output: Option<String>,
@@ -890,7 +890,10 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
     if step.text == "the document is validated" {
         assert_declared_inputs_match(world, scenario)?;
         world.numeric_validation_context.findings =
-            numeric_rules::validate_negative_values(&world.numeric_validation_context.facts, &[]);
+            xbrlkit_validation::numeric::validate_negative_values(
+                &world.numeric_validation_context.facts,
+                &[],
+            );
         world.numeric_validation_context.current_finding = None;
         return Ok(true);
     }
@@ -1188,7 +1191,7 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
                 fixture_dir.display()
             )
         })?;
-        let (manifest, receipt) = filing_load::load_from_submission(&submission);
+        let (manifest, receipt) = xbrlkit_edgar::load_from_submission(&submission);
         world.filing_manifest = Some(manifest);
         world.filing_receipt = Some(receipt);
         return Ok(true);
@@ -1235,7 +1238,7 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
             context_set.insert(ctx.clone());
         }
         // Run validation
-        let findings = context_completeness::validate_context_completeness(
+        let findings = xbrlkit_validation::completeness::validate_context_completeness(
             &world.context_completeness_context.facts,
             &context_set,
         );
@@ -1245,8 +1248,9 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
 
     // Decimal precision When steps
     if step.text == "decimal precision validation is performed" {
-        let findings =
-            numeric_rules::validate_decimal_precision(&world.context_completeness_context.facts);
+        let findings = xbrlkit_validation::numeric::validate_decimal_precision(
+            &world.context_completeness_context.facts,
+        );
         world.context_completeness_context.findings = findings;
         return Ok(true);
     }

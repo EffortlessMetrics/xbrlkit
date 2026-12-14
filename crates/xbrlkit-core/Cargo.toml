@@ -15,7 +15,7 @@ path = "src/lib.rs"
 xbrlkit-receipts.workspace = true
 xbrlkit-report-types.workspace = true
 xbrlkit-profiles.workspace = true
-validation-run.workspace = true
+xbrlkit-validation.workspace = true
 serde_json.workspace = true
 
 [lints]

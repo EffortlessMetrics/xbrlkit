@@ -4,12 +4,12 @@
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
-use validation_run::validate_html_members;
 use xbrlkit_contexts::{Period, get_dimensional_members, parse_contexts};
 use xbrlkit_profiles::{
     ProfileFiles, ProfilePack, load_profile_from_strs, load_profile_from_workspace,
 };
 use xbrlkit_report_types::ValidationFinding;
+use xbrlkit_validation::validate_html_members;
 
 #[derive(Debug, Parser)]
 #[command(name = "xbrlkit")]
@@ -206,7 +206,7 @@ fn load_embedded_profile(profile_id: &str) -> anyhow::Result<ProfilePack> {
     }
 }
 
-fn print_validation_summary(profile: &ProfilePack, run: &validation_run::ValidationRun) {
+fn print_validation_summary(profile: &ProfilePack, run: &xbrlkit_validation::ValidationRun) {
     println!("profile: {}", profile.id);
     println!("members: {}", run.report.members.len());
     println!("facts: {}", run.report.facts.len());

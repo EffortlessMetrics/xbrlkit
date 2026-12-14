@@ -1,6 +1,6 @@
 //! Unit validation logic
 
-use crate::{
+use crate::unit::{
     patterns::{ConceptUnitPatterns, ExpectedUnitType},
     unit_matches_type,
 };

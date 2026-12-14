@@ -5,7 +5,7 @@ scenarios:
   SCN-XK-CLI-001:
     ac_id: AC-XK-CLI-001
     req_id: REQ-XK-CLI
-    crates: [xbrlkit-cli, sec-profile-types, xbrlkit-bdd-steps]
+    crates: [xbrlkit-cli, xbrlkit-profiles, xbrlkit-bdd-steps]
     suite: synthetic
     speed: fast
     receipts: [scenario.run.v1]

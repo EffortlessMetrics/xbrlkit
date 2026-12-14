@@ -20,7 +20,7 @@ serde_yaml.workspace = true
 scenario-contract.workspace = true
 xbrlkit-receipts.workspace = true
 xbrlkit-profiles.workspace = true
-validation-run.workspace = true
+xbrlkit-validation.workspace = true
 xbrlkit-report-types.workspace = true
 
 [lints]

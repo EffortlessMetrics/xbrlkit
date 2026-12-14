@@ -5,7 +5,7 @@ scenarios:
   SCN-XK-VALIDATION-FINDINGS-001:
     ac_id: AC-XK-VALIDATION-FINDINGS-001
     req_id: REQ-XK-VALIDATION-FINDINGS
-    crates: [xbrl-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps]
+    crates: [xbrlkit-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps]
     fixtures: []
     receipts: [scenario.run.v1]
     suite: synthetic

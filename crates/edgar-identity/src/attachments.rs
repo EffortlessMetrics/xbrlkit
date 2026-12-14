@@ -1,6 +1,7 @@
-//! Filing manifest and attachment inventory.
+//! Filing manifest and attachment inventory (folded from the former
+//! `xbrlkit-edgar-attachments`).
 
-use edgar_identity::FilingIdentity;
+use crate::FilingIdentity;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
