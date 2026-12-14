@@ -14,6 +14,7 @@ use xbrlkit_contexts::{DimensionMember, DimensionalContainer, EntityIdentifier, 
 use xbrlkit_taxonomy_types::{Dimension, DimensionTaxonomy, Domain, DomainMember};
 use xbrlkit_validation::dimensional::validate_context_dimensions;
 
+mod streaming_fixtures;
 mod test_fixtures;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,12 +97,17 @@ pub struct FindingConstructorContext {
 pub struct BddWorldState {
     pub file_size_mb: Option<f64>,
     pub fact_count: Option<usize>,
-    pub memory_peak_mb: Option<f64>,
     pub facts_processed: Vec<xbrlkit_stream::StreamingFact>,
     pub contexts_collected: Vec<xbrlkit_stream::StreamingContext>,
     pub units_collected: Vec<xbrlkit_stream::StreamingUnit>,
     pub use_streaming: bool,
     pub missing_context_refs: Vec<String>,
+    /// Every n-th generated fact references an undefined context.
+    pub missing_every: Option<usize>,
+    /// Whether the streaming parse only made bounded reads.
+    pub incremental_reads_ok: bool,
+    /// Findings from the real streaming context-completeness path.
+    pub streaming_findings: Vec<xbrlkit_report_types::ValidationFinding>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -681,6 +687,25 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
         return Ok(true);
     }
 
+    if let Some(rest) = step.text.strip_prefix("an XBRL filing with ") {
+        // Parse: "an XBRL filing with 20000 facts" (a trailing `+` is allowed).
+        let facts: usize = rest
+            .strip_suffix(" facts")
+            .or_else(|| rest.strip_suffix(" facts+"))
+            .map(|count| count.trim_end_matches('+'))
+            .with_context(|| {
+                format!(
+                    "invalid fact count in step (expected \"N facts\"): {}",
+                    step.text
+                )
+            })?
+            .parse()
+            .with_context(|| format!("invalid fact count in step: {}", step.text))?;
+        world.streaming_state.fact_count = Some(facts);
+        world.streaming_state.missing_every = None;
+        return Ok(true);
+    }
+
     if step.text.starts_with("an XBRL filing larger than ") {
         // Parse: "an XBRL filing larger than 100MB"
         let mb_str = step
@@ -751,8 +776,8 @@ fn handle_given(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> an
     }
 
     if step.text == "some facts reference non-existent contexts" {
-        // Mark that we'll simulate missing context refs
-        world.streaming_state.missing_context_refs = vec!["missing-ctx-1".to_string()];
+        // Every second generated fact will reference an undefined context.
+        world.streaming_state.missing_every = Some(2);
         return Ok(true);
     }
 
@@ -1257,16 +1282,22 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
 
     // Streaming parser When steps
     if step.text == "I validate it using the streaming parser" {
-        // Simulate streaming validation - in real implementation this would
-        // use xbrl_stream to parse a large file
-        world.streaming_state.memory_peak_mb = Some(45.0); // Simulated under 50MB
-        world.streaming_state.facts_processed = vec![xbrlkit_stream::StreamingFact {
-            concept: "us-gaap:Revenue".to_string(),
-            context_ref: "ctx-1".to_string(),
-            unit_ref: Some("usd".to_string()),
-            decimals: Some("-3".to_string()),
-            value: "12345000".to_string(),
-        }];
+        let fact_count = world
+            .streaming_state
+            .fact_count
+            .context("no filing size/fact count was given")?;
+        let xml = streaming_fixtures::filing(fact_count, world.streaming_state.missing_every);
+        let parsed =
+            streaming_fixtures::parse_bounded(&xml).context("streaming acceptance parse failed")?;
+
+        world.streaming_state.incremental_reads_ok = true;
+        world.streaming_state.facts_processed = parsed.facts;
+        world.streaming_state.contexts_collected = parsed.contexts;
+        world.streaming_state.units_collected = parsed.units;
+        world.streaming_state.missing_context_refs = streaming_fixtures::missing_refs(
+            &world.streaming_state.facts_processed,
+            &world.streaming_state.contexts_collected,
+        );
         return Ok(true);
     }
 
@@ -1279,65 +1310,30 @@ fn handle_when(world: &mut World, scenario: &ScenarioRecord, step: &Step) -> any
     }
 
     if step.text == "I run streaming context validation" {
-        // Simulate streaming context validation
-        world.streaming_state.facts_processed = vec![
-            xbrlkit_stream::StreamingFact {
-                concept: "us-gaap:Revenue".to_string(),
-                context_ref: "ctx-1".to_string(),
-                unit_ref: Some("usd".to_string()),
-                decimals: Some("-3".to_string()),
-                value: "1000".to_string(),
-            },
-            xbrlkit_stream::StreamingFact {
-                concept: "us-gaap:Assets".to_string(),
-                context_ref: "missing-ctx-1".to_string(),
-                unit_ref: Some("usd".to_string()),
-                decimals: Some("-3".to_string()),
-                value: "2000".to_string(),
-            },
-        ];
-        world.streaming_state.contexts_collected = vec![xbrlkit_stream::StreamingContext {
-            id: "ctx-1".to_string(),
-            entity_scheme: Some("http://www.sec.gov/CIK".to_string()),
-            entity_value: Some("0001234567".to_string()),
-            period: xbrlkit_stream::StreamingPeriod::Instant("2024-12-31".to_string()),
-        }];
-        // Detect missing context refs
-        let context_ids: std::collections::HashSet<_> = world
+        let fact_count = world
             .streaming_state
-            .contexts_collected
-            .iter()
-            .map(|c| c.id.clone())
-            .collect();
-        world.streaming_state.missing_context_refs = world
-            .streaming_state
-            .facts_processed
-            .iter()
-            .filter(|f| !context_ids.contains(&f.context_ref))
-            .map(|f| f.context_ref.clone())
-            .collect();
+            .fact_count
+            .context("no fact count was given")?;
+        let missing_every = world.streaming_state.missing_every.or(Some(2));
+        let xml = streaming_fixtures::filing(fact_count, missing_every);
+
+        // Real production path: streaming parse + set difference.
+        world.streaming_state.streaming_findings =
+            xbrlkit_validation::validate_context_completeness_streaming(&xml);
+        world.streaming_state.missing_context_refs =
+            streaming_fixtures::expected_missing_refs(fact_count, missing_every);
         return Ok(true);
     }
 
     if step.text == "facts are encountered during parsing" {
-        // Simulate fact parsing with custom handler
-        world.streaming_state.facts_processed = vec![xbrlkit_stream::StreamingFact {
-            concept: "us-gaap:Revenue".to_string(),
-            context_ref: "ctx-1".to_string(),
-            unit_ref: Some("usd".to_string()),
-            decimals: Some("-3".to_string()),
-            value: "12345000".to_string(),
-        }];
-        world.streaming_state.contexts_collected = vec![xbrlkit_stream::StreamingContext {
-            id: "ctx-1".to_string(),
-            entity_scheme: Some("http://www.sec.gov/CIK".to_string()),
-            entity_value: Some("0001234567".to_string()),
-            period: xbrlkit_stream::StreamingPeriod::Instant("2024-12-31".to_string()),
-        }];
-        world.streaming_state.units_collected = vec![xbrlkit_stream::StreamingUnit {
-            id: "usd".to_string(),
-            measure: Some("iso4217:USD".to_string()),
-        }];
+        world.streaming_state.fact_count = Some(5);
+        let xml = streaming_fixtures::filing(5, None);
+        let parsed =
+            streaming_fixtures::parse_bounded(&xml).context("streaming acceptance parse failed")?;
+        world.streaming_state.incremental_reads_ok = true;
+        world.streaming_state.facts_processed = parsed.facts;
+        world.streaming_state.contexts_collected = parsed.contexts;
+        world.streaming_state.units_collected = parsed.units;
         return Ok(true);
     }
 
@@ -1971,23 +1967,37 @@ fn handle_context_assertion(world: &World, step: &Step) -> anyhow::Result<bool> 
 #[allow(clippy::too_many_lines)]
 fn handle_streaming_assertion(world: &World, step: &Step) -> anyhow::Result<bool> {
     // Streaming parser Then steps
-    if step.text == "memory usage should stay under 50MB peak" {
-        let peak = world.streaming_state.memory_peak_mb.unwrap_or(f64::MAX);
-        if peak > 50.0 {
-            anyhow::bail!("memory usage was {peak}MB, expected under 50MB");
+    if step.text == "the parser should read the document incrementally" {
+        if !world.streaming_state.incremental_reads_ok {
+            anyhow::bail!("the streaming parse did not complete with bounded reads");
         }
         return Ok(true);
     }
 
     if step.text == "all facts should be processed" {
-        if world.streaming_state.facts_processed.is_empty() {
-            anyhow::bail!("no facts were processed");
+        let expected = world
+            .streaming_state
+            .fact_count
+            .context("no expected fact count was recorded")?;
+        let actual = world.streaming_state.facts_processed.len();
+        if actual != expected {
+            anyhow::bail!("processed {actual} facts, expected {expected}");
         }
         return Ok(true);
     }
 
     if step.text == "context references should be validated" {
-        // Context refs were validated during streaming parse
+        let expected = streaming_fixtures::missing_refs(
+            &world.streaming_state.facts_processed,
+            &world.streaming_state.contexts_collected,
+        );
+        if expected != world.streaming_state.missing_context_refs {
+            anyhow::bail!(
+                "missing context refs {:?} do not match the observed parse {:?}",
+                world.streaming_state.missing_context_refs,
+                expected
+            );
+        }
         return Ok(true);
     }
 
@@ -2009,34 +2019,59 @@ fn handle_streaming_assertion(world: &World, step: &Step) -> anyhow::Result<bool
     }
 
     if step.text == "missing context references should be reported" {
-        if world.streaming_state.missing_context_refs.is_empty() {
-            anyhow::bail!("expected missing context references to be reported");
+        let expected = world.streaming_state.missing_context_refs.len();
+        let actual = world.streaming_state.streaming_findings.len();
+        if actual != expected {
+            anyhow::bail!(
+                "streaming validation reported {actual} findings, expected {expected}: {:?}",
+                world.streaming_state.streaming_findings
+            );
         }
         return Ok(true);
     }
 
-    if step.text == "line numbers should indicate error locations" {
-        // Line number tracking would be implemented in real streaming parser
+    if step.text == "each finding should identify its missing context" {
+        for missing in &world.streaming_state.missing_context_refs {
+            let reported = world
+                .streaming_state
+                .streaming_findings
+                .iter()
+                .any(|finding| finding.message.contains(missing.as_str()));
+            if !reported {
+                anyhow::bail!("no finding identified missing context '{missing}'");
+            }
+        }
         return Ok(true);
     }
 
     if step.text == "the handler should receive each fact" {
-        if world.streaming_state.facts_processed.is_empty() {
-            anyhow::bail!("handler did not receive any facts");
+        let expected = world
+            .streaming_state
+            .fact_count
+            .context("no expected fact count was recorded")?;
+        if world.streaming_state.facts_processed.len() != expected {
+            anyhow::bail!(
+                "handler received {} facts, expected {expected}",
+                world.streaming_state.facts_processed.len()
+            );
         }
         return Ok(true);
     }
 
     if step.text == "contexts should be collected" {
-        if world.streaming_state.contexts_collected.is_empty() {
-            anyhow::bail!("no contexts were collected");
+        let count = world.streaming_state.contexts_collected.len();
+        if count != 5 {
+            anyhow::bail!(
+                "collected {count} contexts, expected the 5 real contexts in the fixture"
+            );
         }
         return Ok(true);
     }
 
     if step.text == "units should be available for reference" {
-        if world.streaming_state.units_collected.is_empty() {
-            anyhow::bail!("no units were collected");
+        let units = &world.streaming_state.units_collected;
+        if units.len() != 1 || units[0].measure.as_deref() != Some("iso4217:USD") {
+            anyhow::bail!("unexpected collected units: {units:?}");
         }
         return Ok(true);
     }
