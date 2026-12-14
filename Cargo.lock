@@ -1800,11 +1800,11 @@ dependencies = [
  "serde_json",
  "walkdir",
  "xbrlkit-contexts",
- "xbrlkit-edgar",
  "xbrlkit-feature-grid",
  "xbrlkit-profiles",
  "xbrlkit-receipts",
  "xbrlkit-report-types",
+ "xbrlkit-rs",
  "xbrlkit-scenario-contract",
  "xbrlkit-scenario-runner",
  "xbrlkit-stream",
@@ -1822,7 +1822,6 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "xbrlkit-contexts",
- "xbrlkit-edgar",
  "xbrlkit-profiles",
  "xbrlkit-report-types",
  "xbrlkit-rs",
@@ -1839,15 +1838,6 @@ dependencies = [
  "serde",
  "thiserror",
  "xbrlkit-report-types",
-]
-
-[[package]]
-name = "xbrlkit-edgar"
-version = "0.1.0-alpha.4"
-dependencies = [
- "serde",
- "thiserror",
- "xbrlkit-receipts",
 ]
 
 [[package]]
@@ -1902,9 +1892,10 @@ name = "xbrlkit-rs"
 version = "0.1.0-alpha.4"
 dependencies = [
  "anyhow",
+ "serde",
  "serde_json",
+ "thiserror",
  "xbrlkit-contexts",
- "xbrlkit-edgar",
  "xbrlkit-profiles",
  "xbrlkit-receipts",
  "xbrlkit-report-types",

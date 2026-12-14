@@ -23,7 +23,6 @@ serde_json.workspace = true
 serde_yaml.workspace = true
 xbrlkit-profiles.workspace = true
 xbrlkit-validation.workspace = true
-xbrlkit-edgar.workspace = true
 xbrlkit-report-types.workspace = true
 xbrlkit-contexts.workspace = true
 taxonomy-loader = { workspace = true, features = ["http"] }

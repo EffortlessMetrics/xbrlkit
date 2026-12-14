@@ -23,7 +23,7 @@ pub struct World {
     pub bundle_manifest: Option<BundleManifest>,
     pub validation_receipt: Option<xbrlkit_receipts::Receipt>,
     pub sensor_report: Option<serde_json::Value>,
-    pub filing_manifest: Option<xbrlkit_edgar::FilingManifest>,
+    pub filing_manifest: Option<xbrlkit_rs::FilingManifest>,
     pub filing_receipt: Option<xbrlkit_receipts::Receipt>,
     pub compiled_grid: Option<FeatureGrid>,
     pub cli_output: Option<String>,

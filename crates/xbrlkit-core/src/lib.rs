@@ -6,23 +6,17 @@
 //! export/projection/comparison operations.
 
 mod diff;
+mod edgar;
 mod export;
 mod oim;
 
 pub use diff::diff_reports;
+pub use edgar::{
+    Attachment, Document, FilingIdentity, FilingLoadError, FilingManifest, load_from_submission,
+};
 pub use export::{export_json, export_json_to};
 pub use oim::to_json_value;
 
 pub use xbrlkit_contexts::{
     Context, ContextSet, DimensionMember, DimensionalContainer, EntityIdentifier, Period,
 };
-pub use xbrlkit_edgar::{
-    Document, FilingIdentity, FilingLoadError, FilingManifest, load_from_submission,
-};
-pub use xbrlkit_profiles::*;
-pub use xbrlkit_receipts::*;
-pub use xbrlkit_report_types::*;
-pub use xbrlkit_taxonomy_types::{
-    Dimension, DimensionTaxonomy, Domain, DomainMember, DtsDescriptor, Hypercube, NamespaceMapping,
-};
-pub use xbrlkit_validation::*;
