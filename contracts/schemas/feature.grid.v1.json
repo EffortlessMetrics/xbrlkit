@@ -42,9 +42,14 @@
         },
         "suite": { "type": ["string", "null"] },
         "speed": { "type": ["string", "null"] },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Gherkin tags compiled from the feature file."
+        },
         "execution": {
-          "type": ["string", "null"],
-          "enum": ["direct", "bdd", null],
+          "type": "string",
+          "enum": ["direct", "bdd"],
           "description": "Declared runner: direct (fixture-driven test-ac) or bdd (Gherkin steps)."
         }
       },
@@ -63,7 +68,8 @@
         "allowed_edit_roots",
         "suite",
         "speed",
-        "execution"
+        "execution",
+        "tags"
       ]
     }
   }

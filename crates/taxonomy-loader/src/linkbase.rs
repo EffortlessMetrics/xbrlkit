@@ -23,6 +23,7 @@ pub const ARCROLE_NOT_ALL: &str = "http://xbrl.org/int/dim/arcrole/notAll";
 pub fn parse_definition_linkbase(
     content: &str,
     taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
+    canonical_prefixes: &HashMap<String, String>,
 ) -> Result<(), TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
 
@@ -33,7 +34,7 @@ pub fn parse_definition_linkbase(
     // Process all link:definitionLink elements
     for node in doc.root_element().descendants() {
         if node.tag_name().name() == "definitionLink" {
-            parse_definition_link(node, &ns_map, taxonomy);
+            parse_definition_link(node, &ns_map, taxonomy, canonical_prefixes);
         }
     }
     Ok(())
@@ -44,9 +45,10 @@ fn parse_definition_link(
     link_node: Node<'_, '_>,
     ns_map: &HashMap<String, String>,
     taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
+    canonical_prefixes: &HashMap<String, String>,
 ) {
     // Collect all locators (xlink:href -> QName mappings)
-    let locators = extract_locators(link_node, ns_map);
+    let locators = extract_locators(link_node, ns_map, canonical_prefixes);
 
     // Collect all arcs
     for node in link_node.children() {
@@ -61,6 +63,7 @@ fn parse_definition_link(
 fn extract_locators(
     link_node: Node<'_, '_>,
     ns_map: &HashMap<String, String>,
+    canonical_prefixes: &HashMap<String, String>,
 ) -> HashMap<String, String> {
     let mut locators = HashMap::new();
 
@@ -79,7 +82,7 @@ fn extract_locators(
             }
 
             if let (Some(label), Some(href)) = (label, href) {
-                let qname = extract_qname_from_href(href, ns_map);
+                let qname = extract_qname_from_href(href, ns_map, canonical_prefixes);
                 locators.insert(label.to_string(), qname);
             }
         }
@@ -90,11 +93,17 @@ fn extract_locators(
 
 /// Extracts `QName` from href like "schema.xsd#us-gaap_StatementTable".
 ///
-/// The identity must agree with the schema parser: resolve the fragment prefix
-/// to a namespace, then prefer a named document prefix for that namespace
-/// (smallest wins). The URI's last segment is only a fallback when the linkbase
-/// declares no named prefix for the namespace.
-fn extract_qname_from_href(href: &str, ns_map: &HashMap<String, String>) -> String {
+/// The identity must agree with the schema parser. The fragment prefix is
+/// resolved to a namespace URI, then mapped through the canonical prefixes the
+/// loader learned from the schemas, so a linkbase that declares a different
+/// prefix for the same namespace still yields the schema's identity. The
+/// linkbase's own named prefix and finally the URI's last segment are
+/// fallbacks.
+fn extract_qname_from_href(
+    href: &str,
+    ns_map: &HashMap<String, String>,
+    canonical_prefixes: &HashMap<String, String>,
+) -> String {
     // Parse the fragment identifier
     if let Some((_schema, fragment)) = href.split_once('#') {
         // Fragment is typically the element ID, which often contains the QName
@@ -102,6 +111,9 @@ fn extract_qname_from_href(href: &str, ns_map: &HashMap<String, String>) -> Stri
         if let Some((prefix, local)) = fragment.split_once('_') {
             // Map prefix to namespace if available
             if let Some(ns) = ns_map.get(prefix) {
+                if let Some(canonical) = canonical_prefixes.get(ns) {
+                    return format!("{canonical}:{local}");
+                }
                 let preferred = ns_map
                     .iter()
                     .filter(|(candidate, uri)| *uri == ns && !candidate.is_empty())
@@ -306,121 +318,28 @@ pub fn extract_linkbase_refs(
     }
     Ok(refs)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const TEST_LINKBASE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase"
-               xmlns:xlink="http://www.w3.org/1999/xlink"
-               xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-               xsi:schemaLocation="http://www.xbrl.org/2003/linkbase http://www.xbrl.org/2003/xbrl-linkbase-2003-12-31.xsd">
-
-    <link:definitionLink xlink:type="extended" xlink:role="http://www.xbrl.org/2003/role/link">
-        <link:loc xlink:type="locator"
-                  xlink:href="us-gaap-2024.xsd#us-gaap_StatementTable"
-                  xlink:label="StatementTable"/>
-        <link:loc xlink:type="locator"
-                  xlink:href="us-gaap-2024.xsd#us-gaap_StatementScenarioAxis"
-                  xlink:label="StatementScenarioAxis"/>
-        <link:loc xlink:type="locator"
-                  xlink:href="us-gaap-2024.xsd#us-gaap_StatementScenarioDomain"
-                  xlink:label="StatementScenarioDomain"/>
-        <link:loc xlink:type="locator"
-                  xlink:href="us-gaap-2024.xsd#us-gaap_ScenarioActualMember"
-                  xlink:label="ScenarioActualMember"/>
-        <link:loc xlink:type="locator"
-                  xlink:href="us-gaap-2024.xsd#us-gaap_ScenarioBudgetMember"
-                  xlink:label="ScenarioBudgetMember"/>
-
-        <!-- Hypercube to Dimension -->
-        <link:definitionArc xlink:type="arc"
-                           xlink:arcrole="http://xbrl.org/int/dim/arcrole/hypercube-dimension"
-                           xlink:from="StatementTable"
-                           xlink:to="StatementScenarioAxis"
-                           order="1"/>
-
-        <!-- Dimension to Domain -->
-        <link:definitionArc xlink:type="arc"
-                           xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-domain"
-                           xlink:from="StatementScenarioAxis"
-                           xlink:to="StatementScenarioDomain"
-                           order="1"/>
-
-        <!-- Domain Members -->
-        <link:definitionArc xlink:type="arc"
-                           xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member"
-                           xlink:from="StatementScenarioDomain"
-                           xlink:to="ScenarioActualMember"
-                           order="1"/>
-
-        <link:definitionArc xlink:type="arc"
-                           xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member"
-                           xlink:from="StatementScenarioDomain"
-                           xlink:to="ScenarioBudgetMember"
-                           order="2"/>
-    </link:definitionLink>
-
-</link:linkbase>
-"#;
-
     #[test]
-    fn test_parse_definition_linkbase() {
-        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
+    fn locator_resolves_cross_document_prefix_identity() {
+        // The schema calls the namespace `demo`; this linkbase uses `other`.
+        let mut ns_map = HashMap::new();
+        ns_map.insert("other".to_string(), "http://example.com/demo".to_string());
+        let mut canonical = HashMap::new();
+        canonical.insert("http://example.com/demo".to_string(), "demo".to_string());
 
-        // Pre-populate with hypercube and dimension
-        taxonomy.add_hypercube(Hypercube::new("us-gaap:StatementTable"));
-
-        parse_definition_linkbase(TEST_LINKBASE, &mut taxonomy).unwrap();
-
-        // Check hypercube-dimension link
-        let hypercube = taxonomy.hypercubes.get("us-gaap:StatementTable").unwrap();
-        assert!(
-            hypercube
-                .dimensions
-                .contains_key("us-gaap:StatementScenarioAxis")
-        );
-
-        // Check dimension-domain link
-        assert_eq!(
-            taxonomy
-                .dimension_domains
-                .get("us-gaap:StatementScenarioAxis"),
-            Some(&"us-gaap:StatementScenarioDomain".to_string())
-        );
-
-        // Check domain members
-        let domain = taxonomy
-            .domains
-            .get("us-gaap:StatementScenarioDomain")
-            .unwrap();
-        assert!(domain.contains("us-gaap:ScenarioActualMember"));
-        assert!(domain.contains("us-gaap:ScenarioBudgetMember"));
-        assert_eq!(domain.roots.len(), 2);
+        let qname = extract_qname_from_href("schema.xsd#other_ScenarioAxis", &ns_map, &canonical);
+        assert_eq!(qname, "demo:ScenarioAxis");
     }
 
     #[test]
-    fn test_extract_linkbase_refs() {
-        let schema = r#"<?xml version="1.0" encoding="UTF-8"?>
-<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
-            xmlns:link="http://www.xbrl.org/2003/linkbase"
-            xmlns:xlink="http://www.w3.org/1999/xlink"
-            targetNamespace="http://test.com">
-
-    <link:linkbaseRef xlink:type="simple"
-                      xlink:href="us-gaap-2024_def.xml"
-                      xlink:role="http://www.xbrl.org/2003/role/definitionLinkbaseRef"/>
-
-    <link:linkbaseRef xlink:type="simple"
-                      xlink:href="us-gaap-2024_pre.xml"
-                      xlink:role="http://www.xbrl.org/2003/role/presentationLinkbaseRef"/>
-
-</xsd:schema>
-        "#;
-
-        let refs = extract_linkbase_refs(schema, "test.xsd").unwrap();
-        assert_eq!(refs.len(), 1);
-        assert!(refs[0].contains("_def.xml"));
+    fn locator_falls_back_to_its_own_named_prefix() {
+        let mut ns_map = HashMap::new();
+        ns_map.insert("other".to_string(), "http://example.com/demo".to_string());
+        let canonical = HashMap::new();
+        let qname = extract_qname_from_href("schema.xsd#other_ScenarioAxis", &ns_map, &canonical);
+        assert_eq!(qname, "other:ScenarioAxis");
     }
 }

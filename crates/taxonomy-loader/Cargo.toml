@@ -15,12 +15,13 @@ thiserror.workspace = true
 xbrlkit-taxonomy-types.workspace = true
 reqwest = { version = "0.12", features = ["rustls-tls", "blocking"], default-features = false, optional = true }
 url = "2.5"
+tokio = { workspace = true, optional = true, features = ["rt", "time"] }
 
 [features]
 default = []
 # Opt-in network capability. Without it the loader can still resolve local
 # paths, the cache and deterministic offline content, but never opens a socket.
-http = ["dep:reqwest"]
+http = ["dep:reqwest", "dep:tokio"]
 
 [lints]
 workspace = true

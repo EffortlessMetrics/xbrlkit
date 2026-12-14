@@ -24,7 +24,8 @@ struct ParsedScenario {
 
 pub fn run(repo_root: &Path, grid: &FeatureGrid, tag: &str) -> anyhow::Result<BddRun> {
     let parsed = parse_feature_scenarios(repo_root)?;
-    let selected = select_by_tag(grid, &parsed, tag);
+    ensure_grid_matches_parsed(grid, &parsed)?;
+    let selected = select_by_tag(grid, tag);
     if selected.is_empty() {
         anyhow::bail!("bdd: no scenarios matched {tag}");
     }
@@ -84,28 +85,90 @@ pub fn selected_scenario_ids(
     tag: &str,
 ) -> anyhow::Result<Vec<String>> {
     let parsed = parse_feature_scenarios(repo_root)?;
-    let selected = select_by_tag(grid, &parsed, tag);
+    ensure_grid_matches_parsed(grid, &parsed)?;
+    let selected = select_by_tag(grid, tag);
     Ok(selected
         .into_iter()
         .map(|scenario| scenario.scenario_id)
         .collect())
 }
-fn select_by_tag(grid: &FeatureGrid, parsed: &[ParsedScenario], tag: &str) -> Vec<ScenarioRecord> {
-    let selected_ids = parsed
-        .iter()
-        .filter(|scenario| scenario.tags.iter().any(|candidate| candidate == tag))
-        .map(|scenario| scenario.scenario_id.as_str())
-        .collect::<Vec<_>>();
-
+/// Selects BDD-executed scenarios from the compiled grid.
+///
+/// The grid is authoritative: it carries the lifecycle tags and the declared
+/// execution mode. A scenario selected by tag is included only when it declares
+/// `execution: bdd`; direct-mode scenarios are the direct runner's obligation
+/// and are covered by the alpha gate's union check.
+fn select_by_tag(grid: &FeatureGrid, tag: &str) -> Vec<ScenarioRecord> {
     grid.scenarios
         .iter()
-        .filter(|scenario| {
-            selected_ids
-                .iter()
-                .any(|selected| *selected == scenario.scenario_id)
-        })
+        .filter(|scenario| scenario.is_bdd())
+        .filter(|scenario| scenario.tags.iter().any(|candidate| candidate == tag))
         .cloned()
         .collect()
+}
+
+/// Requires the parsed feature files and the compiled grid to describe the same
+/// scenario set.
+///
+/// A grid scenario without parsed steps cannot be executed, and a parsed
+/// scenario without a grid record cannot be selected. Either case previously
+/// disappeared silently through an ID intersection.
+fn ensure_grid_matches_parsed(grid: &FeatureGrid, parsed: &[ParsedScenario]) -> anyhow::Result<()> {
+    let parsed_ids = parsed
+        .iter()
+        .map(|scenario| scenario.scenario_id.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    let grid_ids = grid
+        .scenarios
+        .iter()
+        .map(|scenario| scenario.scenario_id.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+
+    let missing_steps = grid_ids
+        .difference(&parsed_ids)
+        .copied()
+        .collect::<Vec<_>>();
+    if !missing_steps.is_empty() {
+        anyhow::bail!(
+            "bdd: grid scenarios have no parsed feature steps: {}",
+            missing_steps.join(", ")
+        );
+    }
+    let missing_grid = parsed_ids
+        .difference(&grid_ids)
+        .copied()
+        .collect::<Vec<_>>();
+    if !missing_grid.is_empty() {
+        anyhow::bail!(
+            "bdd: feature scenarios are missing from the compiled grid: {}",
+            missing_grid.join(", ")
+        );
+    }
+
+    // The grid is the compiled contract, but the feature file remains the
+    // source of truth for steps. If the two disagree about tags, selection and
+    // execution would use different lifecycle metadata; fail instead.
+    let grid_by_id = grid
+        .scenarios
+        .iter()
+        .map(|scenario| (scenario.scenario_id.as_str(), scenario))
+        .collect::<BTreeMap<_, _>>();
+    for scenario in parsed {
+        let Some(record) = grid_by_id.get(scenario.scenario_id.as_str()) else {
+            continue;
+        };
+        let mut parsed_tags = scenario.tags.clone();
+        parsed_tags.sort();
+        let mut grid_tags = record.tags.clone();
+        grid_tags.sort();
+        if parsed_tags != grid_tags {
+            anyhow::bail!(
+                "bdd: {} tags differ between the feature file ({parsed_tags:?}) and the compiled grid ({grid_tags:?})",
+                scenario.scenario_id
+            );
+        }
+    }
+    Ok(())
 }
 
 fn parse_feature_scenarios(repo_root: &Path) -> anyhow::Result<Vec<ParsedScenario>> {
@@ -310,5 +373,67 @@ mod tests {
             parse_table_row("| dei:DocumentType |"),
             vec!["dei:DocumentType".to_string()]
         );
+    }
+    fn grid_record(id: &str, execution: &str, tag: &str) -> scenario_contract::ScenarioRecord {
+        scenario_contract::ScenarioRecord {
+            scenario_id: id.to_string(),
+            ac_id: Some("AC-XK-TEST-001".to_string()),
+            req_id: Some("REQ-XK-TEST".to_string()),
+            feature_file: "specs/features/x/one.feature".to_string(),
+            sidecar_file: "specs/features/x/one.meta.yaml".to_string(),
+            layer: "test".to_string(),
+            module: "x".to_string(),
+            crates: Vec::new(),
+            fixtures: Vec::new(),
+            profile_pack: None,
+            receipts: Vec::new(),
+            allowed_edit_roots: Vec::new(),
+            suite: Some("synthetic".to_string()),
+            speed: Some("fast".to_string()),
+            execution: Some(execution.to_string()),
+            tags: vec![tag.to_string()],
+        }
+    }
+
+    fn parsed(id: &str) -> super::ParsedScenario {
+        super::ParsedScenario {
+            scenario_id: id.to_string(),
+            tags: vec!["@alpha-active".to_string()],
+            steps: Vec::new(),
+            source: std::path::PathBuf::from("specs/features/x/one.feature"),
+        }
+    }
+
+    #[test]
+    fn bdd_selection_excludes_direct_mode_scenarios() {
+        let grid = scenario_contract::FeatureGrid {
+            scenarios: vec![
+                grid_record("SCN-XK-TEST-001", "bdd", "@alpha-active"),
+                grid_record("SCN-XK-TEST-002", "direct", "@alpha-active"),
+            ],
+        };
+        let selected = super::select_by_tag(&grid, "@alpha-active");
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].scenario_id, "SCN-XK-TEST-001");
+    }
+
+    #[test]
+    fn grid_scenarios_without_parsed_steps_are_rejected() {
+        let grid = scenario_contract::FeatureGrid {
+            scenarios: vec![grid_record("SCN-XK-TEST-001", "bdd", "@alpha-active")],
+        };
+        let error = super::ensure_grid_matches_parsed(&grid, &[])
+            .expect_err("grid scenario without steps must fail");
+        assert!(error.to_string().contains("no parsed feature steps"));
+    }
+
+    #[test]
+    fn parsed_scenarios_missing_from_the_grid_are_rejected() {
+        let grid = scenario_contract::FeatureGrid {
+            scenarios: Vec::new(),
+        };
+        let error = super::ensure_grid_matches_parsed(&grid, &[parsed("SCN-XK-TEST-001")])
+            .expect_err("parsed scenario without a grid record must fail");
+        assert!(error.to_string().contains("missing from the compiled grid"));
     }
 }
