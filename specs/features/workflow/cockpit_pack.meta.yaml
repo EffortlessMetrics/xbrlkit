@@ -3,14 +3,15 @@ layer: workflow
 module: cockpit-pack
 scenarios:
   SCN-XK-WORKFLOW-003:
+    ac_id: AC-XK-WORKFLOW-003
     req_id: REQ-XK-WORKFLOW
-    crates: [cockpit-export, receipt-types, xtask]
+    crates: [xbrlkit-receipts, xbrlkit-receipts, xtask]
     fixtures: []
     receipts: [sensor.report.v1, scenario.run.v1]
     suite: synthetic
     speed: fast
     allowed_edit_roots:
-      - crates/cockpit-export
+      - crates/receipt-types
       - crates/receipt-types
       - xtask
       - specs/features/workflow

@@ -5,7 +5,7 @@ scenarios:
   SCN-XK-IXDS-001:
     ac_id: AC-XK-IXDS-001
     req_id: REQ-XK-IXDS
-    crates: [ixhtml-scan, ixds-assemble, validation-run, xbrl-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps]
+    crates: [xbrlkit-inline, xbrlkit-inline, xbrlkit-validation, xbrlkit-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps]
     fixtures: [synthetic/inline/ixds-single-file-01]
     profile_pack: sec/efm-77/opco
     receipts: [ixds.assembly.v1, validation.report.v1, scenario.run.v1]
@@ -13,7 +13,7 @@ scenarios:
     speed: fast
     allowed_edit_roots:
       - crates/ixhtml-scan
-      - crates/ixds-assemble
+      - crates/ixhtml-scan
       - crates/validation-run
       - crates/xbrl-report-types
       - crates/scenario-runner
@@ -24,7 +24,7 @@ scenarios:
   SCN-XK-IXDS-002:
     ac_id: AC-XK-IXDS-002
     req_id: REQ-XK-IXDS
-    crates: [ixhtml-scan, ixds-assemble, validation-run, xbrl-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps]
+    crates: [xbrlkit-inline, xbrlkit-inline, xbrlkit-validation, xbrlkit-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps]
     fixtures: [synthetic/inline/ixds-two-file-01]
     profile_pack: sec/efm-77/opco
     receipts: [ixds.assembly.v1, validation.report.v1, scenario.run.v1]
@@ -32,7 +32,7 @@ scenarios:
     speed: fast
     allowed_edit_roots:
       - crates/ixhtml-scan
-      - crates/ixds-assemble
+      - crates/ixhtml-scan
       - crates/validation-run
       - crates/xbrl-report-types
       - crates/scenario-runner

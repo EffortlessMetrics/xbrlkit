@@ -1,17 +1,17 @@
 //! Shared scenario execution for repo-local developer flows.
 
 use anyhow::Context;
-use receipt_types::{Receipt, RunResult};
 use scenario_contract::ScenarioRecord;
-use sec_profile_types::{ProfilePack, load_profile_from_workspace};
 use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use validation_run::{
+use xbrlkit_profiles::{ProfilePack, load_profile_from_workspace};
+use xbrlkit_receipts::{Receipt, RunResult};
+use xbrlkit_report_types::{CanonicalReport, Fact};
+use xbrlkit_validation::{
     TaxonomyResolutionRun, ValidationRun, resolve_taxonomy_entry_points, validate_duplicate_report,
     validate_html_members, validate_taxonomy_entry_points,
 };
-use xbrl_report_types::{CanonicalReport, Fact};
 
 #[derive(Debug, Clone, Default)]
 pub struct ScenarioExecution {
@@ -95,7 +95,7 @@ pub fn execute_scenario(
         .receipts
         .iter()
         .any(|receipt| receipt == "export.report.v1")
-        .then(|| export_run::export_json(&validation_run.report).1);
+        .then(|| xbrlkit_rs::export_json(&validation_run.report).1);
     Ok(ScenarioExecution {
         validation_run: Some(validation_run),
         taxonomy_resolution: None,
@@ -234,32 +234,17 @@ pub fn assert_scenario_outcome(
             Ok(())
         }
 
-        // Streaming Parser
-        Some("AC-XK-STREAM-001") => {
-            // Streaming parser memory validation - BDD steps handle assertions
-            Ok(())
-        }
-        Some("AC-XK-STREAM-002") => {
-            // Parser fallback logic - BDD steps handle assertions
-            Ok(())
-        }
-        Some("AC-XK-STREAM-003") => {
-            // Context validation during streaming - BDD steps handle assertions
-            Ok(())
-        }
-        Some("AC-XK-STREAM-004") => {
-            // Custom handler support - BDD steps handle assertions
-            Ok(())
-        }
-
-        // Filing Manifest
-        Some("AC-XK-MANIFEST-001") => {
-            // BDD steps handle the assertions
-            Ok(())
-        }
-
+        // Typed dimensions, streaming parser, and filing manifest:
+        // BDD steps handle the assertions for these ACs.
+        Some(
+            "AC-XK-DIM-005" | "AC-XK-DIM-006" | "AC-XK-DIM-007" | "AC-XK-DIM-008" | "AC-XK-DIM-009"
+            | "AC-XK-DIM-010" | "AC-XK-DIM-011" | "AC-XK-DIM-012" | "AC-XK-DIM-013"
+            | "AC-XK-DIM-014" | "AC-XK-DIM-015" | "AC-XK-DIM-016" | "AC-XK-DIM-017"
+            | "AC-XK-STREAM-001" | "AC-XK-STREAM-002" | "AC-XK-STREAM-003" | "AC-XK-STREAM-004"
+            | "AC-XK-MANIFEST-001",
+        )
         // Scenarios without AC ID use BDD step definitions
-        None => Ok(()),
+        | None => Ok(()),
 
         _ => anyhow::bail!(
             "no scenario assertions implemented for {}",

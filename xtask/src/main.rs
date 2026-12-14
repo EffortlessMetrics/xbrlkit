@@ -5,11 +5,11 @@ mod schema_check;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use receipt_types::{Receipt, RunResult};
 use scenario_contract::{BundleManifest, FeatureGrid, ImpactReport, ScenarioRecord};
 use scenario_runner::{assert_scenario_outcome, execute_scenario, write_execution_receipts};
 use std::path::{Path, PathBuf};
 use std::process::Command as ProcessCommand;
+use xbrlkit_receipts::{Receipt, RunResult};
 
 #[derive(Debug, Parser)]
 #[command(name = "xtask")]
@@ -39,6 +39,8 @@ enum Command {
     AlphaCheck,
     /// Verify publishable crates package cleanly for crates.io.
     PackageCheck,
+    /// Print the leaf-first crates.io publication order for the workspace.
+    PublishPlan,
     /// Run the active BDD scenarios selected by tag.
     Bdd {
         #[arg(long)]
@@ -64,6 +66,7 @@ fn main() -> anyhow::Result<()> {
         Command::SchemaCheck => schema_check::run(),
         Command::AlphaCheck => alpha_check::run(),
         Command::PackageCheck => package_check(),
+        Command::PublishPlan => publish_plan(),
         Command::Bdd { tags } => bdd(tags.as_deref().unwrap_or("@alpha-active")),
         Command::CockpitPack => cockpit_pack(),
     }
@@ -198,7 +201,7 @@ fn cockpit_pack() -> anyhow::Result<()> {
         "workspace-validation",
         RunResult::Success,
     );
-    let value = cockpit_export::to_sensor_report("xbrlkit", &receipt);
+    let value = xbrlkit_receipts::to_sensor_report("xbrlkit", &receipt);
     let path = repo_root().join("artifacts/cockpit/sensor.report.v1.json");
     write_json(&path, &value)?;
     println!("cockpit-pack: wrote {}", path.display());
@@ -207,11 +210,39 @@ fn cockpit_pack() -> anyhow::Result<()> {
 
 fn package_check() -> anyhow::Result<()> {
     let packages = publishable_packages()?;
+    check_namespace_policy(&packages)?;
+    check_publish_closure()?;
     for package in &packages {
         run_cargo_package(package)?;
     }
-    println!("package-check: packaged {} crate(s)", packages.len());
+    println!(
+        "package-check: inventoried {} crate archive(s) with cargo package --list; \
+         archive build/verification is the publish dry-run",
+        packages.len()
+    );
     Ok(())
+}
+
+/// Enforces the registry namespace policy: every publishable crate must
+/// carry the `xbrlkit-` prefix (`xbrlkit-rs` is the renamed facade).
+/// A generic or colliding name fails the gate instead of shipping.
+fn check_namespace_policy(packages: &[String]) -> anyhow::Result<()> {
+    let mut offenders = packages
+        .iter()
+        .filter(|name| !name.starts_with("xbrlkit-"))
+        .collect::<Vec<_>>();
+    offenders.sort();
+    if offenders.is_empty() {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "package-check: publishable crates without the xbrlkit- prefix: {}",
+        offenders
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
 }
 
 fn write_json(path: &Path, value: &impl serde::Serialize) -> anyhow::Result<()> {
@@ -255,6 +286,233 @@ fn package_is_publishable(package: &CargoMetadataPackage) -> bool {
         .publish
         .as_ref()
         .is_none_or(|registries| !registries.is_empty())
+}
+
+/// Workspace package with its shippable (normal/build) workspace dependencies.
+struct WorkspaceNode {
+    name: String,
+    publishable: bool,
+    workspace_deps: Vec<String>,
+}
+
+impl WorkspaceNode {
+    fn is_publishable(&self) -> bool {
+        self.publishable
+    }
+}
+
+struct WorkspaceGraph {
+    packages: Vec<WorkspaceNode>,
+}
+
+impl WorkspaceGraph {
+    fn by_name(&self, name: &str) -> Option<&WorkspaceNode> {
+        self.packages.iter().find(|node| node.name == name)
+    }
+
+    fn publishable_names(&self) -> impl Iterator<Item = &str> {
+        self.packages
+            .iter()
+            .filter(|node| node.publishable)
+            .map(|node| node.name.as_str())
+    }
+}
+
+/// Loads the workspace dependency graph from full `cargo metadata`.
+/// `path` dependencies on workspace members become graph edges; external
+/// crates are ignored.
+fn load_workspace_graph() -> anyhow::Result<WorkspaceGraph> {
+    let output = ProcessCommand::new("cargo")
+        .args(["metadata", "--format-version", "1"])
+        .current_dir(repo_root())
+        .output()
+        .context("running cargo metadata for workspace graph")?;
+    if !output.status.success() {
+        anyhow::bail!(
+            "cargo metadata failed\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let metadata: CargoMetadataFull =
+        serde_json::from_slice(&output.stdout).context("parsing cargo metadata output")?;
+    let root = repo_root();
+    let members = metadata
+        .packages
+        .iter()
+        .filter(|package| {
+            Path::new(&package.manifest_path)
+                .parent()
+                .is_some_and(|dir| dir.starts_with(&root))
+        })
+        .collect::<Vec<_>>();
+    let member_names = members
+        .iter()
+        .map(|package| package.name.as_str())
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut packages = Vec::new();
+    for package in &members {
+        let mut workspace_deps = package
+            .dependencies
+            .iter()
+            .filter(|dep| matches!(dep.kind.as_deref(), None | Some("normal" | "build")))
+            .filter_map(|dep| dep.path.as_ref())
+            .filter_map(|path| {
+                // `path` points at the dependency's manifest or directory;
+                // resolve to the member package name.
+                members
+                    .iter()
+                    .find(|member| {
+                        Path::new(&member.manifest_path)
+                            .parent()
+                            .is_some_and(|dir| {
+                                Path::new(path) == dir
+                                    || Path::new(path).join("Cargo.toml").to_string_lossy()
+                                        == member.manifest_path
+                            })
+                    })
+                    .map(|member| member.name.clone())
+            })
+            .collect::<Vec<_>>();
+        workspace_deps.sort();
+        workspace_deps.dedup();
+        // Keep only edges inside the workspace (defensive; path deps already are).
+        workspace_deps.retain(|dep| member_names.contains(dep.as_str()));
+        packages.push(WorkspaceNode {
+            name: package.name.clone(),
+            publishable: package
+                .publish
+                .as_ref()
+                .is_none_or(|registries| !registries.is_empty()),
+            workspace_deps,
+        });
+    }
+    packages.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(WorkspaceGraph { packages })
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct CargoMetadataFull {
+    packages: Vec<CargoMetadataFullPackage>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct CargoMetadataFullPackage {
+    name: String,
+    manifest_path: String,
+    publish: Option<Vec<String>>,
+    dependencies: Vec<CargoMetadataFullDep>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct CargoMetadataFullDep {
+    kind: Option<String>,
+    path: Option<String>,
+}
+
+/// A publishable package must not depend on an unpublished workspace crate
+/// (directly or transitively): such an edge makes the dependent unpublishable.
+/// Only normal/build path dependencies are considered; dev-dependencies and
+/// external crates do not ship.
+fn check_publish_closure() -> anyhow::Result<()> {
+    let graph = load_workspace_graph()?;
+    let publishable = graph
+        .publishable_names()
+        .collect::<std::collections::BTreeSet<_>>();
+    for package in &graph.packages {
+        if !package.is_publishable() {
+            continue;
+        }
+        let mut stack = vec![package.name.as_str()];
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(name) = stack.pop() {
+            if !seen.insert(name) {
+                continue;
+            }
+            let Some(node) = graph.by_name(name) else {
+                continue;
+            };
+            for dep in &node.workspace_deps {
+                if !publishable.contains(dep.as_str()) {
+                    anyhow::bail!(
+                        "package-check: publishable crate {} depends on unpublished workspace crate {dep}",
+                        package.name
+                    );
+                }
+                stack.push(dep);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Prints the leaf-first crates.io publication order derived from the actual
+/// workspace dependency graph. Publish in this sequence so every dependent
+/// resolves its siblings from the registry; already-published versions are
+/// recognized by the registry at publish time, making the sequence resumable.
+fn publish_plan() -> anyhow::Result<()> {
+    let graph = load_workspace_graph()?;
+    let order = topo_publish_order(&graph);
+    let expected = graph.publishable_names().count();
+    if order.len() != expected {
+        anyhow::bail!(
+            "publish-plan: dependency cycle or disconnected packages ({} of {expected} ordered)",
+            order.len()
+        );
+    }
+    for (index, name) in order.iter().enumerate() {
+        println!("{}. cargo publish -p {name}", index + 1);
+    }
+    println!("publish-plan: {} crate(s) in dependency order", order.len());
+    Ok(())
+}
+
+/// Deterministic leaf-first ordering of the publishable subgraph (Kahn's
+/// algorithm with lexicographic tie-breaking).
+fn topo_publish_order(graph: &WorkspaceGraph) -> Vec<String> {
+    let publishable = graph
+        .publishable_names()
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut dependents: std::collections::BTreeMap<&str, Vec<&str>> =
+        std::collections::BTreeMap::new();
+    let mut pending: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
+    for name in &publishable {
+        let node = graph.by_name(name).expect("publishable node");
+        let internal = node
+            .workspace_deps
+            .iter()
+            .filter(|dep| publishable.contains(dep.as_str()))
+            .count();
+        pending.insert(name, internal);
+        for dep in &node.workspace_deps {
+            if publishable.contains(dep.as_str()) {
+                dependents.entry(dep.as_str()).or_default().push(name);
+            }
+        }
+    }
+    let mut ready = pending
+        .iter()
+        .filter(|(_, count)| **count == 0)
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>();
+    ready.sort_unstable();
+    let mut order = Vec::new();
+    while !ready.is_empty() {
+        let name = ready.remove(0);
+        order.push(name.to_string());
+        if let Some(next) = dependents.get(name) {
+            for dependent in next {
+                if let Some(count) = pending.get_mut(dependent) {
+                    *count -= 1;
+                    if *count == 0 {
+                        ready.push(dependent);
+                    }
+                }
+            }
+        }
+        ready.sort_unstable();
+    }
+    order
 }
 
 fn run_cargo_package(package: &str) -> anyhow::Result<()> {
@@ -349,8 +607,9 @@ fn scenario_impacted(scenario: &ScenarioRecord, changed: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        CargoMetadataPackage, normalize_repo_path, package_is_publishable, scenario_impacted,
-        select_matching_scenarios,
+        CargoMetadataPackage, WorkspaceGraph, WorkspaceNode, check_namespace_policy,
+        normalize_repo_path, package_is_publishable, scenario_impacted, select_matching_scenarios,
+        topo_publish_order,
     };
     use scenario_contract::{FeatureGrid, ScenarioRecord};
 
@@ -395,7 +654,10 @@ mod tests {
             select_matching_scenarios(&grid, "@SCN-XK-WORKFLOW-002").len(),
             1
         );
-        assert!(select_matching_scenarios(&grid, "AC-XK-DOES-NOT-EXIST").is_empty());
+        assert!(
+            select_matching_scenarios(&grid, "AC-XK-DOES-NOT-EXIST").is_empty(),
+            "unknown selector matched scenarios"
+        );
     }
 
     #[test]
@@ -411,7 +673,7 @@ mod tests {
     #[test]
     fn package_check_skips_workspace_only_crates() {
         assert!(package_is_publishable(&CargoMetadataPackage {
-            name: "xbrlkit-core".to_string(),
+            name: "xbrlkit-rs".to_string(),
             publish: None,
         }));
         assert!(!package_is_publishable(&CargoMetadataPackage {
@@ -422,5 +684,52 @@ mod tests {
             name: "custom-registry-crate".to_string(),
             publish: Some(vec!["crates-io".to_string()]),
         }));
+    }
+
+    fn workspace_graph_for_tests(nodes: &[(&str, bool, &[&str])]) -> WorkspaceGraph {
+        WorkspaceGraph {
+            packages: nodes
+                .iter()
+                .map(|(name, publishable, deps)| WorkspaceNode {
+                    name: (*name).to_string(),
+                    publishable: *publishable,
+                    workspace_deps: deps.iter().map(ToString::to_string).collect(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn namespace_policy_rejects_unprefixed_publishables() {
+        assert!(check_namespace_policy(&["xbrlkit-rs".to_string()]).is_ok());
+        assert!(check_namespace_policy(&["xbrlkit-cli".to_string()]).is_ok());
+        let err = check_namespace_policy(&["archive-zip".to_string()]).unwrap_err();
+        assert!(err.to_string().contains("archive-zip"));
+    }
+
+    #[test]
+    fn publish_order_is_leaf_first_and_deterministic() {
+        let graph = workspace_graph_for_tests(&[
+            ("xbrlkit-cli", true, &["xbrlkit-validation-run"]),
+            (
+                "xbrlkit-rs",
+                true,
+                &["xbrlkit-validation-run", "xbrlkit-export-run"],
+            ),
+            ("xbrlkit-export-run", true, &[]),
+            ("xbrlkit-validation-run", true, &["xbrlkit-export-run"]),
+            ("xtask", false, &["xbrlkit-cli"]),
+        ]);
+        // Leaves first, dependents after their dependencies, lexicographic
+        // among siblings; unpublished tooling excluded.
+        assert_eq!(
+            topo_publish_order(&graph),
+            vec![
+                "xbrlkit-export-run".to_string(),
+                "xbrlkit-validation-run".to_string(),
+                "xbrlkit-cli".to_string(),
+                "xbrlkit-rs".to_string(),
+            ]
+        );
     }
 }

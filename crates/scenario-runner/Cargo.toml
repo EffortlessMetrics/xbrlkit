@@ -1,25 +1,27 @@
 [package]
-name = "scenario-runner"
+name = "xbrlkit-scenario-runner"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
 publish = false
 
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
+xbrlkit-rs.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
 scenario-contract.workspace = true
-receipt-types.workspace = true
-sec-profile-types.workspace = true
-validation-run.workspace = true
-export-run.workspace = true
-xbrl-report-types.workspace = true
+xbrlkit-receipts.workspace = true
+xbrlkit-profiles.workspace = true
+xbrlkit-validation.workspace = true
+xbrlkit-report-types.workspace = true
 
 [lints]
 workspace = true

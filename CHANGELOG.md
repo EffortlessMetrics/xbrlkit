@@ -2,9 +2,57 @@
 
 ## Unreleased
 
+### 0.1.0-alpha.3 (release candidate, not yet published)
+
+- Toolchain baseline moved to Rust stable **1.100.1** (MSRV, clippy policy, CI,
+  release and coverage workflows); `anyhow`, `tokio` and `rustix` moved to
+  advisory-fixed versions so `cargo audit` and `cargo deny check` pass.
+- Package graph consolidated to **18 workspace members / 11 public packages**:
+  `xbrlkit-report-types`, `xbrlkit-receipts`, `xbrlkit-profiles`,
+  `xbrlkit-contexts`, `xbrlkit-stream`, `xbrlkit-inline`,
+  `xbrlkit-taxonomy-types`, `xbrlkit-taxonomy-loader`, `xbrlkit-validation`,
+  `xbrlkit-rs`, `xbrlkit-cli`. `xbrlkit-edgar` and the scenario/BDD tooling are
+  private. Placeholder packages (`xbrlkit-test-grid`, `xbrlkit-interop-tests`,
+  `xbrlkit-render-json`, `xbrlkit-conform`, `xbrlkit-corpus-fs`,
+  `xbrlkit-cockpit-export`) are folded into their owners or removed.
+- Streaming parser preserves text across entity/CDATA/comment/PI boundaries
+  (per-event trimming removed) and now emits real context payloads (entity
+  scheme/value, instant/duration periods) and unit measures.
+- XBRL context identity is **case-sensitive** (XML `ID`/`IDREF`): a wrong-case
+  `contextRef` is reported as a missing context.
+- Taxonomy loader: `domain-member` arcs whose parent is a member now keep the
+  parent link; typed dimensions parse from `xbrldt:typedDomainRef`; HTTP is an
+  opt-in `http` feature and `TaxonomyLoader::offline()` refuses network access
+  while still serving local paths, the cache and deterministic content.
+- Acceptance evidence replaced: streaming scenarios parse a generated document
+  through the production reader with bounded reads and assert exact handler
+  output; six taxonomy scenarios load a real schema/linkbase/import fixture;
+  cache and import observations come from the loader; every scenario runs in a
+  fresh world; duplicate scenario IDs fail before dispatch.
+- CLI uses its packaged profile by default and only reads a profile directory
+  with an explicit `--profile-root`; `inspect-taxonomy` needs `--allow-network`
+  to fetch remotely. The facade exports the context/taxonomy/DTS types needed to
+  build a real workflow (verified with an external consumer crate).
+- `cargo xtask package-check` now reports archive inventory rather than
+  claiming archives were built; archive verification is
+  `cargo publish --workspace --dry-run --locked --registry crates-io`.
+## 0.1.0-alpha.2 - 2026-12-13
+
+- Fixed `cargo fmt` and clippy (`manual_string_new`) gate failures so the exact CI lint commands pass.
+- Updated `quick-xml` to 0.41, `serde_json` to 1.0.157, and the `reqwest`/`rustls`/`quinn`/`url` transitive tree to advisory-fixed versions; added a CI supply-chain job running `cargo audit` and `cargo deny check`, and widened `deny.toml` licenses to the locked permissive graph.
+- Hardened taxonomy remote fetching: private/loopback hosts (IPv4, bracketed IPv6, IPv4-mapped IPv6, CGNAT/reserved/documentation ranges, trailing-dot `localhost.`), credentialed URLs, and DNS names resolving to non-public addresses are rejected before network I/O; every redirect target is re-validated (max 5); connections resolve through a custom DNS resolver that only yields public addresses (closing the validation-vs-connect rebinding window) with ambient proxies disabled; response bodies are streamed through a 10 MiB byte budget during transfer; cache filenames are URL hashes (optional host allowlist via `XBRLKIT_TAXONOMY_ALLOWED_HOSTS`).
+- Restored quick-xml entity semantics in the streaming parser: text events are decoded then unescaped, entity references (`&amp;`, char refs) resolve instead of dropping, unknown entities error, and CDATA fact content is preserved literally; added regression tests.
+- Made dimension BDD assertions load-bearing: explicit and typed members are stored separately, the parse step runs the real engine parser against synthesized context XML and cross-checks the round trip, and negative controls fail as expected.
+- Made the alpha-check summary deterministic (no wall-clock timestamp or durations).
+- Completed the dimensions spec grid: `SCN-XK-DIM-005` to `017` are now in the sidecar grid, ledger and feature tags are aligned (`SEC-INLINE-002`, streaming, export, cockpit), and the feature-grid golden is regenerated.
+- Prefixed the remaining publishable crates (`xbrlkit-receipt-types`, `xbrlkit-ixhtml-scan`, `xbrlkit-edgar-identity`, `xbrlkit-calc11`, `xbrlkit-corpus-fs`, `xbrlkit-archive-zip`), inherited `repository`/`rust-version`/`authors` across crates, and fixed the workspace-only `xbrlkit-scenario-contract` README.
+- Removed ten unused placeholder crates (`archive-zip`, `calc11`, `oracle-compare`, `sec-http`, `taxonomy-cache`, `taxonomy-package`, `xbrl-dimensions`, `xbrl-linkbases`, `xbrl-units`, `render-md`) and the CLI's `render-md` edge; the workspace is 39 members with 31 publishable crates. (`xbrlkit-archive-zip` and `xbrlkit-calc11` v0.1.0-alpha.2 were published to crates.io before the removal landed and remain there orphaned; nothing further will publish under removed names.)
 - Added `cargo xtask package-check` and CI coverage to keep publishable crates packaging cleanly for crates.io.
 - Switched internal workspace dependencies to inherited workspace entries so packaged manifests carry registry-compatible versions.
-- Marked workspace-only tooling crates, scenario crates, and the workspace-bound CLI as `publish = false`.
+- Renamed the library facade `xbrlkit-core` to `xbrlkit-rs` (public library name `xbrlkit_rs`); the `crates/xbrlkit-core` directory is unchanged and the workspace dependency key follows the new package name.
+- Made the CLI publishable: the `sec/efm-77/opco` profile pack ships inside the `xbrlkit-cli` package and is embedded as a fallback, so an installed binary works outside a workspace checkout (workspace checkouts keep using `profiles/` directly; a drift test keeps the snapshot in sync).
+- Marked workspace-only tooling crates and test harnesses as `publish = false`; every production microcrate (including the CLI and facade) is publishable with no unpublished workspace dependencies in its closure.
+- Added `cargo xtask publish-plan` (leaf-first crates.io publication order from the real dependency graph) and namespace/closure gates to `cargo xtask package-check`: every publishable crate must carry the `xbrlkit-` prefix.
 
 ## 0.1.0-alpha.1 - 2026-03-17
 

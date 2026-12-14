@@ -37,6 +37,7 @@ Feature: XBRL Dimensional Validation
   @alpha-active @SCN-XK-DIM-004 @AC-XK-DIM-004
   Scenario: Unknown dimension is rejected
     Given a context with unknown dimension "custom:UnknownAxis"
+    And the member "custom:UnknownMember"
     When I validate the dimension-member pair
     Then the validation should fail
     And an "XBRL.DIMENSION.UNKNOWN" finding should be reported

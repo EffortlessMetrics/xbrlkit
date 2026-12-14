@@ -10,7 +10,7 @@
       "module": "FEAT-XK-CLI:describe-profile",
       "crates": [
         "xbrlkit-cli",
-        "sec-profile-types",
+        "xbrlkit-profiles",
         "xbrlkit-bdd-steps"
       ],
       "fixtures": [],
@@ -34,11 +34,11 @@
       "feature_file": "specs/features/foundation/context_completeness.feature",
       "sidecar_file": "specs/features/foundation/context_completeness.meta.yaml",
       "layer": "foundation",
-      "module": "FEAT-XK-CONTEXT:context-completeness",
+      "module": "FEAT-XK-CONTEXT:xbrlkit-validation",
       "crates": [
-        "context-completeness",
-        "xbrl-contexts",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-report-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps"
       ],
@@ -50,7 +50,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/context-completeness",
+        "crates/validation-run",
         "crates/xbrlkit-bdd-steps",
         "specs/features/foundation",
         "fixtures/synthetic/contexts"
@@ -65,11 +65,11 @@
       "feature_file": "specs/features/foundation/context_completeness.feature",
       "sidecar_file": "specs/features/foundation/context_completeness.meta.yaml",
       "layer": "foundation",
-      "module": "FEAT-XK-CONTEXT:context-completeness",
+      "module": "FEAT-XK-CONTEXT:xbrlkit-validation",
       "crates": [
-        "context-completeness",
-        "xbrl-contexts",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-report-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps"
       ],
@@ -81,7 +81,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/context-completeness",
+        "crates/validation-run",
         "crates/xbrlkit-bdd-steps",
         "specs/features/foundation",
         "fixtures/synthetic/contexts"
@@ -96,23 +96,23 @@
       "feature_file": "specs/features/foundation/context_completeness.feature",
       "sidecar_file": "specs/features/foundation/context_completeness.meta.yaml",
       "layer": "foundation",
-      "module": "FEAT-XK-CONTEXT:context-completeness",
+      "module": "FEAT-XK-CONTEXT:xbrlkit-validation",
       "crates": [
-        "context-completeness",
-        "xbrl-contexts",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-report-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps"
       ],
       "fixtures": [
-        "synthetic/contexts/case-insensitive-01"
+        "synthetic/contexts/case-sensitive-01"
       ],
       "profile_pack": null,
       "receipts": [
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/context-completeness",
+        "crates/validation-run",
         "crates/xbrlkit-bdd-steps",
         "specs/features/foundation",
         "fixtures/synthetic/contexts"
@@ -127,11 +127,11 @@
       "feature_file": "specs/features/foundation/context_completeness.feature",
       "sidecar_file": "specs/features/foundation/context_completeness.meta.yaml",
       "layer": "foundation",
-      "module": "FEAT-XK-CONTEXT:context-completeness",
+      "module": "FEAT-XK-CONTEXT:xbrlkit-validation",
       "crates": [
-        "context-completeness",
-        "xbrl-contexts",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-report-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps"
       ],
@@ -143,7 +143,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/context-completeness",
+        "crates/validation-run",
         "crates/xbrlkit-bdd-steps",
         "specs/features/foundation",
         "fixtures/synthetic/contexts"
@@ -160,9 +160,9 @@
       "layer": "taxonomy",
       "module": "FEAT-XK-DIMENSIONS:dimensions",
       "crates": [
-        "taxonomy-dimensions",
-        "dimensional-rules",
-        "xbrl-contexts",
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -176,7 +176,7 @@
       ],
       "allowed_edit_roots": [
         "crates/taxonomy-dimensions",
-        "crates/dimensional-rules",
+        "crates/validation-run",
         "crates/xbrl-contexts",
         "crates/xbrlkit-bdd",
         "crates/xbrlkit-bdd-steps",
@@ -196,9 +196,9 @@
       "layer": "taxonomy",
       "module": "FEAT-XK-DIMENSIONS:dimensions",
       "crates": [
-        "taxonomy-dimensions",
-        "dimensional-rules",
-        "xbrl-contexts",
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -212,7 +212,7 @@
       ],
       "allowed_edit_roots": [
         "crates/taxonomy-dimensions",
-        "crates/dimensional-rules",
+        "crates/validation-run",
         "crates/xbrl-contexts",
         "crates/xbrlkit-bdd",
         "crates/xbrlkit-bdd-steps",
@@ -232,9 +232,9 @@
       "layer": "taxonomy",
       "module": "FEAT-XK-DIMENSIONS:dimensions",
       "crates": [
-        "taxonomy-dimensions",
-        "dimensional-rules",
-        "xbrl-contexts",
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -248,7 +248,7 @@
       ],
       "allowed_edit_roots": [
         "crates/taxonomy-dimensions",
-        "crates/dimensional-rules",
+        "crates/validation-run",
         "crates/xbrl-contexts",
         "crates/xbrlkit-bdd",
         "crates/xbrlkit-bdd-steps",
@@ -268,9 +268,9 @@
       "layer": "taxonomy",
       "module": "FEAT-XK-DIMENSIONS:dimensions",
       "crates": [
-        "taxonomy-dimensions",
-        "dimensional-rules",
-        "xbrl-contexts",
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -284,7 +284,475 @@
       ],
       "allowed_edit_roots": [
         "crates/taxonomy-dimensions",
-        "crates/dimensional-rules",
+        "crates/validation-run",
+        "crates/xbrl-contexts",
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "xtask",
+        "specs/features/taxonomy",
+        "fixtures/synthetic/dimensions"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-DIM-005",
+      "ac_id": "AC-XK-DIM-005",
+      "req_id": "REQ-XK-DIMENSIONS",
+      "feature_file": "specs/features/taxonomy/dimensions.feature",
+      "sidecar_file": "specs/features/taxonomy/dimensions.meta.yaml",
+      "layer": "taxonomy",
+      "module": "FEAT-XK-DIMENSIONS:dimensions",
+      "crates": [
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/dimensions/valid-dimension-pair"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/taxonomy-dimensions",
+        "crates/validation-run",
+        "crates/xbrl-contexts",
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "xtask",
+        "specs/features/taxonomy",
+        "fixtures/synthetic/dimensions"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-DIM-006",
+      "ac_id": "AC-XK-DIM-006",
+      "req_id": "REQ-XK-DIMENSIONS",
+      "feature_file": "specs/features/taxonomy/dimensions.feature",
+      "sidecar_file": "specs/features/taxonomy/dimensions.meta.yaml",
+      "layer": "taxonomy",
+      "module": "FEAT-XK-DIMENSIONS:dimensions",
+      "crates": [
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/dimensions/valid-dimension-pair"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/taxonomy-dimensions",
+        "crates/validation-run",
+        "crates/xbrl-contexts",
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "xtask",
+        "specs/features/taxonomy",
+        "fixtures/synthetic/dimensions"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-DIM-007",
+      "ac_id": "AC-XK-DIM-007",
+      "req_id": "REQ-XK-DIMENSIONS",
+      "feature_file": "specs/features/taxonomy/dimensions.feature",
+      "sidecar_file": "specs/features/taxonomy/dimensions.meta.yaml",
+      "layer": "taxonomy",
+      "module": "FEAT-XK-DIMENSIONS:dimensions",
+      "crates": [
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/dimensions/valid-dimension-pair"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/taxonomy-dimensions",
+        "crates/validation-run",
+        "crates/xbrl-contexts",
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "xtask",
+        "specs/features/taxonomy",
+        "fixtures/synthetic/dimensions"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-DIM-008",
+      "ac_id": "AC-XK-DIM-008",
+      "req_id": "REQ-XK-DIMENSIONS",
+      "feature_file": "specs/features/taxonomy/dimensions.feature",
+      "sidecar_file": "specs/features/taxonomy/dimensions.meta.yaml",
+      "layer": "taxonomy",
+      "module": "FEAT-XK-DIMENSIONS:dimensions",
+      "crates": [
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/dimensions/valid-dimension-pair"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/taxonomy-dimensions",
+        "crates/validation-run",
+        "crates/xbrl-contexts",
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "xtask",
+        "specs/features/taxonomy",
+        "fixtures/synthetic/dimensions"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-DIM-009",
+      "ac_id": "AC-XK-DIM-009",
+      "req_id": "REQ-XK-DIMENSIONS",
+      "feature_file": "specs/features/taxonomy/dimensions.feature",
+      "sidecar_file": "specs/features/taxonomy/dimensions.meta.yaml",
+      "layer": "taxonomy",
+      "module": "FEAT-XK-DIMENSIONS:dimensions",
+      "crates": [
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/dimensions/valid-dimension-pair"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/taxonomy-dimensions",
+        "crates/validation-run",
+        "crates/xbrl-contexts",
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "xtask",
+        "specs/features/taxonomy",
+        "fixtures/synthetic/dimensions"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-DIM-010",
+      "ac_id": "AC-XK-DIM-010",
+      "req_id": "REQ-XK-DIMENSIONS",
+      "feature_file": "specs/features/taxonomy/dimensions.feature",
+      "sidecar_file": "specs/features/taxonomy/dimensions.meta.yaml",
+      "layer": "taxonomy",
+      "module": "FEAT-XK-DIMENSIONS:dimensions",
+      "crates": [
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/dimensions/valid-dimension-pair"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/taxonomy-dimensions",
+        "crates/validation-run",
+        "crates/xbrl-contexts",
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "xtask",
+        "specs/features/taxonomy",
+        "fixtures/synthetic/dimensions"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-DIM-011",
+      "ac_id": "AC-XK-DIM-011",
+      "req_id": "REQ-XK-DIMENSIONS",
+      "feature_file": "specs/features/taxonomy/dimensions.feature",
+      "sidecar_file": "specs/features/taxonomy/dimensions.meta.yaml",
+      "layer": "taxonomy",
+      "module": "FEAT-XK-DIMENSIONS:dimensions",
+      "crates": [
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/dimensions/valid-dimension-pair"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/taxonomy-dimensions",
+        "crates/validation-run",
+        "crates/xbrl-contexts",
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "xtask",
+        "specs/features/taxonomy",
+        "fixtures/synthetic/dimensions"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-DIM-012",
+      "ac_id": "AC-XK-DIM-012",
+      "req_id": "REQ-XK-DIMENSIONS",
+      "feature_file": "specs/features/taxonomy/dimensions.feature",
+      "sidecar_file": "specs/features/taxonomy/dimensions.meta.yaml",
+      "layer": "taxonomy",
+      "module": "FEAT-XK-DIMENSIONS:dimensions",
+      "crates": [
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/dimensions/valid-dimension-pair"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/taxonomy-dimensions",
+        "crates/validation-run",
+        "crates/xbrl-contexts",
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "xtask",
+        "specs/features/taxonomy",
+        "fixtures/synthetic/dimensions"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-DIM-013",
+      "ac_id": "AC-XK-DIM-013",
+      "req_id": "REQ-XK-DIMENSIONS",
+      "feature_file": "specs/features/taxonomy/dimensions.feature",
+      "sidecar_file": "specs/features/taxonomy/dimensions.meta.yaml",
+      "layer": "taxonomy",
+      "module": "FEAT-XK-DIMENSIONS:dimensions",
+      "crates": [
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/dimensions/valid-dimension-pair"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/taxonomy-dimensions",
+        "crates/validation-run",
+        "crates/xbrl-contexts",
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "xtask",
+        "specs/features/taxonomy",
+        "fixtures/synthetic/dimensions"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-DIM-014",
+      "ac_id": "AC-XK-DIM-014",
+      "req_id": "REQ-XK-DIMENSIONS",
+      "feature_file": "specs/features/taxonomy/dimensions.feature",
+      "sidecar_file": "specs/features/taxonomy/dimensions.meta.yaml",
+      "layer": "taxonomy",
+      "module": "FEAT-XK-DIMENSIONS:dimensions",
+      "crates": [
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/dimensions/valid-dimension-pair"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/taxonomy-dimensions",
+        "crates/validation-run",
+        "crates/xbrl-contexts",
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "xtask",
+        "specs/features/taxonomy",
+        "fixtures/synthetic/dimensions"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-DIM-015",
+      "ac_id": "AC-XK-DIM-015",
+      "req_id": "REQ-XK-DIMENSIONS",
+      "feature_file": "specs/features/taxonomy/dimensions.feature",
+      "sidecar_file": "specs/features/taxonomy/dimensions.meta.yaml",
+      "layer": "taxonomy",
+      "module": "FEAT-XK-DIMENSIONS:dimensions",
+      "crates": [
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/dimensions/valid-dimension-pair"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/taxonomy-dimensions",
+        "crates/validation-run",
+        "crates/xbrl-contexts",
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "xtask",
+        "specs/features/taxonomy",
+        "fixtures/synthetic/dimensions"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-DIM-016",
+      "ac_id": "AC-XK-DIM-016",
+      "req_id": "REQ-XK-DIMENSIONS",
+      "feature_file": "specs/features/taxonomy/dimensions.feature",
+      "sidecar_file": "specs/features/taxonomy/dimensions.meta.yaml",
+      "layer": "taxonomy",
+      "module": "FEAT-XK-DIMENSIONS:dimensions",
+      "crates": [
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/dimensions/valid-dimension-pair"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/taxonomy-dimensions",
+        "crates/validation-run",
+        "crates/xbrl-contexts",
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "xtask",
+        "specs/features/taxonomy",
+        "fixtures/synthetic/dimensions"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-DIM-017",
+      "ac_id": "AC-XK-DIM-017",
+      "req_id": "REQ-XK-DIMENSIONS",
+      "feature_file": "specs/features/taxonomy/dimensions.feature",
+      "sidecar_file": "specs/features/taxonomy/dimensions.meta.yaml",
+      "layer": "taxonomy",
+      "module": "FEAT-XK-DIMENSIONS:dimensions",
+      "crates": [
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
+        "xbrlkit-contexts",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/dimensions/valid-dimension-pair"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/taxonomy-dimensions",
+        "crates/validation-run",
         "crates/xbrl-contexts",
         "crates/xbrlkit-bdd",
         "crates/xbrlkit-bdd-steps",
@@ -302,11 +770,11 @@
       "feature_file": "specs/features/foundation/duplicate_facts.feature",
       "sidecar_file": "specs/features/foundation/duplicate_facts.meta.yaml",
       "layer": "standard",
-      "module": "FEAT-XK-DUPLICATES:duplicate-facts",
+      "module": "FEAT-XK-DUPLICATES:xbrlkit-validation",
       "crates": [
-        "duplicate-facts",
-        "validation-run",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
         "scenario-runner",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps"
@@ -320,7 +788,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/duplicate-facts",
+        "crates/validation-run",
         "crates/validation-run",
         "crates/xbrl-report-types",
         "crates/scenario-runner",
@@ -341,9 +809,7 @@
       "layer": "workflow",
       "module": "FEAT-XK-EXPORT-OIM:export-oim-json",
       "crates": [
-        "oim-normalize",
-        "export-run",
-        "render-json"
+        "xbrlkit-rs"
       ],
       "fixtures": [
         "synthetic/inline/ixds-single-file-01"
@@ -354,9 +820,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/oim-normalize",
-        "crates/export-run",
-        "crates/render-json",
+        "crates/xbrlkit-core",
         "specs/features/export"
       ],
       "suite": "synthetic",
@@ -371,10 +835,10 @@
       "layer": "standard",
       "module": "FEAT-XK-IXDS:inline-xbrl-1.1",
       "crates": [
-        "ixhtml-scan",
-        "ixds-assemble",
-        "validation-run",
-        "xbrl-report-types",
+        "xbrlkit-inline",
+        "xbrlkit-inline",
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
         "scenario-runner",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps"
@@ -390,7 +854,7 @@
       ],
       "allowed_edit_roots": [
         "crates/ixhtml-scan",
-        "crates/ixds-assemble",
+        "crates/ixhtml-scan",
         "crates/validation-run",
         "crates/xbrl-report-types",
         "crates/scenario-runner",
@@ -411,10 +875,10 @@
       "layer": "standard",
       "module": "FEAT-XK-IXDS:inline-xbrl-1.1",
       "crates": [
-        "ixhtml-scan",
-        "ixds-assemble",
-        "validation-run",
-        "xbrl-report-types",
+        "xbrlkit-inline",
+        "xbrlkit-inline",
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
         "scenario-runner",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps"
@@ -430,7 +894,7 @@
       ],
       "allowed_edit_roots": [
         "crates/ixhtml-scan",
-        "crates/ixds-assemble",
+        "crates/ixhtml-scan",
         "crates/validation-run",
         "crates/xbrl-report-types",
         "crates/scenario-runner",
@@ -451,10 +915,10 @@
       "layer": "standard",
       "module": "FEAT-XK-MANIFEST:filing-manifest",
       "crates": [
-        "edgar-identity",
-        "edgar-sgml",
-        "edgar-attachments",
-        "filing-load"
+        "xbrlkit-edgar",
+        "xbrlkit-edgar",
+        "xbrlkit-edgar",
+        "xbrlkit-edgar"
       ],
       "fixtures": [
         "synthetic/filing/minimal-container-01"
@@ -466,9 +930,9 @@
       ],
       "allowed_edit_roots": [
         "crates/edgar-identity",
-        "crates/edgar-sgml",
-        "crates/edgar-attachments",
-        "crates/filing-load",
+        "crates/edgar-identity",
+        "crates/edgar-identity",
+        "crates/edgar-identity",
         "specs/features/foundation",
         "fixtures/synthetic/filing"
       ],
@@ -482,10 +946,10 @@
       "feature_file": "specs/features/sec/decimal_precision.feature",
       "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-DECIMAL:numeric-rules",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
         "xbrlkit-bdd-steps"
       ],
       "fixtures": [
@@ -496,7 +960,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
         "specs/features/sec",
         "fixtures/synthetic/decimal-precision"
       ],
@@ -510,10 +974,10 @@
       "feature_file": "specs/features/sec/decimal_precision.feature",
       "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-DECIMAL:numeric-rules",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
         "xbrlkit-bdd-steps"
       ],
       "fixtures": [
@@ -524,7 +988,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
         "specs/features/sec",
         "fixtures/synthetic/decimal-precision"
       ],
@@ -538,10 +1002,10 @@
       "feature_file": "specs/features/sec/decimal_precision.feature",
       "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-DECIMAL:numeric-rules",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
         "xbrlkit-bdd-steps"
       ],
       "fixtures": [
@@ -552,7 +1016,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
         "specs/features/sec",
         "fixtures/synthetic/decimal-precision"
       ],
@@ -566,10 +1030,10 @@
       "feature_file": "specs/features/sec/decimal_precision.feature",
       "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-DECIMAL:numeric-rules",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
         "xbrlkit-bdd-steps"
       ],
       "fixtures": [
@@ -580,7 +1044,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
         "specs/features/sec",
         "fixtures/synthetic/decimal-precision"
       ],
@@ -594,10 +1058,10 @@
       "feature_file": "specs/features/sec/decimal_precision.feature",
       "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-DECIMAL:numeric-rules",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
         "xbrlkit-bdd-steps"
       ],
       "fixtures": [
@@ -608,7 +1072,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
         "specs/features/sec",
         "fixtures/synthetic/decimal-precision"
       ],
@@ -622,10 +1086,10 @@
       "feature_file": "specs/features/sec/decimal_precision.feature",
       "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-DECIMAL:numeric-rules",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
         "xbrlkit-bdd-steps"
       ],
       "fixtures": [
@@ -636,7 +1100,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
         "specs/features/sec",
         "fixtures/synthetic/decimal-precision"
       ],
@@ -650,10 +1114,10 @@
       "feature_file": "specs/features/sec/decimal_precision.feature",
       "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-DECIMAL:numeric-rules",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
         "xbrlkit-bdd-steps"
       ],
       "fixtures": [
@@ -664,7 +1128,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
         "specs/features/sec",
         "fixtures/synthetic/decimal-precision"
       ],
@@ -678,10 +1142,10 @@
       "feature_file": "specs/features/sec/decimal_precision.feature",
       "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-DECIMAL:numeric-rules",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
         "xbrlkit-bdd-steps"
       ],
       "fixtures": [
@@ -692,7 +1156,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
         "specs/features/sec",
         "fixtures/synthetic/decimal-precision"
       ],
@@ -706,10 +1170,10 @@
       "feature_file": "specs/features/sec/decimal_precision.feature",
       "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-DECIMAL:numeric-rules",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
         "xbrlkit-bdd-steps"
       ],
       "fixtures": [
@@ -720,7 +1184,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
         "specs/features/sec",
         "fixtures/synthetic/decimal-precision"
       ],
@@ -734,10 +1198,10 @@
       "feature_file": "specs/features/sec/decimal_precision.feature",
       "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-DECIMAL:numeric-rules",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
         "xbrlkit-bdd-steps"
       ],
       "fixtures": [
@@ -748,7 +1212,147 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
+        "specs/features/sec",
+        "fixtures/synthetic/decimal-precision"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-DECIMAL-011",
+      "ac_id": "AC-XK-SEC-DECIMAL-001",
+      "req_id": "REQ-XK-SEC-DECIMAL",
+      "feature_file": "specs/features/sec/decimal_precision.feature",
+      "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
+        "xbrlkit-bdd-steps"
+      ],
+      "fixtures": [
+        "synthetic/decimal-precision/decimal-scientific-invalid-01"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "specs/features/sec",
+        "fixtures/synthetic/decimal-precision"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-DECIMAL-012",
+      "ac_id": "AC-XK-SEC-DECIMAL-002",
+      "req_id": "REQ-XK-SEC-DECIMAL",
+      "feature_file": "specs/features/sec/decimal_precision.feature",
+      "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
+        "xbrlkit-bdd-steps"
+      ],
+      "fixtures": [
+        "synthetic/decimal-precision/decimal-scientific-valid-01"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "specs/features/sec",
+        "fixtures/synthetic/decimal-precision"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-DECIMAL-013",
+      "ac_id": "AC-XK-SEC-DECIMAL-002",
+      "req_id": "REQ-XK-SEC-DECIMAL",
+      "feature_file": "specs/features/sec/decimal_precision.feature",
+      "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
+        "xbrlkit-bdd-steps"
+      ],
+      "fixtures": [
+        "synthetic/decimal-precision/decimal-scientific-uppercase-01"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "specs/features/sec",
+        "fixtures/synthetic/decimal-precision"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-DECIMAL-014",
+      "ac_id": "AC-XK-SEC-DECIMAL-002",
+      "req_id": "REQ-XK-SEC-DECIMAL",
+      "feature_file": "specs/features/sec/decimal_precision.feature",
+      "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
+        "xbrlkit-bdd-steps"
+      ],
+      "fixtures": [
+        "synthetic/decimal-precision/decimal-scientific-malformed-01"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "specs/features/sec",
+        "fixtures/synthetic/decimal-precision"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-DECIMAL-015",
+      "ac_id": "AC-XK-SEC-DECIMAL-002",
+      "req_id": "REQ-XK-SEC-DECIMAL",
+      "feature_file": "specs/features/sec/decimal_precision.feature",
+      "sidecar_file": "specs/features/sec/decimal_precision.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-DECIMAL:xbrlkit-validation",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-report-types",
+        "xbrlkit-bdd-steps"
+      ],
+      "fixtures": [
+        "synthetic/decimal-precision/decimal-scientific-overflow-01"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
         "specs/features/sec",
         "fixtures/synthetic/decimal-precision"
       ],
@@ -764,12 +1368,12 @@
       "layer": "sec",
       "module": "FEAT-XK-SEC-INLINE:inline-restrictions",
       "crates": [
-        "ixhtml-scan",
-        "ixds-assemble",
-        "efm-rules",
-        "validation-run",
-        "sec-profile-types",
-        "xbrl-report-types",
+        "xbrlkit-inline",
+        "xbrlkit-inline",
+        "xbrlkit-validation",
+        "xbrlkit-validation",
+        "xbrlkit-profiles",
+        "xbrlkit-report-types",
         "scenario-runner",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
@@ -786,8 +1390,8 @@
       ],
       "allowed_edit_roots": [
         "crates/ixhtml-scan",
-        "crates/ixds-assemble",
-        "crates/efm-rules",
+        "crates/ixhtml-scan",
+        "crates/validation-run",
         "crates/validation-run",
         "crates/sec-profile-types",
         "crates/xbrl-report-types",
@@ -811,12 +1415,12 @@
       "layer": "sec",
       "module": "FEAT-XK-SEC-INLINE:inline-restrictions",
       "crates": [
-        "ixhtml-scan",
-        "ixds-assemble",
-        "efm-rules",
-        "validation-run",
-        "sec-profile-types",
-        "xbrl-report-types",
+        "xbrlkit-inline",
+        "xbrlkit-inline",
+        "xbrlkit-validation",
+        "xbrlkit-validation",
+        "xbrlkit-profiles",
+        "xbrlkit-report-types",
         "scenario-runner",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
@@ -833,8 +1437,8 @@
       ],
       "allowed_edit_roots": [
         "crates/ixhtml-scan",
-        "crates/ixds-assemble",
-        "crates/efm-rules",
+        "crates/ixhtml-scan",
+        "crates/validation-run",
         "crates/validation-run",
         "crates/sec-profile-types",
         "crates/xbrl-report-types",
@@ -856,12 +1460,12 @@
       "feature_file": "specs/features/sec/negative_values.feature",
       "sidecar_file": "specs/features/sec/negative_values.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-NEGATIVE:numeric-rules",
+      "module": "FEAT-XK-SEC-NEGATIVE:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "validation-run",
-        "sec-profile-types",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-validation",
+        "xbrlkit-profiles",
+        "xbrlkit-report-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps"
       ],
@@ -872,7 +1476,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
         "crates/validation-run",
         "crates/sec-profile-types",
         "specs/features/sec"
@@ -887,12 +1491,12 @@
       "feature_file": "specs/features/sec/negative_values.feature",
       "sidecar_file": "specs/features/sec/negative_values.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-NEGATIVE:numeric-rules",
+      "module": "FEAT-XK-SEC-NEGATIVE:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "validation-run",
-        "sec-profile-types",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-validation",
+        "xbrlkit-profiles",
+        "xbrlkit-report-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps"
       ],
@@ -903,7 +1507,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
         "crates/validation-run",
         "crates/sec-profile-types",
         "specs/features/sec"
@@ -918,12 +1522,12 @@
       "feature_file": "specs/features/sec/negative_values.feature",
       "sidecar_file": "specs/features/sec/negative_values.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-NEGATIVE:numeric-rules",
+      "module": "FEAT-XK-SEC-NEGATIVE:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "validation-run",
-        "sec-profile-types",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-validation",
+        "xbrlkit-profiles",
+        "xbrlkit-report-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps"
       ],
@@ -934,7 +1538,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
         "crates/validation-run",
         "crates/sec-profile-types",
         "specs/features/sec"
@@ -949,12 +1553,12 @@
       "feature_file": "specs/features/sec/negative_values.feature",
       "sidecar_file": "specs/features/sec/negative_values.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-NEGATIVE:numeric-rules",
+      "module": "FEAT-XK-SEC-NEGATIVE:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "validation-run",
-        "sec-profile-types",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-validation",
+        "xbrlkit-profiles",
+        "xbrlkit-report-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps"
       ],
@@ -965,7 +1569,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
         "crates/validation-run",
         "crates/sec-profile-types",
         "specs/features/sec"
@@ -980,12 +1584,12 @@
       "feature_file": "specs/features/sec/negative_values.feature",
       "sidecar_file": "specs/features/sec/negative_values.meta.yaml",
       "layer": "sec",
-      "module": "FEAT-XK-SEC-NEGATIVE:numeric-rules",
+      "module": "FEAT-XK-SEC-NEGATIVE:xbrlkit-validation",
       "crates": [
-        "numeric-rules",
-        "validation-run",
-        "sec-profile-types",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-validation",
+        "xbrlkit-profiles",
+        "xbrlkit-report-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps"
       ],
@@ -996,7 +1600,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/numeric-rules",
+        "crates/validation-run",
         "crates/validation-run",
         "crates/sec-profile-types",
         "specs/features/sec"
@@ -1013,10 +1617,10 @@
       "layer": "sec",
       "module": "FEAT-XK-SEC-REQUIRED:required-facts",
       "crates": [
-        "efm-rules",
-        "validation-run",
-        "sec-profile-types",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-validation",
+        "xbrlkit-profiles",
+        "xbrlkit-report-types",
         "scenario-runner",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
@@ -1032,7 +1636,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/efm-rules",
+        "crates/validation-run",
         "crates/validation-run",
         "crates/sec-profile-types",
         "crates/xbrl-report-types",
@@ -1056,10 +1660,10 @@
       "layer": "sec",
       "module": "FEAT-XK-SEC-REQUIRED:required-facts",
       "crates": [
-        "efm-rules",
-        "validation-run",
-        "sec-profile-types",
-        "xbrl-report-types",
+        "xbrlkit-validation",
+        "xbrlkit-validation",
+        "xbrlkit-profiles",
+        "xbrlkit-report-types",
         "scenario-runner",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
@@ -1075,7 +1679,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/efm-rules",
+        "crates/validation-run",
         "crates/validation-run",
         "crates/sec-profile-types",
         "crates/xbrl-report-types",
@@ -1099,7 +1703,7 @@
       "layer": "performance",
       "module": "FEAT-XK-STREAM:streaming-parser",
       "crates": [
-        "xbrl-stream",
+        "xbrlkit-stream",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -1128,7 +1732,7 @@
       "layer": "performance",
       "module": "FEAT-XK-STREAM:streaming-parser",
       "crates": [
-        "xbrl-stream",
+        "xbrlkit-stream",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -1157,7 +1761,7 @@
       "layer": "performance",
       "module": "FEAT-XK-STREAM:streaming-parser",
       "crates": [
-        "xbrl-stream",
+        "xbrlkit-stream",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -1186,7 +1790,7 @@
       "layer": "performance",
       "module": "FEAT-XK-STREAM:streaming-parser",
       "crates": [
-        "xbrl-stream",
+        "xbrlkit-stream",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -1216,7 +1820,7 @@
       "module": "FEAT-XK-TAX-LOAD:taxonomy-loader",
       "crates": [
         "taxonomy-loader",
-        "taxonomy-dimensions",
+        "xbrlkit-taxonomy-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -1247,7 +1851,7 @@
       "module": "FEAT-XK-TAX-LOAD:taxonomy-loader",
       "crates": [
         "taxonomy-loader",
-        "taxonomy-dimensions",
+        "xbrlkit-taxonomy-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -1278,7 +1882,7 @@
       "module": "FEAT-XK-TAX-LOAD:taxonomy-loader",
       "crates": [
         "taxonomy-loader",
-        "taxonomy-dimensions",
+        "xbrlkit-taxonomy-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -1309,7 +1913,7 @@
       "module": "FEAT-XK-TAX-LOAD:taxonomy-loader",
       "crates": [
         "taxonomy-loader",
-        "taxonomy-dimensions",
+        "xbrlkit-taxonomy-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -1340,7 +1944,7 @@
       "module": "FEAT-XK-TAX-LOAD:taxonomy-loader",
       "crates": [
         "taxonomy-loader",
-        "taxonomy-dimensions",
+        "xbrlkit-taxonomy-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -1371,7 +1975,7 @@
       "module": "FEAT-XK-TAX-LOAD:taxonomy-loader",
       "crates": [
         "taxonomy-loader",
-        "taxonomy-dimensions",
+        "xbrlkit-taxonomy-types",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -1402,8 +2006,8 @@
       "module": "FEAT-XK-TAX-LOAD:taxonomy-loader",
       "crates": [
         "taxonomy-loader",
-        "taxonomy-dimensions",
-        "dimensional-rules",
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -1418,7 +2022,7 @@
       "allowed_edit_roots": [
         "crates/taxonomy-loader",
         "crates/taxonomy-dimensions",
-        "crates/dimensional-rules",
+        "crates/validation-run",
         "crates/xbrlkit-bdd",
         "crates/xbrlkit-bdd-steps"
       ],
@@ -1435,8 +2039,8 @@
       "module": "FEAT-XK-TAX-LOAD:taxonomy-loader",
       "crates": [
         "taxonomy-loader",
-        "taxonomy-dimensions",
-        "dimensional-rules",
+        "xbrlkit-taxonomy-types",
+        "xbrlkit-validation",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
         "xtask"
@@ -1451,7 +2055,7 @@
       "allowed_edit_roots": [
         "crates/taxonomy-loader",
         "crates/taxonomy-dimensions",
-        "crates/dimensional-rules",
+        "crates/validation-run",
         "crates/xbrlkit-bdd",
         "crates/xbrlkit-bdd-steps"
       ],
@@ -1467,9 +2071,9 @@
       "layer": "sec",
       "module": "FEAT-XK-TAX-LOC:standard-locations",
       "crates": [
-        "taxonomy-dts",
-        "sec-profile-types",
-        "validation-run",
+        "xbrlkit-validation",
+        "xbrlkit-profiles",
+        "xbrlkit-validation",
         "scenario-runner",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
@@ -1484,7 +2088,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/taxonomy-dts",
+        "crates/validation-run",
         "crates/sec-profile-types",
         "crates/validation-run",
         "crates/scenario-runner",
@@ -1506,10 +2110,10 @@
       "layer": "sec",
       "module": "FEAT-XK-TAX-YEARS:taxonomy-year-compatibility",
       "crates": [
-        "taxonomy-dts",
-        "efm-rules",
-        "validation-run",
-        "sec-profile-types",
+        "xbrlkit-validation",
+        "xbrlkit-validation",
+        "xbrlkit-validation",
+        "xbrlkit-profiles",
         "scenario-runner",
         "xbrlkit-bdd",
         "xbrlkit-bdd-steps",
@@ -1524,8 +2128,8 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/taxonomy-dts",
-        "crates/efm-rules",
+        "crates/validation-run",
+        "crates/validation-run",
         "crates/validation-run",
         "crates/sec-profile-types",
         "crates/scenario-runner",
@@ -1534,6 +2138,36 @@
         "xtask",
         "specs/features/sec",
         "profiles/sec/efm-77/opco"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-VALIDATION-FINDINGS-001",
+      "ac_id": "AC-XK-VALIDATION-FINDINGS-001",
+      "req_id": "REQ-XK-VALIDATION-FINDINGS",
+      "feature_file": "specs/features/foundation/validation_findings.feature",
+      "sidecar_file": "specs/features/foundation/validation_findings.meta.yaml",
+      "layer": "foundation",
+      "module": "FEAT-XK-VALIDATION-FINDINGS:validation-finding-construction",
+      "crates": [
+        "xbrlkit-report-types",
+        "scenario-runner",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps"
+      ],
+      "fixtures": [],
+      "profile_pack": null,
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/xbrl-report-types",
+        "crates/scenario-runner",
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "specs",
+        "tests/goldens"
       ],
       "suite": "synthetic",
       "speed": "fast"
@@ -1594,15 +2228,15 @@
     },
     {
       "scenario_id": "SCN-XK-WORKFLOW-003",
-      "ac_id": null,
+      "ac_id": "AC-XK-WORKFLOW-003",
       "req_id": "REQ-XK-WORKFLOW",
       "feature_file": "specs/features/workflow/cockpit_pack.feature",
       "sidecar_file": "specs/features/workflow/cockpit_pack.meta.yaml",
       "layer": "workflow",
       "module": "FEAT-XK-WORKFLOW-COCKPIT:cockpit-pack",
       "crates": [
-        "cockpit-export",
-        "receipt-types",
+        "xbrlkit-receipts",
+        "xbrlkit-receipts",
         "xtask"
       ],
       "fixtures": [],
@@ -1612,7 +2246,7 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/cockpit-export",
+        "crates/receipt-types",
         "crates/receipt-types",
         "xtask",
         "specs/features/workflow"
@@ -1688,7 +2322,7 @@
       "module": "FEAT-XK-WORKFLOW-PACKAGE:package-check",
       "crates": [
         "xtask",
-        "xbrlkit-core"
+        "xbrlkit-rs"
       ],
       "fixtures": [],
       "profile_pack": null,
@@ -1703,6 +2337,35 @@
         ".github/workflows",
         "specs/features/workflow",
         "xtask"
+      ],
+      "suite": "synthetic",
+      "speed": "fast"
+    },
+    {
+      "scenario_id": "SCN-XK-WORKFLOW-007",
+      "ac_id": "AC-XK-WORKFLOW-005",
+      "req_id": "REQ-XK-WORKFLOW",
+      "feature_file": "specs/features/workflow/fixture_boundaries.feature",
+      "sidecar_file": "specs/features/workflow/fixture_boundaries.meta.yaml",
+      "layer": "workflow",
+      "module": "FEAT-XK-WORKFLOW-FIXTURE-BOUNDARY:fixture-boundary",
+      "crates": [
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps",
+        "scenario-contract"
+      ],
+      "fixtures": [
+        "../outside/fixture-01"
+      ],
+      "profile_pack": null,
+      "receipts": [
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/xbrlkit-bdd",
+        "crates/xbrlkit-bdd-steps",
+        "specs",
+        "tests/goldens"
       ],
       "suite": "synthetic",
       "speed": "fast"

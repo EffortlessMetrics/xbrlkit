@@ -5,7 +5,7 @@ scenarios:
   SCN-XK-SEC-INLINE-001:
     ac_id: AC-XK-SEC-INLINE-001
     req_id: REQ-XK-SEC-INLINE
-    crates: [ixhtml-scan, ixds-assemble, efm-rules, validation-run, sec-profile-types, xbrl-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps, xbrlkit-cli, xtask]
+    crates: [xbrlkit-inline, xbrlkit-inline, xbrlkit-validation, xbrlkit-validation, xbrlkit-profiles, xbrlkit-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps, xbrlkit-cli, xtask]
     fixtures: [synthetic/sec/inline/ix-fraction-01]
     profile_pack: sec/efm-77/opco
     receipts: [validation.report.v1, scenario.run.v1]
@@ -13,8 +13,8 @@ scenarios:
     speed: fast
     allowed_edit_roots:
       - crates/ixhtml-scan
-      - crates/ixds-assemble
-      - crates/efm-rules
+      - crates/ixhtml-scan
+      - crates/validation-run
       - crates/validation-run
       - crates/sec-profile-types
       - crates/xbrl-report-types
@@ -28,7 +28,7 @@ scenarios:
   SCN-XK-SEC-INLINE-002:
     ac_id: AC-XK-SEC-INLINE-002
     req_id: REQ-XK-SEC-INLINE
-    crates: [ixhtml-scan, ixds-assemble, efm-rules, validation-run, sec-profile-types, xbrl-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps, xbrlkit-cli, xtask]
+    crates: [xbrlkit-inline, xbrlkit-inline, xbrlkit-validation, xbrlkit-validation, xbrlkit-profiles, xbrlkit-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps, xbrlkit-cli, xtask]
     fixtures: [synthetic/sec/inline/ix-tuple-01]
     profile_pack: sec/efm-77/opco
     receipts: [validation.report.v1, scenario.run.v1]
@@ -36,8 +36,8 @@ scenarios:
     speed: fast
     allowed_edit_roots:
       - crates/ixhtml-scan
-      - crates/ixds-assemble
-      - crates/efm-rules
+      - crates/ixhtml-scan
+      - crates/validation-run
       - crates/validation-run
       - crates/sec-profile-types
       - crates/xbrl-report-types

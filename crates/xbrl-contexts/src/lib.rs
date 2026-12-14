@@ -11,9 +11,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Normalized context identifier.
+///
+/// XML `ID`/`IDREF` values (including XBRL `contextRef`) are case-sensitive,
+/// so `Ctx-A` and `ctx-a` are distinct contexts. Only the surrounding
+/// whitespace permitted by XML attribute-value normalization is removed.
 #[must_use]
 pub fn normalize_context_id(raw: &str) -> String {
-    raw.trim().to_ascii_lowercase()
+    raw.trim().to_string()
 }
 
 /// Entity identifier with scheme and value.
@@ -128,6 +132,12 @@ pub enum ContextError {
 }
 
 /// Parse contexts from an XBRL instance document XML.
+///
+/// # Errors
+///
+/// Returns an error if the XML is malformed or a context is missing required
+/// entity or period data, has an empty entity identifier, or has an incomplete
+/// duration period.
 pub fn parse_contexts(xml: &str) -> Result<ContextSet, ContextError> {
     let mut set = ContextSet::new();
 
@@ -237,10 +247,7 @@ fn parse_dimensional_container(node: &roxmltree::Node<'_, '_>) -> DimensionalCon
         // Look for explicitMember elements (XBRL Dimensions)
         if tag_name == "explicitMember" {
             if let Some(dim_attr) = child.attribute("dimension") {
-                let member = child
-                    .text()
-                    .map(|t| t.trim().to_string())
-                    .unwrap_or_default();
+                let member = child.text().map_or_default(|t| t.trim().to_string());
 
                 dimensions.push(DimensionMember {
                     dimension: dim_attr.to_string(),
@@ -289,8 +296,7 @@ fn parse_typed_member(node: &roxmltree::Node<'_, '_>) -> TypedMemberValue {
         .children()
         .find(roxmltree::Node::is_element)
         .and_then(|child| child.text())
-        .map(|t| t.trim().to_string())
-        .unwrap_or_default();
+        .map_or_default(|t| t.trim().to_string());
 
     TypedMemberValue { value }
 }
@@ -332,8 +338,10 @@ mod tests {
 
     #[test]
     fn test_normalize_context_id() {
-        assert_eq!(normalize_context_id("C-2024"), "c-2024");
-        assert_eq!(normalize_context_id("  Context1  "), "context1");
+        // XML IDs are case-sensitive; normalization only trims.
+        assert_eq!(normalize_context_id("C-2024"), "C-2024");
+        assert_eq!(normalize_context_id("  Context1  "), "Context1");
+        assert_ne!(normalize_context_id("Ctx-A"), normalize_context_id("ctx-a"));
     }
 
     #[test]
@@ -354,11 +362,39 @@ mod tests {
         set.insert(ctx);
         assert_eq!(set.len(), 1);
         assert!(set.get("ctx-1").is_some());
-        assert!(set.get("CTX-1").is_some()); // case insensitive
+        assert!(set.get("  ctx-1  ").is_some());
+        assert!(set.get("CTX-1").is_none(), "context IDs are case-sensitive");
     }
 
     #[test]
-    fn test_parse_instant_context() {
+    fn contexts_differing_only_by_case_stay_distinct() {
+        let xml = r#"
+            <xbrl xmlns="http://www.xbrl.org/2003/instance">
+                <context id="Ctx-A">
+                    <entity><identifier scheme="http://www.sec.gov/CIK">0000320193</identifier></entity>
+                    <period><instant>2024-12-31</instant></period>
+                </context>
+                <context id="ctx-a">
+                    <entity><identifier scheme="http://www.sec.gov/CIK">0000320194</identifier></entity>
+                    <period><instant>2024-12-31</instant></period>
+                </context>
+            </xbrl>
+        "#;
+
+        let set = parse_contexts(xml).expect("contexts parse");
+        assert_eq!(set.len(), 2, "case-distinct contexts must not collapse");
+        assert_eq!(
+            set.get("Ctx-A").map(|c| c.entity.value.as_str()),
+            Some("0000320193")
+        );
+        assert_eq!(
+            set.get("ctx-a").map(|c| c.entity.value.as_str()),
+            Some("0000320194")
+        );
+    }
+
+    #[test]
+    fn test_parse_instant_context() -> Result<(), String> {
         let xml = r#"
             <xbrl xmlns="http://www.xbrl.org/2003/instance"
                   xmlns:dei="http://xbrl.sec.gov/dei/2024"
@@ -374,21 +410,33 @@ mod tests {
             </xbrl>
         "#;
 
-        let set = parse_contexts(xml).unwrap();
-        assert_eq!(set.len(), 1);
+        let set = parse_contexts(xml).map_err(|error| error.to_string())?;
+        if set.len() != 1 {
+            return Err(format!("expected one context, got {}", set.len()));
+        }
 
-        let ctx = set.get("ctx-2024").unwrap();
-        assert_eq!(ctx.entity.value, "0000320193");
-        assert!(!has_dimensions(ctx));
+        let ctx = set
+            .get("ctx-2024")
+            .ok_or_else(|| "missing ctx-2024".to_string())?;
+        if ctx.entity.value != "0000320193" {
+            return Err(format!(
+                "expected entity value 0000320193, got {}",
+                ctx.entity.value
+            ));
+        }
+        if has_dimensions(ctx) {
+            return Err("instant context unexpectedly has dimensions".to_string());
+        }
 
         match &ctx.period {
-            Period::Instant(date) => assert_eq!(date, "2024-12-31"),
-            _ => panic!("Expected instant period"),
+            Period::Instant(date) if date == "2024-12-31" => Ok(()),
+            Period::Instant(date) => Err(format!("expected instant 2024-12-31, got {date}")),
+            period => Err(format!("expected instant period, got {period:?}")),
         }
     }
 
     #[test]
-    fn test_parse_duration_context() {
+    fn test_parse_duration_context() -> Result<(), String> {
         let xml = r#"
             <xbrl xmlns="http://www.xbrl.org/2003/instance">
                 <context id="ctx-duration" xmlns="http://www.xbrl.org/2003/instance">
@@ -403,15 +451,19 @@ mod tests {
             </xbrl>
         "#;
 
-        let set = parse_contexts(xml).unwrap();
-        let ctx = set.get("ctx-duration").unwrap();
+        let set = parse_contexts(xml).map_err(|error| error.to_string())?;
+        let ctx = set
+            .get("ctx-duration")
+            .ok_or_else(|| "missing ctx-duration".to_string())?;
 
         match &ctx.period {
-            Period::Duration { start, end } => {
-                assert_eq!(start, "2024-01-01");
-                assert_eq!(end, "2024-12-31");
+            Period::Duration { start, end } if start == "2024-01-01" && end == "2024-12-31" => {
+                Ok(())
             }
-            _ => panic!("Expected duration period"),
+            Period::Duration { start, end } => Err(format!(
+                "expected duration 2024-01-01 to 2024-12-31, got {start} to {end}"
+            )),
+            period => Err(format!("expected duration period, got {period:?}")),
         }
     }
 

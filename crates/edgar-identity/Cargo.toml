@@ -1,16 +1,20 @@
 [package]
-name = "edgar-identity"
+name = "xbrlkit-edgar"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "EDGAR filing scaffolding: identity, SGML headers and attachment inventory"
+publish = false
 
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
 serde.workspace = true
+xbrlkit-receipts.workspace = true
 
 [lints]
 workspace = true

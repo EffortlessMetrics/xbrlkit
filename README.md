@@ -3,7 +3,7 @@
 [![CI](https://github.com/EffortlessMetrics/xbrlkit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/EffortlessMetrics/xbrlkit/actions/workflows/ci.yml)
 [![Coverage](https://github.com/EffortlessMetrics/xbrlkit/actions/workflows/coverage.yml/badge.svg?branch=main)](https://github.com/EffortlessMetrics/xbrlkit/actions/workflows/coverage.yml)
 [![Codecov](https://codecov.io/gh/EffortlessMetrics/xbrlkit/branch/main/graph/badge.svg)](https://codecov.io/gh/EffortlessMetrics/xbrlkit)
-[![MSRV](https://img.shields.io/badge/MSRV-1.92-blue.svg)](Cargo.toml)
+[![MSRV](https://img.shields.io/badge/MSRV-1.100.1-blue.svg)](Cargo.toml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
 
 Alpha Rust workspace for XBRL / iXBRL + EDGAR processing, aimed first at SEC operating-company filings.
@@ -35,7 +35,7 @@ This workspace is designed as a governed foundation for a validating processor a
 
 Working today:
 
-- profile-pack loading from disk for `profiles/sec/efm-77/opco`
+- profile-pack loading from disk for `profiles/sec/efm-77/opco`, with the same pack embedded in the CLI for installed use
 - `cargo run -p xbrlkit-cli -- describe-profile --profile sec/efm-77/opco --json`
 - `cargo run -p xbrlkit-cli -- validate-fixture --profile sec/efm-77/opco [--json] <files...>`
 - `cargo xtask doctor`
@@ -67,7 +67,7 @@ cargo xtask doctor
 cargo xtask feature-grid
 cargo xtask schema-check
 cargo xtask bdd --tags @alpha-active
-cargo xtask impact --changed crates/ixds-assemble/src/lib.rs
+cargo xtask impact --changed crates/validation-run/src/lib.rs
 cargo xtask test-ac AC-XK-IXDS-002
 cargo xtask alpha-check
 cargo run -p xbrlkit-cli -- describe-profile --profile sec/efm-77/opco --json

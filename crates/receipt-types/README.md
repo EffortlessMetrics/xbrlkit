@@ -1,4 +1,4 @@
-# receipt-types
+# xbrlkit-receipts
 
 Stable receipt DTOs for xbrlkit workspace runs.
 
@@ -6,7 +6,7 @@ Stable receipt DTOs for xbrlkit workspace runs.
 
 ```toml
 [dependencies]
-receipt-types = "0.1.0-alpha.1"
+xbrlkit-receipts = "0.1.0-alpha.3"
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

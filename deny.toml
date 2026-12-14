@@ -1,6 +1,29 @@
 [advisories]
-ignore = []
+# pin-utils is an unmaintained transitive dependency of hyper (via reqwest);
+# it has no known vulnerability and cannot be removed without a hyper major
+# upgrade. Tracked for removal when hyper drops it.
+# Re-evaluate: 2027-06 (or on hyper/reqwest major upgrade).
+ignore = [
+  "RUSTSEC-2026-0441",
+  # unsafe-libyaml (via serde_yaml_ng) is unmaintained with no known
+  # vulnerability; it only parses local profile/sidecar/fixture YAML.
+  # Re-evaluate: 2027-06 (or if a maintained YAML backend becomes viable).
+  "RUSTSEC-2024-0449",
+]
 
 [licenses]
-# Workspace crates are AGPL-3.0-or-later; Apache/MIT remain allowed for third-party dependencies.
-allow = ["AGPL-3.0-or-later", "Apache-2.0", "MIT"]
+# Workspace crates are AGPL-3.0-or-later; permissive third-party licenses below
+# cover the locked transitive graph (ICU/ring/webpki/subtle/data-encoding).
+allow = [
+  "AGPL-3.0-or-later",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "MIT",
+  "Unicode-3.0",
+  "ISC",
+  "BSD-3-Clause",
+  "CDLA-Permissive-2.0",
+  "Zlib",
+  "BSL-1.0",
+  "CC0-1.0",
+]

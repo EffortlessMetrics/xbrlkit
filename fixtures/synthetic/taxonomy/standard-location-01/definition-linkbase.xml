@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase"
+               xmlns:xlink="http://www.w3.org/1999/xlink"
+               xmlns:demo="http://example.com/demo">
+  <link:definitionLink xlink:type="extended">
+    <link:loc xlink:type="locator" xlink:label="loc_table"
+              xlink:href="schema.xsd#demo_StatementTable"/>
+    <link:loc xlink:type="locator" xlink:label="loc_axis"
+              xlink:href="schema.xsd#demo_ScenarioAxis"/>
+    <link:loc xlink:type="locator" xlink:label="loc_typed_axis"
+              xlink:href="schema.xsd#demo_CustomerAxis"/>
+    <link:loc xlink:type="locator" xlink:label="loc_domain"
+              xlink:href="schema.xsd#demo_ScenarioDomain"/>
+    <link:loc xlink:type="locator" xlink:label="loc_actual"
+              xlink:href="schema.xsd#demo_ScenarioActualMember"/>
+    <link:loc xlink:type="locator" xlink:label="loc_actual_child"
+              xlink:href="schema.xsd#demo_ScenarioActualChildMember"/>
+    <link:loc xlink:type="locator" xlink:label="loc_forecast"
+              xlink:href="schema.xsd#demo_ScenarioForecastMember"/>
+    <link:loc xlink:type="locator" xlink:label="loc_segment_axis"
+              xlink:href="imported/schema.xsd#demo_SegmentAxis"/>
+    <link:loc xlink:type="locator" xlink:label="loc_segment_domain"
+              xlink:href="schema.xsd#demo_SegmentDomain"/>
+
+    <link:definitionArc xlink:type="arc"
+                        xlink:arcrole="http://xbrl.org/int/dim/arcrole/hypercube-dimension"
+                        xlink:from="loc_table" xlink:to="loc_axis"/>
+    <link:definitionArc xlink:type="arc"
+                        xlink:arcrole="http://xbrl.org/int/dim/arcrole/hypercube-dimension"
+                        xlink:from="loc_table" xlink:to="loc_typed_axis"/>
+    <link:definitionArc xlink:type="arc"
+                        xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-domain"
+                        xlink:from="loc_axis" xlink:to="loc_domain"/>
+    <link:definitionArc xlink:type="arc"
+                        xlink:arcrole="http://xbrl.org/int/dim/arcrole/dimension-domain"
+                        xlink:from="loc_segment_axis" xlink:to="loc_segment_domain"/>
+    <link:definitionArc xlink:type="arc"
+                        xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member"
+                        xlink:from="loc_domain" xlink:to="loc_actual" order="1"/>
+    <link:definitionArc xlink:type="arc"
+                        xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member"
+                        xlink:from="loc_domain" xlink:to="loc_forecast" order="2"/>
+    <link:definitionArc xlink:type="arc"
+                        xlink:arcrole="http://xbrl.org/int/dim/arcrole/domain-member"
+                        xlink:from="loc_actual" xlink:to="loc_actual_child" order="1"/>
+  </link:definitionLink>
+</link:linkbase>

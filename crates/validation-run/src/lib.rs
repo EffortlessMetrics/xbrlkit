@@ -1,16 +1,28 @@
 //! Main validation orchestrator.
 
-use duplicate_facts::{DuplicateDisposition, classify};
-use efm_rules::{validate_inline_restrictions, validate_required_facts, validate_taxonomy_years};
-use ixds_assemble::assemble;
-use numeric_rules::validate_negative_values;
-use receipt_types::{Receipt, RunResult};
-use sec_profile_types::ProfilePack;
-use taxonomy_dimensions::DimensionTaxonomy;
-use taxonomy_dts::{build_dts, nonstandard_entry_points};
-use taxonomy_types::DtsDescriptor;
-use xbrl_contexts::{ContextSet, parse_contexts};
-use xbrl_report_types::{CanonicalReport, Fact, ValidationFinding};
+pub mod completeness;
+pub mod dimensional;
+pub mod dts;
+pub mod duplicate;
+pub mod efm;
+pub mod numeric;
+#[cfg(feature = "unit-rules")]
+pub mod unit;
+
+pub use completeness::validate_context_completeness;
+pub use dimensional::validate_fact_dimensions;
+
+use crate::dts::{build_dts, nonstandard_entry_points};
+use crate::duplicate::{DuplicateDisposition, classify};
+use crate::efm::{validate_inline_restrictions, validate_required_facts, validate_taxonomy_years};
+use crate::numeric::validate_negative_values;
+use xbrlkit_contexts::{ContextSet, parse_contexts};
+use xbrlkit_inline::assemble;
+use xbrlkit_profiles::ProfilePack;
+use xbrlkit_receipts::{Receipt, RunResult};
+use xbrlkit_report_types::{CanonicalReport, Fact, ValidationFinding};
+use xbrlkit_taxonomy_types::DimensionTaxonomy;
+use xbrlkit_taxonomy_types::DtsDescriptor;
 
 #[derive(Debug, Clone)]
 pub struct ValidationRun {
@@ -40,8 +52,7 @@ pub fn validate_html_members(members: &[(&str, &str)], profile: &ProfilePack) ->
     let prohibited_concepts = profile
         .numeric_rules
         .as_ref()
-        .map(|nr| nr.negative_value_rules.prohibited_concepts.clone())
-        .unwrap_or_default();
+        .map_or_default(|nr| nr.negative_value_rules.prohibited_concepts.clone());
     report.findings.extend(validate_negative_values(
         &report.facts,
         &prohibited_concepts,
@@ -110,22 +121,18 @@ fn apply_duplicate_fact_findings(report: &mut CanonicalReport) {
     match classify(report) {
         DuplicateDisposition::None => {}
         DuplicateDisposition::Consistent => {
-            report.findings.push(ValidationFinding {
-                rule_id: "XBRL.DUPLICATE_FACT.CONSISTENT".to_string(),
-                severity: "info".to_string(),
-                message: "Consistent duplicate facts detected".to_string(),
-                member: None,
-                subject: None,
-            });
+            report.findings.push(ValidationFinding::new(
+                "XBRL.DUPLICATE_FACT.CONSISTENT",
+                "info",
+                "Consistent duplicate facts detected",
+            ));
         }
         DuplicateDisposition::Inconsistent => {
-            report.findings.push(ValidationFinding {
-                rule_id: "XBRL.DUPLICATE_FACT.INCONSISTENT".to_string(),
-                severity: "error".to_string(),
-                message: "Inconsistent duplicate facts detected".to_string(),
-                member: None,
-                subject: None,
-            });
+            report.findings.push(ValidationFinding::new(
+                "XBRL.DUPLICATE_FACT.INCONSISTENT",
+                "error",
+                "Inconsistent duplicate facts detected",
+            ));
         }
     }
 }
@@ -161,25 +168,23 @@ pub fn validate_contexts(xbrl_xml: &str) -> Result<(ContextSet, Vec<ValidationFi
     // Check for contexts without entity identifiers
     for context in context_set.iter() {
         if context.entity.value.is_empty() {
-            findings.push(ValidationFinding {
-                rule_id: "XBRL.CONTEXT.MISSING_ENTITY".to_string(),
-                severity: "error".to_string(),
-                message: format!("Context {} has no entity identifier", context.id),
-                member: None,
-                subject: Some(context.id.clone()),
-            });
+            findings.push(ValidationFinding::for_context(
+                "XBRL.CONTEXT.MISSING_ENTITY",
+                "error",
+                &context.id,
+                format!("Context {} has no entity identifier", context.id),
+            ));
         }
 
         // Check for contexts with dimensional information
-        let dim_count = xbrl_contexts::get_dimensional_members(context).len();
+        let dim_count = xbrlkit_contexts::get_dimensional_members(context).len();
         if dim_count > 0 {
-            findings.push(ValidationFinding {
-                rule_id: "XBRL.CONTEXT.HAS_DIMENSIONS".to_string(),
-                severity: "info".to_string(),
-                message: format!("Context {} has {dim_count} dimensional members", context.id),
-                member: None,
-                subject: Some(context.id.clone()),
-            });
+            findings.push(ValidationFinding::for_context(
+                "XBRL.CONTEXT.HAS_DIMENSIONS",
+                "info",
+                &context.id,
+                format!("Context {} has {dim_count} dimensional members", context.id),
+            ));
         }
     }
 
@@ -201,7 +206,7 @@ pub fn validate_dimensions(
     context_set: &ContextSet,
     dim_taxonomy: &DimensionTaxonomy,
 ) -> Vec<ValidationFinding> {
-    use dimensional_rules::validate_fact_dimensions;
+    use crate::dimensional::validate_fact_dimensions;
 
     let results = validate_fact_dimensions(facts, context_set, dim_taxonomy);
     let mut findings = Vec::new();
@@ -224,17 +229,13 @@ pub fn validate_dimensions(
 ///
 /// # Arguments
 /// * `xbrl_xml` - The XBRL XML content
-/// * `size_threshold_mb` - Use streaming if file exceeds this size (default: 100)
 ///
 /// # Returns
 /// Vector of validation findings for missing context references.
 #[must_use]
-pub fn validate_context_completeness_streaming(
-    xbrl_xml: &str,
-    _size_threshold_mb: usize,
-) -> Vec<ValidationFinding> {
+pub fn validate_context_completeness_streaming(xbrl_xml: &str) -> Vec<ValidationFinding> {
     use std::collections::HashSet;
-    use xbrl_stream::{FactHandler, StreamingContext, StreamingFact, XbrlStreamReader};
+    use xbrlkit_stream::{FactHandler, StreamingContext, StreamingFact, XbrlStreamReader};
 
     struct ContextCompletenessHandler {
         facts: Vec<StreamingFact>,
@@ -267,38 +268,66 @@ pub fn validate_context_completeness_streaming(
             // Check for facts referencing non-existent contexts
             for fact in &handler.facts {
                 if !handler.contexts.contains(&fact.context_ref) {
-                    findings.push(ValidationFinding {
-                        rule_id: "XBRL.CONTEXT.MISSING_REF".to_string(),
-                        severity: "error".to_string(),
-                        message: format!(
+                    findings.push(ValidationFinding::for_context(
+                        "XBRL.CONTEXT.MISSING_REF",
+                        "error",
+                        &fact.context_ref,
+                        format!(
                             "Fact '{}' references undefined context '{}'",
                             fact.concept, fact.context_ref
                         ),
-                        member: None,
-                        subject: Some(fact.context_ref.clone()),
-                    });
+                    ));
                 }
             }
 
             findings
         }
         Err(e) => {
-            vec![ValidationFinding {
-                rule_id: "XBRL.STREAM_PARSE_ERROR".to_string(),
-                severity: "error".to_string(),
-                message: format!("Streaming parse failed: {e}"),
-                member: None,
-                subject: None,
-            }]
+            vec![ValidationFinding::new(
+                "XBRL.STREAM_PARSE_ERROR",
+                "error",
+                format!("Streaming parse failed: {e}"),
+            )]
         }
     }
 }
 
-/// Returns whether streaming parser should be used for given content size.
+/// Returns true when the content size exceeds [`DEFAULT_STREAMING_THRESHOLD_MB`].
 ///
-/// Default threshold is 100MB to avoid excessive memory usage with DOM parsing.
+/// Callers that already know their document size can use this to choose the
+/// streaming reader instead of the DOM parser.
 #[must_use]
-pub fn should_use_streaming(content_size_bytes: usize, threshold_mb: Option<usize>) -> bool {
-    let threshold = threshold_mb.unwrap_or(100);
-    content_size_bytes > threshold * 1024 * 1024
+pub fn should_use_streaming(content_size_bytes: usize) -> bool {
+    streaming_threshold_bytes(DEFAULT_STREAMING_THRESHOLD_MB)
+        .is_some_and(|limit| content_size_bytes > limit)
+}
+
+/// Default size above which callers are advised to use the streaming reader.
+pub const DEFAULT_STREAMING_THRESHOLD_MB: usize = 100;
+
+fn streaming_threshold_bytes(threshold_mb: usize) -> Option<usize> {
+    threshold_mb.checked_mul(1024)?.checked_mul(1024)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::streaming_threshold_bytes;
+
+    #[test]
+    fn streaming_threshold_converts_megabytes_to_bytes() {
+        assert_eq!(streaming_threshold_bytes(100), Some(100 * 1024 * 1024));
+        assert_eq!(streaming_threshold_bytes(0), Some(0));
+    }
+
+    #[test]
+    fn streaming_threshold_overflow_disables_instead_of_wrapping() {
+        assert_eq!(streaming_threshold_bytes(usize::MAX), None);
+    }
+
+    #[test]
+    fn should_use_streaming_uses_the_default_threshold() {
+        assert!(super::should_use_streaming(101 * 1024 * 1024));
+        assert!(!super::should_use_streaming(100 * 1024 * 1024));
+        assert!(!super::should_use_streaming(0));
+    }
 }

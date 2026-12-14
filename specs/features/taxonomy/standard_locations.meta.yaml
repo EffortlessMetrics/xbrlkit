@@ -5,14 +5,14 @@ scenarios:
   SCN-XK-TAXONOMY-001:
     ac_id: AC-XK-TAXONOMY-001
     req_id: REQ-XK-TAXONOMY
-    crates: [taxonomy-dts, sec-profile-types, validation-run, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    crates: [xbrlkit-validation, xbrlkit-profiles, xbrlkit-validation, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
     fixtures: [synthetic/taxonomy/standard-location-01]
     profile_pack: sec/efm-77/opco
     receipts: [taxonomy.resolve.v1, scenario.run.v1]
     suite: synthetic
     speed: fast
     allowed_edit_roots:
-      - crates/taxonomy-dts
+      - crates/validation-run
       - crates/sec-profile-types
       - crates/validation-run
       - crates/scenario-runner

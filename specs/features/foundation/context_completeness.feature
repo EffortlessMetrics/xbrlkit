@@ -34,12 +34,12 @@ Feature: Context completeness validation
   @AC-XK-CONTEXT-003
   @SCN-XK-CONTEXT-003
   @speed.fast
-  Scenario: Context ID matching is case-insensitive
-    Given the fixture "synthetic/contexts/case-insensitive-01"
+  Scenario: Context ID matching is case-sensitive
+    Given the fixture "synthetic/contexts/case-sensitive-01"
     And an XBRL report with context "CTX-2024"
     And a fact referencing concept "us-gaap:Revenue" with context "ctx-2024"
     When context completeness validation runs
-    Then no context completeness findings are reported
+    Then a context-missing error is reported for context "ctx-2024"
 
   @alpha-candidate
   @AC-XK-CONTEXT-004

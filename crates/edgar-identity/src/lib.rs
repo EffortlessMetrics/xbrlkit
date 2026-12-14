@@ -1,10 +1,15 @@
-//! Edgar filing identity types.
+//! EDGAR scaffolding: filing identity, SGML header parsing, attachment
+//! inventory and the filing-load use case.
+//!
+//! Kept private: identity fields are synthetic defaults and loading
+//! synthesizes an attachment, so this does not claim real filing ingestion.
 
-use serde::{Deserialize, Serialize};
+mod attachments;
+mod filing;
+mod identity;
+mod sgml;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub struct FilingIdentity {
-    pub accession: String,
-    pub cik: String,
-    pub form: String,
-}
+pub use attachments::{Attachment, FilingManifest, build_manifest};
+pub use filing::load_from_submission;
+pub use identity::FilingIdentity;
+pub use sgml::parse_identity;

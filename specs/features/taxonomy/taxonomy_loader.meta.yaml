@@ -5,7 +5,7 @@ scenarios:
   SCN-XK-TAX-LOAD-001:
     ac_id: AC-XK-TAX-LOAD-001
     req_id: REQ-XK-TAXONOMY-LOADER
-    crates: [taxonomy-loader, taxonomy-dimensions, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    crates: [taxonomy-loader, xbrlkit-taxonomy-types, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
     fixtures: [synthetic/taxonomy/standard-location-01]
     profile_pack: sec/efm-77/opco
     receipts: [scenario.run.v1]
@@ -19,7 +19,7 @@ scenarios:
   SCN-XK-TAX-LOAD-002:
     ac_id: AC-XK-TAX-LOAD-002
     req_id: REQ-XK-TAXONOMY-LOADER
-    crates: [taxonomy-loader, taxonomy-dimensions, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    crates: [taxonomy-loader, xbrlkit-taxonomy-types, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
     fixtures: [synthetic/taxonomy/standard-location-01]
     profile_pack: sec/efm-77/opco
     receipts: [scenario.run.v1]
@@ -33,7 +33,7 @@ scenarios:
   SCN-XK-TAX-LOAD-003:
     ac_id: AC-XK-TAX-LOAD-003
     req_id: REQ-XK-TAXONOMY-LOADER
-    crates: [taxonomy-loader, taxonomy-dimensions, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    crates: [taxonomy-loader, xbrlkit-taxonomy-types, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
     fixtures: [synthetic/taxonomy/standard-location-01]
     profile_pack: sec/efm-77/opco
     receipts: [scenario.run.v1]
@@ -47,7 +47,7 @@ scenarios:
   SCN-XK-TAX-LOAD-004:
     ac_id: AC-XK-TAX-LOAD-004
     req_id: REQ-XK-TAXONOMY-LOADER
-    crates: [taxonomy-loader, taxonomy-dimensions, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    crates: [taxonomy-loader, xbrlkit-taxonomy-types, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
     fixtures: [synthetic/taxonomy/standard-location-01]
     profile_pack: sec/efm-77/opco
     receipts: [scenario.run.v1]
@@ -61,7 +61,7 @@ scenarios:
   SCN-XK-TAX-LOAD-005:
     ac_id: AC-XK-TAX-LOAD-005
     req_id: REQ-XK-TAXONOMY-LOADER
-    crates: [taxonomy-loader, taxonomy-dimensions, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    crates: [taxonomy-loader, xbrlkit-taxonomy-types, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
     fixtures: [synthetic/taxonomy/standard-location-01]
     profile_pack: sec/efm-77/opco
     receipts: [scenario.run.v1]
@@ -75,7 +75,7 @@ scenarios:
   SCN-XK-TAX-LOAD-006:
     ac_id: AC-XK-TAX-LOAD-006
     req_id: REQ-XK-TAXONOMY-LOADER
-    crates: [taxonomy-loader, taxonomy-dimensions, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    crates: [taxonomy-loader, xbrlkit-taxonomy-types, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
     fixtures: [synthetic/taxonomy/standard-location-01]
     profile_pack: sec/efm-77/opco
     receipts: [scenario.run.v1]
@@ -89,7 +89,7 @@ scenarios:
   SCN-XK-TAX-LOAD-007:
     ac_id: AC-XK-TAX-LOAD-007
     req_id: REQ-XK-TAXONOMY-LOADER
-    crates: [taxonomy-loader, taxonomy-dimensions, dimensional-rules, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    crates: [taxonomy-loader, xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
     fixtures: [synthetic/taxonomy/standard-location-01]
     profile_pack: sec/efm-77/opco
     receipts: [scenario.run.v1]
@@ -98,13 +98,13 @@ scenarios:
     allowed_edit_roots:
       - crates/taxonomy-loader
       - crates/taxonomy-dimensions
-      - crates/dimensional-rules
+      - crates/validation-run
       - crates/xbrlkit-bdd
       - crates/xbrlkit-bdd-steps
   SCN-XK-TAX-LOAD-008:
     ac_id: AC-XK-TAX-LOAD-008
     req_id: REQ-XK-TAXONOMY-LOADER
-    crates: [taxonomy-loader, taxonomy-dimensions, dimensional-rules, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    crates: [taxonomy-loader, xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
     fixtures: [synthetic/taxonomy/standard-location-01]
     profile_pack: sec/efm-77/opco
     receipts: [scenario.run.v1]
@@ -113,6 +113,6 @@ scenarios:
     allowed_edit_roots:
       - crates/taxonomy-loader
       - crates/taxonomy-dimensions
-      - crates/dimensional-rules
+      - crates/validation-run
       - crates/xbrlkit-bdd
       - crates/xbrlkit-bdd-steps

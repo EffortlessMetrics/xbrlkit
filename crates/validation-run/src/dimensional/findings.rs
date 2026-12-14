@@ -1,0 +1,67 @@
+//! Finding constructors for dimensional validation.
+//!
+//! All five shapes below mirror the diagnostics the engine has always
+//! emitted (same rule IDs, severities, messages, and member/subject
+//! mapping); they exist so call sites cannot drift apart.
+
+use xbrlkit_report_types::ValidationFinding;
+
+pub(super) fn missing_context(context_ref: &str, concept: &str) -> ValidationFinding {
+    ValidationFinding::new(
+        "XBRL.DIMENSION.MISSING_CONTEXT",
+        "error",
+        format!("Context {context_ref} not found for fact {concept}"),
+    )
+    .with_member(concept)
+    .with_subject(context_ref)
+}
+
+pub(super) fn missing_required_dimension(
+    concept_qname: &str,
+    required_dimension: &str,
+    context_id: &str,
+) -> ValidationFinding {
+    ValidationFinding::new(
+        "XBRL.DIMENSION.MISSING_REQUIRED",
+        "error",
+        format!(
+            "Concept {concept_qname} requires dimension {required_dimension} which is missing in context {context_id}"
+        ),
+    )
+    .with_member(concept_qname)
+    .with_subject(context_id)
+}
+
+pub(super) fn unknown_dimension(dimension: &str, member: &str) -> ValidationFinding {
+    ValidationFinding::for_dimension_member(
+        "XBRL.DIMENSION.UNKNOWN",
+        "error",
+        dimension,
+        member,
+        format!("Unknown dimension: {dimension}"),
+    )
+}
+
+pub(super) fn invalid_member(
+    member: &str,
+    dimension: &str,
+    domain_qname: &str,
+) -> ValidationFinding {
+    ValidationFinding::new(
+        "XBRL.DIMENSION.INVALID_MEMBER",
+        "error",
+        format!("Member {member} is not valid for dimension {dimension} in domain {domain_qname}"),
+    )
+    .with_member(member)
+    .with_subject(dimension)
+}
+
+pub(super) fn no_domain(dimension: &str, member: &str) -> ValidationFinding {
+    ValidationFinding::for_dimension_member(
+        "XBRL.DIMENSION.NO_DOMAIN",
+        "error",
+        dimension,
+        member,
+        format!("Dimension {dimension} has no domain defined"),
+    )
+}

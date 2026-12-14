@@ -4,17 +4,24 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+rust-version.workspace = true
+authors.workspace = true
 publish = false
 
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
+xbrlkit-cli.workspace = true
 anyhow.workspace = true
 walkdir.workspace = true
 scenario-contract.workspace = true
-receipt-types.workspace = true
+xbrlkit-receipts.workspace = true
 xbrlkit-bdd-steps.workspace = true
+
+[dev-dependencies]
+xbrlkit-feature-grid.workspace = true
+tempfile = "3"
 
 [lints]
 workspace = true

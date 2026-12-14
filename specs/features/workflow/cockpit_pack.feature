@@ -3,7 +3,7 @@
 @suite.synthetic
 Feature: Cockpit pack
 
-  @SCN-XK-WORKFLOW-003
+  @SCN-XK-WORKFLOW-003 @AC-XK-WORKFLOW-003
   @speed.fast
   @alpha-active
   Scenario: Wrap a validation report into sensor.report.v1

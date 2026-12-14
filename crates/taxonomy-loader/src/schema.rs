@@ -6,19 +6,20 @@
 //! - `xbrli:domainItemType` type elements → Domain members
 
 use crate::error::TaxonomyLoaderError;
+use crate::xml_util;
 use roxmltree::{Document, Node};
 use std::collections::HashMap;
-use taxonomy_dimensions::{Dimension, Hypercube};
+use xbrlkit_taxonomy_types::{Dimension, Hypercube};
 
 /// Parses an XSD schema file and extracts dimension elements.
 pub fn parse_schema(
     content: &str,
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
 ) -> Result<(), TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
 
     // Extract namespace prefixes
-    let ns_map = extract_namespaces(&doc);
+    let ns_map = xml_util::extract_namespaces(&doc);
 
     // Find the target namespace
     let target_ns = doc
@@ -36,24 +37,12 @@ pub fn parse_schema(
     Ok(())
 }
 
-/// Extracts namespace mappings from the schema.
-fn extract_namespaces(doc: &Document<'_>) -> HashMap<String, String> {
-    let mut ns_map = HashMap::new();
-
-    for ns in doc.root_element().namespaces() {
-        let prefix = ns.name().unwrap_or("");
-        ns_map.insert(prefix.to_string(), ns.uri().to_string());
-    }
-
-    ns_map
-}
-
 /// Parses an individual element definition.
 fn parse_element(
     node: Node<'_, '_>,
     target_ns: &str,
     ns_map: &HashMap<String, String>,
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
 ) {
     let name = node.attribute("name").unwrap_or("");
     let _id = node.attribute("id").unwrap_or(name);
@@ -88,10 +77,25 @@ fn parse_element(
 
     // Check for dimensionItem
     if is_dimension_item(substitution_group, ns_map) {
-        let dimension = Dimension::Explicit {
-            qname: qname.clone(),
-            default_domain: None,
-            required: false,
+        // `xbrldt:typedDomainRef` marks a typed dimension; its value space is
+        // the declared value type (or `xs:string` when unconstrained).
+        let typed_domain_ref = node
+            .attributes()
+            .find(|attr| attr.name().ends_with("typedDomainRef"))
+            .map(|attr| attr.value().to_string());
+
+        let dimension = if typed_domain_ref.is_some() {
+            Dimension::Typed {
+                qname,
+                value_type: normalize_xsd_type(type_attr),
+                required: false,
+            }
+        } else {
+            Dimension::Explicit {
+                qname,
+                default_domain: None,
+                required: false,
+            }
         };
         taxonomy.add_dimension(dimension);
     }
@@ -117,6 +121,21 @@ fn is_dimension_item(substitution_group: &str, ns_map: &HashMap<String, String>)
         .is_some_and(|(ns, local)| ns.contains("xbrl.org/2005/xbrldt") && local == "dimensionItem")
 }
 
+/// Normalizes a declared XSD type to the `xs:` prefix used in the taxonomy
+/// model, defaulting to `xs:string` when the schema does not constrain it.
+fn normalize_xsd_type(type_attr: &str) -> String {
+    match type_attr.split_once(':') {
+        Some((prefix, local))
+            if prefix.eq_ignore_ascii_case("xsd") || prefix.eq_ignore_ascii_case("xs") =>
+        {
+            format!("xs:{local}")
+        }
+        Some((prefix, local)) => format!("{prefix}:{local}"),
+        None if type_attr.is_empty() => "xs:string".to_string(),
+        None => format!("xs:{type_attr}"),
+    }
+}
+
 /// Checks if type is xbrli:domainItemType.
 fn is_domain_item_type(type_attr: &str, ns_map: &HashMap<String, String>) -> bool {
     resolve_qname(type_attr, ns_map).is_some_and(|(ns, local)| {
@@ -135,11 +154,16 @@ fn resolve_qname(qname: &str, ns_map: &HashMap<String, String>) -> Option<(Strin
 }
 
 /// Finds a prefix for a given namespace URI.
+///
+/// When several prefixes map to the same URI, the lexicographically smallest
+/// prefix wins so repeated parses produce identical qnames regardless of
+/// hash-map iteration order.
 fn prefix_for_ns<'a>(ns_map: &'a HashMap<String, String>, ns_uri: &str) -> Option<&'a str> {
     ns_map
         .iter()
-        .find(|(_, v)| *v == ns_uri)
+        .filter(|(_, v)| *v == ns_uri)
         .map(|(k, _)| k.as_str())
+        .min()
 }
 
 /// Extracts schema import/include references from the schema.
@@ -150,32 +174,19 @@ pub fn extract_import_refs(
     let doc = Document::parse(content)?;
     let mut refs = Vec::new();
 
-    let base_dir = std::path::Path::new(base_path)
-        .parent()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_default();
+    let base_dir = xml_util::base_dir_from_path(base_path);
 
     for node in doc.root_element().children() {
         let tag = node.tag_name().name();
         if (tag == "import" || tag == "include")
             && let Some(schema_location) = node.attribute("schemaLocation")
         {
-            let resolved = resolve_path(&base_dir, schema_location);
+            let resolved = xml_util::resolve_path(&base_dir, schema_location);
             refs.push(resolved);
         }
     }
 
     Ok(refs)
-}
-
-/// Resolves a relative path against a base directory.
-/// Resolves a relative path against a base directory.
-fn resolve_path(base_dir: &str, relative: &str) -> String {
-    if relative.starts_with("http://") || relative.starts_with("https://") || base_dir.is_empty() {
-        relative.to_string()
-    } else {
-        format!("{base_dir}/{relative}")
-    }
 }
 
 #[cfg(test)]
@@ -214,7 +225,7 @@ mod tests {
 
     #[test]
     fn test_parse_schema_detects_hypercube() {
-        let mut taxonomy = taxonomy_dimensions::DimensionTaxonomy::new();
+        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
         parse_schema(TEST_SCHEMA, &mut taxonomy).unwrap();
 
         // Debug output
@@ -226,7 +237,7 @@ mod tests {
 
     #[test]
     fn test_parse_schema_detects_dimension() {
-        let mut taxonomy = taxonomy_dimensions::DimensionTaxonomy::new();
+        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
         parse_schema(TEST_SCHEMA, &mut taxonomy).unwrap();
 
         assert!(
@@ -243,5 +254,29 @@ mod tests {
         assert_eq!(refs.len(), 2);
         assert!(refs.iter().any(|r| r.contains("xbrl-instance")));
         assert!(refs.iter().any(|r| r.contains("xbrldt-2005")));
+    }
+
+    #[test]
+    fn parses_typed_dimension_from_the_shared_fixture() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/synthetic/taxonomy/standard-location-01/schema.xsd");
+        let content = std::fs::read_to_string(path).expect("fixture schema");
+        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
+        parse_schema(&content, &mut taxonomy).expect("schema parse");
+
+        match taxonomy.dimensions.get("demo:CustomerAxis") {
+            Some(Dimension::Typed { value_type, .. }) => {
+                assert_eq!(value_type, "xs:string", "typed dimension value space");
+            }
+            other => panic!("expected a typed dimension, got {other:?}"),
+        }
+        assert!(
+            matches!(
+                taxonomy.dimensions.get("demo:ScenarioAxis"),
+                Some(Dimension::Explicit { .. })
+            ),
+            "ScenarioAxis stays explicit"
+        );
+        assert!(taxonomy.hypercubes.contains_key("demo:StatementTable"));
     }
 }

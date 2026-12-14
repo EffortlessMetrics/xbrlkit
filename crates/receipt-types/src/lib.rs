@@ -44,3 +44,29 @@ impl Receipt {
         }
     }
 }
+
+/// Creates the warning receipt emitted by oracle-comparison lanes.
+#[must_use]
+pub fn oracle_comparison_receipt(subject: &str) -> Receipt {
+    Receipt::new("oracle.compare", subject, RunResult::Warning)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RunResult;
+    use super::oracle_comparison_receipt;
+
+    #[test]
+    fn oracle_comparison_receipt_preserves_the_contract() {
+        let receipt = oracle_comparison_receipt("filing-001");
+
+        assert_eq!(receipt.kind, "oracle.compare");
+        assert_eq!(receipt.version, "v1");
+        assert_eq!(receipt.subject, "filing-001");
+        assert_eq!(receipt.result, RunResult::Warning);
+    }
+}
+
+mod cockpit;
+
+pub use cockpit::to_sensor_report;

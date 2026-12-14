@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Minimal taxonomy served as an in-memory URL for the offline cache
+     scenario. No linkbase or import references, so the cached content is
+     self-contained. -->
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            xmlns:xbrldt="http://xbrl.org/2005/xbrldt"
+            xmlns:remote="http://example.com/remote"
+            targetNamespace="http://example.com/remote"
+            elementFormDefault="qualified">
+  <xsd:element name="RegionAxis" id="remote_RegionAxis"
+               substitutionGroup="xbrldt:dimensionItem" type="xsd:string"/>
+</xsd:schema>

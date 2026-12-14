@@ -7,9 +7,10 @@
 //! - `all`/`notAll` → Closed vs open hypercubes
 
 use crate::error::TaxonomyLoaderError;
+use crate::xml_util;
 use roxmltree::{Document, Node};
 use std::collections::HashMap;
-use taxonomy_dimensions::{Domain, DomainMember, Hypercube};
+use xbrlkit_taxonomy_types::{Domain, DomainMember, Hypercube};
 
 /// Arc role URIs for dimension relationships.
 pub const ARCROLE_HYPERCUBE_DIMENSION: &str = "http://xbrl.org/int/dim/arcrole/hypercube-dimension";
@@ -21,12 +22,12 @@ pub const ARCROLE_NOT_ALL: &str = "http://xbrl.org/int/dim/arcrole/notAll";
 /// Parses a definition linkbase file.
 pub fn parse_definition_linkbase(
     content: &str,
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
 ) -> Result<(), TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
 
     // Extract namespace prefixes
-    let ns_map = extract_namespaces(&doc);
+    let ns_map = xml_util::extract_namespaces(&doc);
 
     // Find all linkbaseRef elements to locate definition links
     // Process all link:definitionLink elements
@@ -42,7 +43,7 @@ pub fn parse_definition_linkbase(
 fn parse_definition_link(
     link_node: Node<'_, '_>,
     ns_map: &HashMap<String, String>,
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
 ) {
     // Collect all locators (xlink:href -> QName mappings)
     let locators = extract_locators(link_node, ns_map);
@@ -112,7 +113,7 @@ fn extract_qname_from_href(href: &str, ns_map: &HashMap<String, String>) -> Stri
 fn parse_definition_arc(
     arc_node: Node<'_, '_>,
     locators: &HashMap<String, String>,
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
 ) {
     // Try to get arcrole with namespace first, then without
     let arcrole = arc_node
@@ -192,7 +193,7 @@ fn parse_definition_arc(
 
 /// Links a hypercube to a dimension.
 fn link_hypercube_dimension(
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
     hypercube_qname: &str,
     dimension_qname: &str,
 ) {
@@ -207,7 +208,7 @@ fn link_hypercube_dimension(
 
 /// Links a concept to a hypercube.
 fn link_concept_hypercube(
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
     concept_qname: &str,
     hypercube_qname: &str,
     is_all: bool,
@@ -216,25 +217,23 @@ fn link_concept_hypercube(
 }
 
 /// Adds a member to a domain.
+///
+/// A `domain-member` arc whose parent is itself a member (an `Actual -> Child`
+/// arc) extends the domain that already contains the parent and records the
+/// parent link. When the parent is not a known member it is treated as the
+/// domain (the usual `Domain -> Member` arc).
 fn add_domain_member(
-    taxonomy: &mut taxonomy_dimensions::DimensionTaxonomy,
+    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
     parent_qname: &str,
     member_qname: &str,
     order: i32,
 ) {
-    // Find the domain for this parent
-    // The parent is either a domain or another member
-    // We need to find which domain this belongs to
-
-    // For simplicity, we'll look for a domain that matches the parent
-    // or create one if needed
-    let domain_qname = if taxonomy.domains.contains_key(parent_qname) {
-        parent_qname.to_string()
-    } else {
-        // Try to find a domain that contains this parent as a member
-        // For now, create a new domain
-        parent_qname.to_string()
-    };
+    let host_domain = taxonomy
+        .domains
+        .iter()
+        .find(|(_, domain)| domain.members.contains_key(parent_qname))
+        .map(|(qname, _)| qname.clone());
+    let domain_qname = host_domain.unwrap_or_else(|| parent_qname.to_string());
 
     let domain = taxonomy
         .domains
@@ -255,18 +254,6 @@ fn add_domain_member(
     });
 }
 
-/// Extracts namespace mappings from the document.
-fn extract_namespaces(doc: &Document<'_>) -> HashMap<String, String> {
-    let mut ns_map = HashMap::new();
-
-    for ns in doc.root_element().namespaces() {
-        let prefix = ns.name().unwrap_or("");
-        ns_map.insert(prefix.to_string(), ns.uri().to_string());
-    }
-
-    ns_map
-}
-
 /// Extracts linkbase references from a schema.
 pub fn extract_linkbase_refs(
     content: &str,
@@ -275,10 +262,7 @@ pub fn extract_linkbase_refs(
     let doc = Document::parse(content)?;
     let mut refs = Vec::new();
 
-    let base_dir = std::path::Path::new(base_path)
-        .parent()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_default();
+    let base_dir = xml_util::base_dir_from_path(base_path);
 
     for node in doc.root_element().descendants() {
         // Check for linkbaseRef with or without namespace prefix
@@ -303,7 +287,7 @@ pub fn extract_linkbase_refs(
                 });
 
             if let Some(href) = href {
-                let resolved = resolve_path(&base_dir, href);
+                let resolved = xml_util::resolve_path(&base_dir, href);
                 // Only process definition linkbases
                 if resolved.ends_with("_def.xml") || resolved.contains("definition") {
                     refs.push(resolved);
@@ -312,16 +296,6 @@ pub fn extract_linkbase_refs(
         }
     }
     Ok(refs)
-}
-
-/// Resolves a relative path against a base directory.
-fn resolve_path(base_dir: &str, relative: &str) -> String {
-    if (relative.starts_with("http://") || relative.starts_with("https://")) || base_dir.is_empty()
-    {
-        relative.to_string()
-    } else {
-        format!("{base_dir}/{relative}")
-    }
 }
 
 #[cfg(test)]
@@ -384,7 +358,7 @@ mod tests {
 
     #[test]
     fn test_parse_definition_linkbase() {
-        let mut taxonomy = taxonomy_dimensions::DimensionTaxonomy::new();
+        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
 
         // Pre-populate with hypercube and dimension
         taxonomy.add_hypercube(Hypercube::new("us-gaap:StatementTable"));

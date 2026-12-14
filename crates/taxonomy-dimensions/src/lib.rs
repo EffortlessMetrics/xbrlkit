@@ -266,8 +266,7 @@ impl DimensionTaxonomy {
     pub fn hypercubes_for_concept(&self, concept_qname: &str) -> Vec<String> {
         self.concept_hypercubes
             .get(concept_qname)
-            .map(|ch| ch.hypercubes.keys().cloned().collect())
-            .unwrap_or_default()
+            .map_or_default(|ch| ch.hypercubes.keys().cloned().collect())
     }
 
     /// Get all required dimensions for a concept.
@@ -293,6 +292,11 @@ impl DimensionTaxonomy {
     }
 
     /// Validate a dimension-member pair.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the dimension is unknown, has no domain, or the
+    /// member is not present in its explicit domain.
     pub fn validate_member(
         &self,
         dimension_qname: &str,
@@ -437,3 +441,7 @@ mod tests {
         );
     }
 }
+
+mod dts;
+
+pub use dts::{DtsDescriptor, NamespaceMapping};

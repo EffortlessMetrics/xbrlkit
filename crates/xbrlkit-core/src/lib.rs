@@ -1,8 +1,25 @@
-//! Facade crate for xbrlkit.
+//! Facade crate for `XBRLKit` (published as `xbrlkit-rs`).
+//!
+//! The facade re-exports the types an external consumer needs to build a real
+//! workflow: report/fact/finding models, receipts, profiles, contexts and the
+//! taxonomy dimension/DTS types, plus the validation pipeline and the
+//! export/projection/comparison operations.
 
-pub use diff_run::*;
-pub use export_run::*;
-pub use receipt_types::*;
-pub use sec_profile_types::*;
-pub use validation_run::*;
-pub use xbrl_report_types::*;
+mod diff;
+mod export;
+mod oim;
+
+pub use diff::diff_reports;
+pub use export::export_json;
+pub use oim::to_json_value;
+
+pub use xbrlkit_contexts::{
+    Context, ContextSet, DimensionMember, DimensionalContainer, EntityIdentifier, Period,
+};
+pub use xbrlkit_profiles::*;
+pub use xbrlkit_receipts::*;
+pub use xbrlkit_report_types::*;
+pub use xbrlkit_taxonomy_types::{
+    Dimension, DimensionTaxonomy, Domain, DomainMember, DtsDescriptor, Hypercube, NamespaceMapping,
+};
+pub use xbrlkit_validation::*;

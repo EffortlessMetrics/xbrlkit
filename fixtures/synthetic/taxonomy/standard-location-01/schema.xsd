@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic dimension taxonomy entry point: hypercube, explicit and typed
+     dimensions, a domain with members, a definition linkbase and an imported
+     schema. Namespace last path segment ("demo") matches the prefix so schema
+     and linkbase QNames agree. -->
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            xmlns:xbrli="http://www.xbrl.org/2003/instance"
+            xmlns:xbrldt="http://xbrl.org/2005/xbrldt"
+            xmlns:link="http://www.xbrl.org/2003/linkbase"
+            xmlns:xlink="http://www.w3.org/1999/xlink"
+            xmlns:demo="http://example.com/demo"
+            targetNamespace="http://example.com/demo"
+            elementFormDefault="qualified">
+
+  <xsd:annotation>
+    <xsd:appinfo>
+      <link:linkbaseRef xlink:type="simple"
+                        xlink:href="definition-linkbase.xml"
+                        xlink:role="http://www.xbrl.org/2003/role/definitionLinkbaseRef"/>
+    </xsd:appinfo>
+  </xsd:annotation>
+
+  <xsd:include schemaLocation="imported/schema.xsd"/>
+
+  <xsd:element name="StatementTable" id="demo_StatementTable"
+               substitutionGroup="xbrldt:hypercubeItem" type="xsd:string"/>
+  <xsd:element name="ScenarioAxis" id="demo_ScenarioAxis"
+               substitutionGroup="xbrldt:dimensionItem" type="xsd:string"/>
+  <xsd:element name="CustomerAxis" id="demo_CustomerAxis"
+               substitutionGroup="xbrldt:dimensionItem" type="xsd:string"
+               xbrldt:typedDomainRef="#demo_CustomerDomain"/>
+
+  <xsd:element name="ScenarioDomain" id="demo_ScenarioDomain"
+               type="xbrli:domainItemType"/>
+  <xsd:element name="ScenarioActualMember" id="demo_ScenarioActualMember"
+               type="xbrli:domainItemType"/>
+  <xsd:element name="ScenarioActualChildMember" id="demo_ScenarioActualChildMember"
+               type="xbrli:domainItemType"/>
+  <xsd:element name="ScenarioForecastMember" id="demo_ScenarioForecastMember"
+               type="xbrli:domainItemType"/>
+  <xsd:element name="SegmentDomain" id="demo_SegmentDomain"
+               type="xbrli:domainItemType"/>
+  <xsd:element name="SegmentNorthMember" id="demo_SegmentNorthMember"
+               type="xbrli:domainItemType"/>
+</xsd:schema>

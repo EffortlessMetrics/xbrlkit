@@ -5,7 +5,7 @@
 //! # Example
 //!
 //! ```
-//! use taxonomy_loader::load_taxonomy;
+//! use xbrlkit_taxonomy_loader::load_taxonomy;
 //!
 //! // Load from an entrypoint URL or local path
 //! // let taxonomy = load_taxonomy("https://xbrl.fasb.org/us-gaap/2024/entire/us-gaap-2024.xsd")?;
@@ -14,19 +14,254 @@
 mod error;
 mod linkbase;
 mod schema;
+mod xml_util;
 
 pub use error::TaxonomyLoaderError;
 
 // Re-export taxonomy_dimensions types for CLI and other consumers
-pub use taxonomy_dimensions::DimensionTaxonomy;
-pub use taxonomy_dimensions::{Dimension, Domain, Hypercube};
+pub use xbrlkit_taxonomy_types::DimensionTaxonomy;
+pub use xbrlkit_taxonomy_types::{Dimension, Domain, Hypercube};
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+#[cfg(feature = "http")]
 use std::time::Duration;
 
 /// Default timeout for HTTP requests (30 seconds).
+#[cfg(feature = "http")]
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Maximum taxonomy document size accepted from a remote host (10 MiB).
+#[cfg(feature = "http")]
+const MAX_REMOTE_BYTES: usize = 10 * 1024 * 1024;
+
+/// Maximum HTTP redirects followed for a taxonomy fetch.
+#[cfg(feature = "http")]
+const MAX_REDIRECTS: usize = 5;
+
+/// Returns true for loopback, private, link-local, CGNAT, reserved, or
+/// unspecified IPs, including IPv4-mapped IPv6 addresses.
+///
+/// This is a denylist of non-public ranges: anything not matched here is
+/// treated as public and routable. The leftover deprecated/transition ranges
+/// (`fec0::/10`, 6to4/Teredo embeddings) are unrouted on normal stacks and
+/// documented as residual rather than enumerated.
+fn is_non_public_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || o[0] == 0 // 0.0.0.0/8 ("this network"; only 0.0.0.0 is a valid use)
+                || (o[0] == 100 && (64..=127).contains(&o[1])) // CGNAT 100.64/10
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0) // 192.0.0/24
+                || (o[0] == 192 && o[1] == 0 && o[2] == 2) // TEST-NET-1 192.0.2/24
+                || (o[0] == 198 && o[1] == 51 && o[2] == 100) // TEST-NET-2 198.51.100/24
+                || (o[0] == 203 && o[1] == 0 && o[2] == 113) // TEST-NET-3 203.0.113/24
+                || (o[0] == 198 && (18..=19).contains(&o[1])) // benchmarking 198.18/15
+                || o[0] >= 240 // reserved 240/4
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_non_public_ip(std::net::IpAddr::V4(v4));
+            }
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+                || v6.is_multicast()
+                || (v6.segments()[0] & 0xffc0) == 0xfec0 // site-local fec0::/10 (deprecated)
+                || (v6.segments()[0] == 0x2001 && v6.segments()[1] == 0x0db8) // documentation 2001:db8::/32
+        }
+    }
+}
+
+/// DNS resolver that only ever yields public IP addresses.
+///
+/// This is the connect-time enforcement behind the SSRF guard. The
+/// pre-flight `validate_remote_url` check and the actual connection setup are
+/// otherwise two independent DNS resolutions, so a hostile domain could pass
+/// validation with public records and then rebind to a private address at
+/// connect time (DNS rebinding / TTL-0 flux). Resolving *through* this
+/// resolver closes that window: a private address can never be handed to the
+/// connector, no matter when the records change. Resolution failure (or zero
+/// public addresses) fails closed.
+#[cfg(feature = "http")]
+#[derive(Debug, Default)]
+struct PublicOnlyResolver;
+
+#[cfg(feature = "http")]
+impl reqwest::dns::Resolve for PublicOnlyResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            use std::net::ToSocketAddrs;
+            let to_error = |message: String| -> Box<dyn std::error::Error + Send + Sync> {
+                Box::new(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    message,
+                ))
+            };
+            let public: Vec<std::net::SocketAddr> = (host.as_str(), 0_u16)
+                .to_socket_addrs()
+                .map_err(|e| to_error(format!("taxonomy DNS resolution failed for {host}: {e}")))?
+                .filter(|addr| !is_non_public_ip(addr.ip()))
+                .collect();
+            if public.is_empty() {
+                return Err(to_error(format!(
+                    "taxonomy host {host} resolves only to non-public addresses"
+                )));
+            }
+            let addrs: reqwest::dns::Addrs = Box::new(public.into_iter());
+            Ok(addrs)
+        })
+    }
+}
+
+/// Returns true when DNS resolves `host` to any non-public address.
+/// Resolution failure is not a rejection; the HTTP client will surface it.
+fn resolves_to_non_public(host: &str, port: u16) -> bool {
+    use std::net::ToSocketAddrs;
+    (host, port)
+        .to_socket_addrs()
+        .is_ok_and(|addrs| addrs.into_iter().any(|a| is_non_public_ip(a.ip())))
+}
+
+/// Validates a remote taxonomy URL before any network I/O (SSRF guard).
+///
+/// Only `http`/`https` without credentials are allowed. Literal private or
+/// loopback IPs and `localhost` are rejected, as is any host outside the
+/// comma-separated `XBRLKIT_TAXONOMY_ALLOWED_HOSTS` allowlist when it is set.
+fn validate_remote_url(url: &url::Url) -> Result<(), TaxonomyLoaderError> {
+    if url.scheme() != "http" && url.scheme() != "https" {
+        return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+    }
+    // Use the parsed host (not host_str) so bracketed IPv6 literals such as
+    // [::1] are classified as IPs instead of silently skipping the check.
+    // A single trailing dot is stripped so `localhost.` cannot evade it.
+    let host_owned: std::net::IpAddr;
+    let host: &str = match url.host() {
+        Some(url::Host::Ipv4(v4)) => {
+            host_owned = std::net::IpAddr::V4(v4);
+            if is_non_public_ip(host_owned) {
+                return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+            }
+            return validate_allowlist(url, &v4.to_string());
+        }
+        Some(url::Host::Ipv6(v6)) => {
+            host_owned = std::net::IpAddr::V6(v6);
+            if is_non_public_ip(host_owned) {
+                return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+            }
+            return validate_allowlist(url, &v6.to_string());
+        }
+        Some(url::Host::Domain(domain)) => domain.trim_end_matches('.'),
+        None => return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string())),
+    };
+    if host.eq_ignore_ascii_case("localhost")
+        || host
+            .rsplit('.')
+            .next()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("local"))
+    {
+        return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>()
+        && is_non_public_ip(ip)
+    {
+        return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+    }
+    // DNS pre-flight guard: reject names that currently resolve privately.
+    // This is fail-fast defense in depth, not the enforcement point: the
+    // HTTP client resolves through `PublicOnlyResolver`, which re-validates
+    // at connect time and can never hand a private address to the connector
+    // (closes the validation-vs-connect rebinding window). Resolution
+    // failure here is not a rejection; the client surfaces it.
+    let port = url.port_or_known_default().unwrap_or(443);
+    if resolves_to_non_public(host, port) {
+        return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+    }
+    validate_allowlist(url, host)
+}
+
+fn validate_allowlist(url: &url::Url, host: &str) -> Result<(), TaxonomyLoaderError> {
+    if let Ok(allowlist) = std::env::var("XBRLKIT_TAXONOMY_ALLOWED_HOSTS") {
+        let allowed: Vec<String> = allowlist
+            .split(',')
+            .map(|h| h.trim().to_ascii_lowercase())
+            .filter(|h| !h.is_empty())
+            .collect();
+        if !allowed.is_empty() && !allowed.iter().any(|h| h == &host.to_ascii_lowercase()) {
+            return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
+        }
+    }
+    Ok(())
+}
+
+/// Response data needed by the loader, kept independent of the HTTP client
+/// implementation so tests can exercise remote-loading branches without
+/// opening a network connection.
+#[derive(Debug, Clone)]
+struct HttpResponse {
+    status: u16,
+    status_text: String,
+    body: Vec<u8>,
+}
+
+impl HttpResponse {
+    fn is_success(&self) -> bool {
+        (200..300).contains(&self.status)
+    }
+}
+
+trait HttpTransport: std::fmt::Debug + Send + Sync {
+    fn fetch(&self, url: &str) -> Result<HttpResponse, String>;
+}
+
+#[cfg(feature = "http")]
+#[derive(Debug, Clone)]
+struct ReqwestTransport {
+    client: reqwest::blocking::Client,
+}
+
+#[cfg(feature = "http")]
+impl HttpTransport for ReqwestTransport {
+    fn fetch(&self, url: &str) -> Result<HttpResponse, String> {
+        let response = self.client.get(url).send().map_err(|e| e.to_string())?;
+        let status = response.status();
+        let status_text = status.to_string();
+        let status_code = status.as_u16();
+        // Success bodies stream through the same byte budget as before
+        // (fast content-length rejection, then capped transfer);
+        // error bodies are discarded.
+        let body = if status.is_success() {
+            if let Some(len) = response.content_length()
+                && len > MAX_REMOTE_BYTES as u64
+            {
+                return Err(format!("response exceeds {MAX_REMOTE_BYTES} byte limit"));
+            }
+            let bytes = TaxonomyLoader::read_capped_body(response, url, MAX_REMOTE_BYTES)
+                .map_err(|e| e.to_string())?;
+            String::from_utf8(bytes)
+                .map_err(|e| format!("invalid UTF-8: {e}"))?
+                .into_bytes()
+        } else {
+            Vec::new()
+        };
+        Ok(HttpResponse {
+            status: status_code,
+            status_text,
+            body,
+        })
+    }
+}
 
 /// Loads a dimension taxonomy from an entrypoint URL or local path.
 ///
@@ -43,7 +278,13 @@ pub fn load_taxonomy(entrypoint: &str) -> Result<DimensionTaxonomy, TaxonomyLoad
 pub struct TaxonomyLoader {
     cache_dir: Option<std::path::PathBuf>,
     visited: std::cell::RefCell<HashSet<String>>,
-    http_client: Option<reqwest::blocking::Client>,
+    cache_hits: std::cell::RefCell<HashSet<String>>,
+    loaded_schemas: std::cell::RefCell<HashSet<String>>,
+    offline_contents: Option<HashMap<String, String>>,
+    http_transport: Option<std::sync::Arc<dyn HttpTransport>>,
+    /// Runtime network policy: when true, URL fetches fail instead of
+    /// opening a socket (cache and offline content still resolve).
+    offline: bool,
 }
 
 impl Default for TaxonomyLoader {
@@ -59,29 +300,116 @@ impl TaxonomyLoader {
         Self {
             cache_dir: None,
             visited: std::cell::RefCell::new(HashSet::new()),
-            http_client: None,
+            cache_hits: std::cell::RefCell::new(HashSet::new()),
+            loaded_schemas: std::cell::RefCell::new(HashSet::new()),
+            offline_contents: None,
+            http_transport: None,
+            offline: false,
         }
     }
 
     /// Creates a new taxonomy loader with a cache directory.
     #[must_use]
     pub fn with_cache_dir(path: impl Into<std::path::PathBuf>) -> Self {
-        let cache_dir = Some(path.into());
-        let http_client = Self::build_http_client();
+        Self::with_cache_dir_and_offline_contents(path.into(), None)
+    }
+
+    /// Creates a loader with a cache and deterministic content for one URL.
+    ///
+    /// The configured content is used only after a cache miss and is written
+    /// to the cache. This provides an offline seam for acceptance tests while
+    /// preserving the normal HTTP path for other URLs.
+    #[must_use]
+    pub fn with_cache_dir_and_offline_content(
+        path: impl Into<std::path::PathBuf>,
+        url: impl Into<String>,
+        content: impl Into<String>,
+    ) -> Self {
+        let mut offline_contents = HashMap::new();
+        offline_contents.insert(url.into(), content.into());
+        Self::with_cache_dir_and_offline_contents(path.into(), Some(offline_contents))
+    }
+
+    fn with_cache_dir_and_offline_contents(
+        cache_dir: std::path::PathBuf,
+        offline_contents: Option<HashMap<String, String>>,
+    ) -> Self {
+        let http_transport = Self::build_http_transport();
         Self {
-            cache_dir,
+            cache_dir: Some(cache_dir),
             visited: std::cell::RefCell::new(HashSet::new()),
-            http_client,
+            cache_hits: std::cell::RefCell::new(HashSet::new()),
+            loaded_schemas: std::cell::RefCell::new(HashSet::new()),
+            offline_contents,
+            http_transport,
+            offline: false,
         }
     }
 
-    /// Builds the HTTP client with proper configuration.
-    fn build_http_client() -> Option<reqwest::blocking::Client> {
+    /// Creates a loader that never opens a network connection.
+    ///
+    /// Local paths, the cache and deterministic offline content still resolve;
+    /// any other URL fails with an explicit offline-policy error.
+    #[must_use]
+    pub fn offline() -> Self {
+        Self {
+            offline: true,
+            http_transport: None,
+            ..Self::new()
+        }
+    }
+
+    /// Returns the URLs served from the local cache by this loader.
+    #[must_use]
+    pub fn cache_hits(&self) -> HashSet<String> {
+        self.cache_hits.borrow().clone()
+    }
+
+    /// Returns the schemas successfully resolved by this loader.
+    #[must_use]
+    pub fn loaded_schemas(&self) -> HashSet<String> {
+        self.loaded_schemas.borrow().clone()
+    }
+
+    /// Builds the HTTP transport with proper configuration.
+    #[cfg(feature = "http")]
+    fn build_http_transport() -> Option<std::sync::Arc<dyn HttpTransport>> {
         reqwest::blocking::Client::builder()
             .timeout(HTTP_TIMEOUT)
+            // Connect-time SSRF enforcement: every connection the client
+            // makes resolves through `PublicOnlyResolver`, so private or
+            // loopback addresses are unreachable even if DNS records change
+            // after the pre-flight check (rebinding / TTL-0 flux).
+            .dns_resolver(std::sync::Arc::new(PublicOnlyResolver))
+            // Ambient proxy configuration (`HTTP_PROXY`/`HTTPS_PROXY`) would
+            // move name resolution and connection setup to a third party the
+            // IP checks cannot see. Taxonomy fetches bypass proxies so the
+            // validated address is the connected address.
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                // Re-validate every redirect target so a public URL cannot
+                // bounce the fetch to a private or loopback host.
+                if attempt.previous().len() >= MAX_REDIRECTS {
+                    attempt.error("too many redirects")
+                } else if validate_remote_url(attempt.url()).is_ok() {
+                    attempt.follow()
+                } else {
+                    attempt.stop()
+                }
+            }))
             .user_agent(concat!("xbrlkit/", env!("CARGO_PKG_VERSION")))
             .build()
             .ok()
+            .map(|client| {
+                std::sync::Arc::new(ReqwestTransport { client })
+                    as std::sync::Arc<dyn HttpTransport>
+            })
+    }
+
+    /// Builds no transport when the http feature is disabled.
+    #[cfg(not(feature = "http"))]
+    fn build_http_transport() -> Option<std::sync::Arc<dyn HttpTransport>> {
+        None
     }
 
     /// Loads a dimension taxonomy from an entrypoint.
@@ -90,6 +418,9 @@ impl TaxonomyLoader {
     ///
     /// Returns an error if the taxonomy cannot be loaded or parsed.
     pub fn load(&self, entrypoint: &str) -> Result<DimensionTaxonomy, TaxonomyLoaderError> {
+        // `visited` belongs to one resolution pass; a loader can be reused
+        // for a later load and should resolve the entrypoint again.
+        self.visited.borrow_mut().clear();
         let mut taxonomy = DimensionTaxonomy::new();
 
         // Load the entrypoint schema
@@ -127,6 +458,8 @@ impl TaxonomyLoader {
             self.load_schema_recursive(&import_ref, taxonomy)?;
         }
 
+        self.loaded_schemas.borrow_mut().insert(path.to_string());
+
         Ok(())
     }
 
@@ -145,7 +478,7 @@ impl TaxonomyLoader {
         if path.starts_with("http://") || path.starts_with("https://") {
             self.fetch_url(path)
         } else {
-            TaxonomyLoader::fetch_file(path)
+            Self::fetch_file(path)
         }
     }
 
@@ -153,54 +486,76 @@ impl TaxonomyLoader {
         // Validate URL format
         let parsed_url: url::Url = url.parse()?;
 
-        // Only allow http and https schemes
-        if parsed_url.scheme() != "http" && parsed_url.scheme() != "https" {
-            return Err(TaxonomyLoaderError::UnsupportedUrl(url.to_string()));
-        }
+        validate_remote_url(&parsed_url)?;
 
         // Check cache first
         if let Some(ref cache_dir) = self.cache_dir {
-            let cache_path = TaxonomyLoader::url_to_cache_path(url, cache_dir);
+            let cache_path = Self::url_to_cache_path(url, cache_dir);
             if cache_path.exists() {
-                return std::fs::read_to_string(&cache_path).map_err(|e| {
+                let content = std::fs::read_to_string(&cache_path).map_err(|e| {
                     TaxonomyLoaderError::Io(cache_path.to_string_lossy().to_string(), e)
-                });
+                })?;
+                self.cache_hits.borrow_mut().insert(url.to_string());
+                return Ok(content);
             }
         }
 
-        // Ensure we have an HTTP client
-        let client = if let Some(ref client) = self.http_client {
-            client.clone()
-        } else {
-            Self::build_http_client().ok_or_else(|| {
+        // Deterministic offline content (acceptance-test seam): used only
+        // after a cache miss, written to the cache, and never recorded as
+        // a hit. The normal HTTP path below serves all other URLs.
+        if let Some(content) = self
+            .offline_contents
+            .as_ref()
+            .and_then(|contents| contents.get(url))
+        {
+            let content = content.clone();
+            if let Some(ref cache_dir) = self.cache_dir {
+                let cache_path = Self::url_to_cache_path(url, cache_dir);
+                if let Err(e) = Self::write_to_cache(&content, &cache_path) {
+                    eprintln!("Warning: Failed to write cache for {url}: {e}");
+                }
+            }
+            return Ok(content);
+        }
+
+        // Ensure we have an HTTP transport.
+        if self.offline {
+            return Err(TaxonomyLoaderError::HttpError(
+                url.to_string(),
+                "network access disabled by the offline policy".into(),
+            ));
+        }
+        let transport = self
+            .http_transport
+            .clone()
+            .or_else(Self::build_http_transport)
+            .ok_or_else(|| {
                 TaxonomyLoaderError::HttpError(
                     url.to_string(),
                     "Failed to build HTTP client".into(),
                 )
-            })?
-        };
+            })?;
 
-        // Fetch content via HTTP (blocking)
-        let response = client
-            .get(url)
-            .send()
-            .map_err(|e| TaxonomyLoaderError::HttpError(url.to_string(), e.to_string()))?;
+        // Fetch content via the configured transport (or its test double).
+        let response = transport
+            .fetch(url)
+            .map_err(|e| TaxonomyLoaderError::HttpError(url.to_string(), e))?;
 
         // Check for HTTP errors
-        if !response.status().is_success() {
+        if !response.is_success() {
             return Err(TaxonomyLoaderError::HttpError(
                 url.to_string(),
-                format!("HTTP {}", response.status()),
+                format!("HTTP {}", response.status_text),
             ));
         }
 
-        let content = response
-            .text()
-            .map_err(|e| TaxonomyLoaderError::HttpError(url.to_string(), e.to_string()))?;
+        let content = String::from_utf8(response.body).map_err(|e| {
+            TaxonomyLoaderError::HttpError(url.to_string(), format!("invalid UTF-8: {e}"))
+        })?;
 
         // Write to cache if configured
         if let Some(ref cache_dir) = self.cache_dir {
-            let cache_path = TaxonomyLoader::url_to_cache_path(url, cache_dir);
+            let cache_path = Self::url_to_cache_path(url, cache_dir);
             if let Err(e) = Self::write_to_cache(&content, &cache_path) {
                 // Cache write failure is non-fatal, just log it
                 eprintln!("Warning: Failed to write cache for {url}: {e}");
@@ -222,16 +577,159 @@ impl TaxonomyLoader {
         std::fs::read_to_string(path).map_err(|e| TaxonomyLoaderError::Io(path.to_string(), e))
     }
 
+    /// Streams a response body into memory with a hard byte budget enforced
+    /// during transfer (not after buffering).
+    #[cfg(feature = "http")]
+    fn read_capped_body(
+        mut response: reqwest::blocking::Response,
+        url: &str,
+        cap: usize,
+    ) -> Result<Vec<u8>, TaxonomyLoaderError> {
+        struct CappedSink<'a> {
+            buf: Vec<u8>,
+            cap: usize,
+            exceeded: &'a std::cell::Cell<bool>,
+        }
+        impl std::io::Write for CappedSink<'_> {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                if self.buf.len().saturating_add(data.len()) > self.cap {
+                    self.exceeded.set(true);
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::QuotaExceeded,
+                        "response exceeds byte limit",
+                    ));
+                }
+                self.buf.extend_from_slice(data);
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let exceeded = std::cell::Cell::new(false);
+        let mut sink = CappedSink {
+            buf: Vec::new(),
+            cap,
+            exceeded: &exceeded,
+        };
+        // `copy_to` propagates writer errors, so an over-cap body fails the
+        // transfer instead of completing into an oversized buffer. reqwest
+        // wraps the writer error in its own decode error, so the quota flag
+        // (not the message) identifies the cause deterministically.
+        match response.copy_to(&mut sink) {
+            Err(_) if exceeded.get() => {
+                return Err(TaxonomyLoaderError::HttpError(
+                    url.to_string(),
+                    format!("response exceeds {cap} byte limit"),
+                ));
+            }
+            Err(e) => {
+                return Err(TaxonomyLoaderError::HttpError(
+                    url.to_string(),
+                    e.to_string(),
+                ));
+            }
+            Ok(_) => {}
+        }
+        if sink.buf.len() > cap {
+            return Err(TaxonomyLoaderError::HttpError(
+                url.to_string(),
+                format!("response exceeds {cap} byte limit"),
+            ));
+        }
+        Ok(sink.buf)
+    }
+
     fn url_to_cache_path(url: &str, cache_dir: &Path) -> std::path::PathBuf {
-        // Simple cache path generation based on URL
-        let filename = url.replace(['/', ':', '?', '&', '='], "_");
-        cache_dir.join(filename)
+        // Hash the URL into the filename: the previous sanitizer mapped
+        // distinct URLs onto one file (`/a/b` vs `/a_b`), enabling cache
+        // poisoning, and left `\` untouched (path traversal on Windows).
+        // SHA-256 is stable across processes and releases (unlike the
+        // default hasher), so disk cache entries remain valid; a hex
+        // digest has neither collision nor separator problem.
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(url.as_bytes());
+        cache_dir.join(format!("{:x}.taxonomy", hasher.finalize()))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    const TEST_URL: &str = "https://example.com/schema.xsd";
+    const MINIMAL_SCHEMA: &str = r#"<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+        xmlns:xbrldt="http://xbrl.org/2005/xbrldt"
+        xmlns:demo="https://example.com/demo"
+        targetNamespace="https://example.com/demo">
+        <xsd:element name="Axis" substitutionGroup="xbrldt:dimensionItem"/>
+    </xsd:schema>"#;
+
+    #[derive(Debug)]
+    struct TestTransport {
+        response: Result<HttpResponse, String>,
+        requested_urls: Mutex<Vec<String>>,
+    }
+
+    impl TestTransport {
+        fn success(body: &str) -> Self {
+            Self::with_response(HttpResponse {
+                status: 200,
+                status_text: "200 OK".to_string(),
+                body: body.as_bytes().to_vec(),
+            })
+        }
+
+        fn status(status: u16, status_text: &str) -> Self {
+            Self::with_response(HttpResponse {
+                status,
+                status_text: status_text.to_string(),
+                body: Vec::new(),
+            })
+        }
+
+        fn failure(message: &str) -> Self {
+            Self {
+                response: Err(message.to_string()),
+                requested_urls: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn with_response(response: HttpResponse) -> Self {
+            Self {
+                response: Ok(response),
+                requested_urls: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn requested_urls(&self) -> Vec<String> {
+            self.requested_urls.lock().expect("request log").clone()
+        }
+    }
+
+    impl HttpTransport for TestTransport {
+        fn fetch(&self, url: &str) -> Result<HttpResponse, String> {
+            self.requested_urls
+                .lock()
+                .expect("request log")
+                .push(url.to_string());
+            self.response.clone()
+        }
+    }
+
+    fn loader_with_transport(transport: std::sync::Arc<TestTransport>) -> TaxonomyLoader {
+        TaxonomyLoader {
+            cache_dir: None,
+            visited: std::cell::RefCell::new(HashSet::new()),
+            cache_hits: std::cell::RefCell::new(HashSet::new()),
+            loaded_schemas: std::cell::RefCell::new(HashSet::new()),
+            offline_contents: None,
+            http_transport: Some(transport),
+            offline: false,
+        }
+    }
 
     #[test]
     fn test_loader_new() {
@@ -248,13 +746,70 @@ mod tests {
     #[test]
     fn test_url_to_cache_path() {
         let cache_dir = Path::new("/tmp/cache");
-        let url = "https://xbrl.fasb.org/us-gaap/2024/entire/us-gaap-2024.xsd";
-        let path = TaxonomyLoader::url_to_cache_path(url, cache_dir);
-        // URL chars / : are replaced with _, https:// becomes https___
-        assert_eq!(
-            path,
-            Path::new("/tmp/cache/https___xbrl.fasb.org_us-gaap_2024_entire_us-gaap-2024.xsd")
+        let url_a = "https://xbrl.fasb.org/us-gaap/2024/entire/us-gaap-2024.xsd";
+        let url_b = "https://xbrl.fasb.org/us-gaap/2024/entire_us-gaap-2024.xsd";
+        let path_a = TaxonomyLoader::url_to_cache_path(url_a, cache_dir);
+        let path_b = TaxonomyLoader::url_to_cache_path(url_b, cache_dir);
+        // Opaque hex filenames: no separators, no traversal characters.
+        for path in [&path_a, &path_b] {
+            let name = path.file_name().unwrap().to_string_lossy();
+            assert!(name.ends_with(".taxonomy"));
+            assert!(!name.contains(['/', '\\', ':', '?', '&', '=']));
+        }
+        // The old sanitizer collided these two URLs; hashed names must differ.
+        assert_ne!(path_a, path_b);
+        // Deterministic for the same URL (stable across processes/releases).
+        assert_eq!(path_a, TaxonomyLoader::url_to_cache_path(url_a, cache_dir));
+    }
+
+    #[test]
+    fn test_url_to_cache_path_uses_sha256() {
+        // The cache filename must be a stable function of the URL so disk
+        // cache entries survive restarts and upgrades.
+        let path = TaxonomyLoader::url_to_cache_path(
+            "https://xbrl.fasb.org/us-gaap/2024/entire/us-gaap-2024.xsd",
+            Path::new("/tmp/cache"),
         );
+        let name = path.file_name().unwrap().to_string_lossy();
+        assert!(name.ends_with(".taxonomy"));
+        let hex = &name[..name.len() - ".taxonomy".len()];
+        assert_eq!(hex.len(), 64);
+        assert!(hex.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn test_fetch_url_rejects_private_ip() {
+        let loader = TaxonomyLoader::new();
+        for url in [
+            "http://127.0.0.1/admin.xsd",
+            "http://10.0.0.5/schema.xsd",
+            "https://192.168.1.1/schema.xsd",
+            "http://localhost/schema.xsd",
+            "https://user:pass@example.com/schema.xsd",
+            "http://[::1]/schema.xsd",
+            "http://[fe80::1]/schema.xsd",
+            "http://[fd00::1]/schema.xsd",
+            "http://[::ffff:127.0.0.1]/schema.xsd",
+            "http://localhost./schema.xsd",
+            "http://example.local./schema.xsd",
+            "http://100.64.0.1/schema.xsd",
+            "http://169.254.169.254/latest/meta-data",
+            "http://0.0.0.0/schema.xsd",
+            "http://0.1.2.3/schema.xsd",
+            "http://192.0.2.1/schema.xsd",
+            "http://198.51.100.7/schema.xsd",
+            "http://203.0.113.9/schema.xsd",
+            "http://[fec0::1]/schema.xsd",
+            "http://[2001:db8::1]/schema.xsd",
+        ] {
+            assert!(
+                matches!(
+                    loader.fetch_url(url),
+                    Err(TaxonomyLoaderError::UnsupportedUrl(_))
+                ),
+                "expected UnsupportedUrl for {url}"
+            );
+        }
     }
 
     #[test]
@@ -267,5 +822,306 @@ mod tests {
             result.unwrap_err(),
             TaxonomyLoaderError::UnsupportedUrl(_)
         ));
+    }
+
+    /// Serves one HTTP response on loopback and returns its socket address.
+    /// The response deliberately omits `Content-Length` (chunked framing) so
+    /// the client cannot rely on the header fast path.
+    #[cfg(feature = "http")]
+    fn serve_one_chunked_response(body: Vec<u8>) -> std::net::SocketAddr {
+        use std::io::{Read, Write};
+        let listener =
+            std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback for test server");
+        let addr = listener.local_addr().expect("local addr");
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept test connection");
+            let mut request = vec![0u8; 4096];
+            let _ = stream.read(&mut request);
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n",
+                body.len()
+            );
+            stream
+                .write_all(header.as_bytes())
+                .expect("write test header");
+            stream.write_all(&body).expect("write test body");
+            stream
+                .write_all(b"\r\n0\r\n\r\n")
+                .expect("write test terminator");
+        });
+        addr
+    }
+
+    #[cfg(feature = "http")]
+    fn get_loopback_response(addr: std::net::SocketAddr) -> reqwest::blocking::Response {
+        // Plain client with the default resolver: loopback is reachable here
+        // because this bypasses `validate_remote_url` (which would reject it).
+        reqwest::blocking::Client::new()
+            .get(format!("http://{addr}/schema.xsd"))
+            .send()
+            .expect("loopback request in test")
+    }
+
+    #[cfg(feature = "http")]
+    #[test]
+    fn test_read_capped_body_accepts_small_body() {
+        let addr = serve_one_chunked_response(b"hello".to_vec());
+        let response = get_loopback_response(addr);
+        let body = TaxonomyLoader::read_capped_body(response, "http://test/schema.xsd", 16)
+            .expect("small body must pass");
+        assert_eq!(body, b"hello");
+    }
+
+    #[cfg(feature = "http")]
+    #[test]
+    fn test_read_capped_body_enforces_limit_during_transfer() {
+        // 1 KiB served chunked with no Content-Length; cap is 16 bytes. A
+        // post-buffering length check would have to hold the whole body to
+        // reject it; the capped sink must fail the transfer instead.
+        let addr = serve_one_chunked_response(vec![b'x'; 1024]);
+        let response = get_loopback_response(addr);
+        let err = TaxonomyLoader::read_capped_body(response, "http://test/schema.xsd", 16)
+            .expect_err("over-cap body must fail");
+        assert!(
+            matches!(err, TaxonomyLoaderError::HttpError(_, ref message) if message.contains("byte limit")),
+            "expected byte-limit HttpError, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn test_cache_hit_tracking_records_a_successful_cache_read() {
+        let cache_dir = tempfile::tempdir().expect("temp cache dir");
+        let url = "https://example.com/schema.xsd";
+        let cache_path = TaxonomyLoader::url_to_cache_path(url, cache_dir.path());
+        TaxonomyLoader::write_to_cache("cached schema", &cache_path).expect("seed cache");
+
+        let loader = TaxonomyLoader::with_cache_dir(cache_dir.path());
+        assert_eq!(loader.fetch_url(url).expect("cache read"), "cached schema");
+        assert!(loader.cache_hits().contains(url));
+    }
+
+    #[test]
+    fn test_cache_miss_writes_offline_content_without_recording_a_hit() {
+        let cache_dir = tempfile::tempdir().expect("temp cache dir");
+        let url = "https://example.com/schema.xsd";
+        let loader = TaxonomyLoader::with_cache_dir_and_offline_content(
+            cache_dir.path(),
+            url,
+            "offline schema",
+        );
+
+        let content = loader.fetch_url(url).expect("offline content");
+        assert_eq!(content, "offline schema");
+        assert!(
+            loader.cache_hits().is_empty(),
+            "cache miss must not be recorded as a hit"
+        );
+
+        let cache_path = TaxonomyLoader::url_to_cache_path(url, cache_dir.path());
+        assert!(
+            cache_path.is_file(),
+            "cache miss did not write a cache file"
+        );
+        assert_eq!(
+            std::fs::read_to_string(cache_path).expect("read cache file"),
+            "offline schema"
+        );
+    }
+
+    #[test]
+    fn test_loaded_schema_tracking_records_recursive_imports() {
+        let fixture_dir = tempfile::tempdir().expect("temp fixture dir");
+        let root = fixture_dir.path().join("root.xsd");
+        let imported = fixture_dir.path().join("imported.xsd");
+        std::fs::write(
+            &root,
+            r#"<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+                <xsd:import schemaLocation="imported.xsd"/>
+            </xsd:schema>"#,
+        )
+        .expect("write root schema");
+        std::fs::write(
+            &imported,
+            r#"<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"/>"#,
+        )
+        .expect("write imported schema");
+
+        let loader = TaxonomyLoader::new();
+        loader
+            .load(&root.to_string_lossy())
+            .expect("load with import");
+        let resolved = loader.loaded_schemas();
+        assert!(resolved.iter().any(|path| path.ends_with("root.xsd")));
+        assert!(resolved.iter().any(|path| path.ends_with("imported.xsd")));
+    }
+
+    #[test]
+    fn test_reusing_loader_resolves_entrypoint_again() {
+        let fixture_dir = tempfile::tempdir().expect("temp fixture dir");
+        let schema = fixture_dir.path().join("dimension.xsd");
+        std::fs::write(
+            &schema,
+            r#"<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                xmlns:xbrldt="http://xbrl.org/2005/xbrldt"
+                xmlns:demo="https://example.com/demo"
+                targetNamespace="https://example.com/demo">
+                <xsd:element name="Axis" substitutionGroup="xbrldt:dimensionItem"/>
+            </xsd:schema>"#,
+        )
+        .expect("write schema");
+
+        let loader = TaxonomyLoader::new();
+        let entrypoint = schema.to_string_lossy().into_owned();
+        assert!(
+            !loader
+                .load(&entrypoint)
+                .expect("first load")
+                .dimensions
+                .is_empty()
+        );
+        // Without clearing per-load state, the second load would no-op.
+        assert!(
+            !loader
+                .load(&entrypoint)
+                .expect("second load")
+                .dimensions
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn test_remote_schema_uses_deterministic_transport() {
+        let transport = std::sync::Arc::new(TestTransport::success(MINIMAL_SCHEMA));
+        let loader = loader_with_transport(transport.clone());
+        let taxonomy = loader.load(TEST_URL).expect("load via transport");
+
+        assert!(
+            taxonomy.dimensions.contains_key("demo:Axis"),
+            "remote schema did not populate its dimension"
+        );
+        assert_eq!(transport.requested_urls(), vec![TEST_URL.to_string()]);
+    }
+
+    #[test]
+    fn test_remote_status_failure_is_reported() {
+        let transport = std::sync::Arc::new(TestTransport::status(404, "404 Not Found"));
+        let loader = loader_with_transport(transport.clone());
+        let result = loader.fetch_url(TEST_URL);
+
+        match result {
+            Err(TaxonomyLoaderError::HttpError(url, detail))
+                if url == TEST_URL && detail == "HTTP 404 Not Found" => {}
+            Err(error) => panic!("unexpected taxonomy-loader error: {error}"),
+            Ok(_) => panic!("a non-success response unexpectedly succeeded"),
+        }
+        assert_eq!(transport.requested_urls(), vec![TEST_URL.to_string()]);
+    }
+
+    #[test]
+    fn test_remote_transport_failure_is_reported() {
+        let transport = std::sync::Arc::new(TestTransport::failure("synthetic transport failure"));
+        let loader = loader_with_transport(transport.clone());
+        let result = loader.fetch_url(TEST_URL);
+
+        match result {
+            Err(TaxonomyLoaderError::HttpError(url, detail))
+                if url == TEST_URL && detail == "synthetic transport failure" => {}
+            Err(error) => panic!("unexpected taxonomy-loader error: {error}"),
+            Ok(_) => panic!("a transport failure unexpectedly succeeded"),
+        }
+        assert_eq!(transport.requested_urls(), vec![TEST_URL.to_string()]);
+    }
+
+    #[test]
+    fn test_unsupported_scheme_is_rejected_before_transport() {
+        let transport = std::sync::Arc::new(TestTransport::success(MINIMAL_SCHEMA));
+        let loader = loader_with_transport(transport.clone());
+        let result = loader.fetch_url("ftp://example.com/test.xsd");
+
+        assert!(
+            matches!(result, Err(TaxonomyLoaderError::UnsupportedUrl(_))),
+            "unsupported URL scheme was not rejected"
+        );
+        assert!(
+            transport.requested_urls().is_empty(),
+            "unsupported URL scheme reached the transport"
+        );
+    }
+
+    #[test]
+    fn loads_shared_dimension_fixture_with_linkbase() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/synthetic/taxonomy/standard-location-01/schema.xsd");
+        let taxonomy = TaxonomyLoader::new()
+            .load(path.to_string_lossy().as_ref())
+            .expect("load shared fixture");
+
+        assert_eq!(
+            taxonomy.dimension_domains.get("demo:ScenarioAxis"),
+            Some(&"demo:ScenarioDomain".to_string())
+        );
+        let domain = taxonomy.domains.get("demo:ScenarioDomain").expect("domain");
+        assert!(domain.members.contains_key("demo:ScenarioActualMember"));
+        assert!(domain.members.contains_key("demo:ScenarioForecastMember"));
+
+        // The Actual -> Child arc extends the same domain and records the
+        // parent link instead of creating a parentless sibling domain.
+        let child = domain
+            .members
+            .get("demo:ScenarioActualChildMember")
+            .expect("child member");
+        assert_eq!(
+            child.parent.as_deref(),
+            Some("demo:ScenarioActualMember"),
+            "the child member records its parent"
+        );
+        let hosts = taxonomy
+            .domains
+            .iter()
+            .filter(|(_, d)| d.members.contains_key("demo:ScenarioActualChildMember"))
+            .count();
+        assert_eq!(hosts, 1, "a member belongs to exactly one domain");
+    }
+
+    #[test]
+    fn offline_policy_refuses_network_but_serves_cache_and_content() {
+        let cache_dir = tempfile::tempdir().expect("temp cache dir");
+        let url = "https://example.com/offline/schema.xsd";
+        let fixture = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/synthetic/taxonomy/remote-01/schema.xsd"),
+        )
+        .expect("remote fixture");
+
+        // Deterministic content resolves without a socket and is cached.
+        let loader = TaxonomyLoader::with_cache_dir_and_offline_content(
+            cache_dir.path(),
+            url,
+            fixture.clone(),
+        );
+        let first = loader.load(url).expect("offline content load");
+        assert!(first.dimensions.contains_key("remote:RegionAxis"));
+
+        // A plain offline loader refuses the same URL instead of networking.
+        let offline = TaxonomyLoader::offline();
+        let error = offline
+            .load("https://example.com/not-cached.xsd")
+            .expect_err("offline policy must refuse a network fetch");
+        assert!(
+            matches!(error, TaxonomyLoaderError::HttpError(_, ref message)
+                if message.contains("offline policy")),
+            "expected offline-policy error, got {error:?}"
+        );
+
+        // Local paths still resolve under the offline policy.
+        let local = TaxonomyLoader::offline()
+            .load(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../fixtures/synthetic/taxonomy/standard-location-01/schema.xsd")
+                    .to_string_lossy()
+                    .as_ref(),
+            )
+            .expect("local load under offline policy");
+        assert!(local.dimensions.contains_key("demo:ScenarioAxis"));
     }
 }

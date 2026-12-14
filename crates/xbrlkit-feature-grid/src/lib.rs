@@ -32,6 +32,11 @@ struct SidecarScenario {
     speed: Option<String>,
 }
 
+/// Compile feature sidecar metadata under a workspace into a searchable grid.
+///
+/// # Errors
+///
+/// Returns an error if a sidecar cannot be read or parsed.
 pub fn compile(root: &Path) -> anyhow::Result<FeatureGrid> {
     let features_root = root.join("specs/features");
     let mut scenarios = Vec::new();
@@ -51,8 +56,7 @@ pub fn compile(root: &Path) -> anyhow::Result<FeatureGrid> {
         if !is_sidecar {
             continue;
         }
-        let content =
-            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let content = xbrlkit_cli::corpus::read_to_string(path)?;
         let sidecar: Sidecar = serde_yaml::from_str(&content)
             .with_context(|| format!("parsing {}", path.display()))?;
         let feature_file = sibling_feature(path);
@@ -76,6 +80,24 @@ pub fn compile(root: &Path) -> anyhow::Result<FeatureGrid> {
         }
     }
     scenarios.sort_by(|a, b| a.scenario_id.cmp(&b.scenario_id));
+    // Duplicate scenario identity must fail before dispatch: a repeated ID
+    // would otherwise silently overwrite/replace another scenario's record
+    // when selected by ID.
+    let mut duplicates = Vec::new();
+    for pair in scenarios.windows(2) {
+        if pair[0].scenario_id == pair[1].scenario_id {
+            duplicates.push(format!(
+                "{} ({} and {})",
+                pair[0].scenario_id, pair[0].sidecar_file, pair[1].sidecar_file
+            ));
+        }
+    }
+    if !duplicates.is_empty() {
+        anyhow::bail!(
+            "duplicate scenario IDs in the feature grid: {}",
+            duplicates.join(", ")
+        );
+    }
     Ok(FeatureGrid { scenarios })
 }
 

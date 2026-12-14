@@ -51,6 +51,12 @@ stories:
               - type: bdd
                 tag: "@AC-XK-SEC-INLINE-001"
                 file: "specs/features/sec/inline_restrictions.feature"
+          - id: AC-XK-SEC-INLINE-002
+            title: Reject ix:tuple in inline content
+            tests:
+              - type: bdd
+                tag: "@AC-XK-SEC-INLINE-002"
+                file: "specs/features/sec/inline_restrictions.feature"
       - id: REQ-XK-DUPLICATES
         title: Apply duplicate fact policy
         acceptance_criteria:
@@ -90,6 +96,21 @@ stories:
               - type: bdd
                 tag: "@AC-XK-WORKFLOW-004"
                 file: "specs/features/workflow/package_check.feature"
+          - id: AC-XK-WORKFLOW-005
+            title: Reject fixture paths outside the repository root
+            tests:
+              - type: bdd
+                tag: "@AC-XK-WORKFLOW-005"
+                file: "specs/features/workflow/fixture_boundaries.feature"
+      - id: REQ-XK-VALIDATION-FINDINGS
+        title: Shared finding constructors preserve field mappings
+        acceptance_criteria:
+          - id: AC-XK-VALIDATION-FINDINGS-001
+            title: Construct findings with shared constructors
+            tests:
+              - type: bdd
+                tag: "@AC-XK-VALIDATION-FINDINGS-001"
+                file: "specs/features/foundation/validation_findings.feature"
       - id: REQ-XK-CLI
         title: Provide CLI commands for profile and report introspection
         acceptance_criteria:
@@ -115,7 +136,7 @@ stories:
                 tag: "@AC-XK-CONTEXT-002"
                 file: "specs/features/foundation/context_completeness.feature"
           - id: AC-XK-CONTEXT-003
-            title: Context ID matching is case-insensitive
+            title: Context ID matching is case-sensitive
             tests:
               - type: bdd
                 tag: "@AC-XK-CONTEXT-003"

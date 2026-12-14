@@ -5,7 +5,7 @@ scenarios:
   SCN-XK-DIM-001:
     ac_id: AC-XK-DIM-001
     req_id: REQ-XK-DIMENSIONS
-    crates: [taxonomy-dimensions, dimensional-rules, xbrl-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
     fixtures: [synthetic/dimensions/valid-dimension-pair]
     profile_pack: sec/efm-77/opco
     receipts: [scenario.run.v1]
@@ -13,7 +13,7 @@ scenarios:
     speed: fast
     allowed_edit_roots:
       - crates/taxonomy-dimensions
-      - crates/dimensional-rules
+      - crates/validation-run
       - crates/xbrl-contexts
       - crates/xbrlkit-bdd
       - crates/xbrlkit-bdd-steps
@@ -24,7 +24,7 @@ scenarios:
   SCN-XK-DIM-002:
     ac_id: AC-XK-DIM-002
     req_id: REQ-XK-DIMENSIONS
-    crates: [taxonomy-dimensions, dimensional-rules, xbrl-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
     fixtures: [synthetic/dimensions/invalid-dimension-pair]
     profile_pack: sec/efm-77/opco
     receipts: [scenario.run.v1]
@@ -32,7 +32,7 @@ scenarios:
     speed: fast
     allowed_edit_roots:
       - crates/taxonomy-dimensions
-      - crates/dimensional-rules
+      - crates/validation-run
       - crates/xbrl-contexts
       - crates/xbrlkit-bdd
       - crates/xbrlkit-bdd-steps
@@ -43,7 +43,7 @@ scenarios:
   SCN-XK-DIM-003:
     ac_id: AC-XK-DIM-003
     req_id: REQ-XK-DIMENSIONS
-    crates: [taxonomy-dimensions, dimensional-rules, xbrl-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
     fixtures: [synthetic/dimensions/missing-required-dimension]
     profile_pack: sec/efm-77/opco
     receipts: [scenario.run.v1]
@@ -51,7 +51,7 @@ scenarios:
     speed: fast
     allowed_edit_roots:
       - crates/taxonomy-dimensions
-      - crates/dimensional-rules
+      - crates/validation-run
       - crates/xbrl-contexts
       - crates/xbrlkit-bdd
       - crates/xbrlkit-bdd-steps
@@ -62,7 +62,7 @@ scenarios:
   SCN-XK-DIM-004:
     ac_id: AC-XK-DIM-004
     req_id: REQ-XK-DIMENSIONS
-    crates: [taxonomy-dimensions, dimensional-rules, xbrl-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
     fixtures: [synthetic/dimensions/unknown-dimension]
     profile_pack: sec/efm-77/opco
     receipts: [scenario.run.v1]
@@ -70,7 +70,241 @@ scenarios:
     speed: fast
     allowed_edit_roots:
       - crates/taxonomy-dimensions
-      - crates/dimensional-rules
+      - crates/validation-run
+      - crates/xbrl-contexts
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - xtask
+      - specs/features/taxonomy
+      - fixtures/synthetic/dimensions
+  SCN-XK-DIM-005:
+    ac_id: AC-XK-DIM-005
+    req_id: REQ-XK-DIMENSIONS
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    fixtures: [synthetic/dimensions/valid-dimension-pair]
+    profile_pack: sec/efm-77/opco
+    receipts: [scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    allowed_edit_roots:
+      - crates/taxonomy-dimensions
+      - crates/validation-run
+      - crates/xbrl-contexts
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - xtask
+      - specs/features/taxonomy
+      - fixtures/synthetic/dimensions
+  SCN-XK-DIM-006:
+    ac_id: AC-XK-DIM-006
+    req_id: REQ-XK-DIMENSIONS
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    fixtures: [synthetic/dimensions/valid-dimension-pair]
+    profile_pack: sec/efm-77/opco
+    receipts: [scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    allowed_edit_roots:
+      - crates/taxonomy-dimensions
+      - crates/validation-run
+      - crates/xbrl-contexts
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - xtask
+      - specs/features/taxonomy
+      - fixtures/synthetic/dimensions
+  SCN-XK-DIM-007:
+    ac_id: AC-XK-DIM-007
+    req_id: REQ-XK-DIMENSIONS
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    fixtures: [synthetic/dimensions/valid-dimension-pair]
+    profile_pack: sec/efm-77/opco
+    receipts: [scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    allowed_edit_roots:
+      - crates/taxonomy-dimensions
+      - crates/validation-run
+      - crates/xbrl-contexts
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - xtask
+      - specs/features/taxonomy
+      - fixtures/synthetic/dimensions
+  SCN-XK-DIM-008:
+    ac_id: AC-XK-DIM-008
+    req_id: REQ-XK-DIMENSIONS
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    fixtures: [synthetic/dimensions/valid-dimension-pair]
+    profile_pack: sec/efm-77/opco
+    receipts: [scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    allowed_edit_roots:
+      - crates/taxonomy-dimensions
+      - crates/validation-run
+      - crates/xbrl-contexts
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - xtask
+      - specs/features/taxonomy
+      - fixtures/synthetic/dimensions
+  SCN-XK-DIM-009:
+    ac_id: AC-XK-DIM-009
+    req_id: REQ-XK-DIMENSIONS
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    fixtures: [synthetic/dimensions/valid-dimension-pair]
+    profile_pack: sec/efm-77/opco
+    receipts: [scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    allowed_edit_roots:
+      - crates/taxonomy-dimensions
+      - crates/validation-run
+      - crates/xbrl-contexts
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - xtask
+      - specs/features/taxonomy
+      - fixtures/synthetic/dimensions
+  SCN-XK-DIM-010:
+    ac_id: AC-XK-DIM-010
+    req_id: REQ-XK-DIMENSIONS
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    fixtures: [synthetic/dimensions/valid-dimension-pair]
+    profile_pack: sec/efm-77/opco
+    receipts: [scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    allowed_edit_roots:
+      - crates/taxonomy-dimensions
+      - crates/validation-run
+      - crates/xbrl-contexts
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - xtask
+      - specs/features/taxonomy
+      - fixtures/synthetic/dimensions
+  SCN-XK-DIM-011:
+    ac_id: AC-XK-DIM-011
+    req_id: REQ-XK-DIMENSIONS
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    fixtures: [synthetic/dimensions/valid-dimension-pair]
+    profile_pack: sec/efm-77/opco
+    receipts: [scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    allowed_edit_roots:
+      - crates/taxonomy-dimensions
+      - crates/validation-run
+      - crates/xbrl-contexts
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - xtask
+      - specs/features/taxonomy
+      - fixtures/synthetic/dimensions
+  SCN-XK-DIM-012:
+    ac_id: AC-XK-DIM-012
+    req_id: REQ-XK-DIMENSIONS
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    fixtures: [synthetic/dimensions/valid-dimension-pair]
+    profile_pack: sec/efm-77/opco
+    receipts: [scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    allowed_edit_roots:
+      - crates/taxonomy-dimensions
+      - crates/validation-run
+      - crates/xbrl-contexts
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - xtask
+      - specs/features/taxonomy
+      - fixtures/synthetic/dimensions
+  SCN-XK-DIM-013:
+    ac_id: AC-XK-DIM-013
+    req_id: REQ-XK-DIMENSIONS
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    fixtures: [synthetic/dimensions/valid-dimension-pair]
+    profile_pack: sec/efm-77/opco
+    receipts: [scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    allowed_edit_roots:
+      - crates/taxonomy-dimensions
+      - crates/validation-run
+      - crates/xbrl-contexts
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - xtask
+      - specs/features/taxonomy
+      - fixtures/synthetic/dimensions
+  SCN-XK-DIM-014:
+    ac_id: AC-XK-DIM-014
+    req_id: REQ-XK-DIMENSIONS
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    fixtures: [synthetic/dimensions/valid-dimension-pair]
+    profile_pack: sec/efm-77/opco
+    receipts: [scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    allowed_edit_roots:
+      - crates/taxonomy-dimensions
+      - crates/validation-run
+      - crates/xbrl-contexts
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - xtask
+      - specs/features/taxonomy
+      - fixtures/synthetic/dimensions
+  SCN-XK-DIM-015:
+    ac_id: AC-XK-DIM-015
+    req_id: REQ-XK-DIMENSIONS
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    fixtures: [synthetic/dimensions/valid-dimension-pair]
+    profile_pack: sec/efm-77/opco
+    receipts: [scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    allowed_edit_roots:
+      - crates/taxonomy-dimensions
+      - crates/validation-run
+      - crates/xbrl-contexts
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - xtask
+      - specs/features/taxonomy
+      - fixtures/synthetic/dimensions
+  SCN-XK-DIM-016:
+    ac_id: AC-XK-DIM-016
+    req_id: REQ-XK-DIMENSIONS
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    fixtures: [synthetic/dimensions/valid-dimension-pair]
+    profile_pack: sec/efm-77/opco
+    receipts: [scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    allowed_edit_roots:
+      - crates/taxonomy-dimensions
+      - crates/validation-run
+      - crates/xbrl-contexts
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - xtask
+      - specs/features/taxonomy
+      - fixtures/synthetic/dimensions
+  SCN-XK-DIM-017:
+    ac_id: AC-XK-DIM-017
+    req_id: REQ-XK-DIMENSIONS
+    crates: [xbrlkit-taxonomy-types, xbrlkit-validation, xbrlkit-contexts, xbrlkit-bdd, xbrlkit-bdd-steps, xtask]
+    fixtures: [synthetic/dimensions/valid-dimension-pair]
+    profile_pack: sec/efm-77/opco
+    receipts: [scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    allowed_edit_roots:
+      - crates/taxonomy-dimensions
+      - crates/validation-run
       - crates/xbrl-contexts
       - crates/xbrlkit-bdd
       - crates/xbrlkit-bdd-steps
