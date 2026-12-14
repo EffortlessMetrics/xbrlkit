@@ -112,8 +112,16 @@ PARTIAL (commit: fixture-path security).
   new SCN-XK-WORKFLOW-007/AC-XK-WORKFLOW-005 scenario + sidecar + ledger
   + golden (67 scenarios); 5 unit tests incl. a real symlink-escape test.
 - #497/#498: DEFER (external activation prerequisites unverified).
-- Lane F merge candidates (#470, #406, #362-salvage, #364, #375, #355-done,
-  #356, #357, #353, #385, #397) and holds (#398, #403): pending.
+- Lane F merge candidates integrated: #470 single-quote ixhtml attrs
+  (+fixture variant proven by BDD), #406 fallible xbrl-stream tests +
+  malformed-XML test, #364 Errors docs, #375 panic-free context tests,
+  #353 LazyLock regex cache + behavior test, #385 corpus-fs read_to_string
+  centralization (bdd + feature-grid sites), #397 oracle receipt factory,
+  #357 streaming threshold cleanup + overflow tests, #362-salvage
+  (efm-rules 4 sites + new validation_findings BDD scenario, grid 68).
+- #356 numeric scientific notation: pending (own train).
+- #398 (Period unification): HOLD. #403 (selector centralization): HOLD
+  pending #389.
 
 ### Lane G — coverage tests + plans bulk triage
 

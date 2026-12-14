@@ -1774,6 +1774,7 @@ dependencies = [
  "anyhow",
  "walkdir",
  "xbrlkit-bdd-steps",
+ "xbrlkit-corpus-fs",
  "xbrlkit-receipt-types",
  "xbrlkit-scenario-contract",
 ]
@@ -1926,6 +1927,7 @@ dependencies = [
  "serde",
  "serde_yaml_ng",
  "walkdir",
+ "xbrlkit-corpus-fs",
  "xbrlkit-scenario-contract",
 ]
 

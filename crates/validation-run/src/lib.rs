@@ -218,15 +218,11 @@ pub fn validate_dimensions(
 ///
 /// # Arguments
 /// * `xbrl_xml` - The XBRL XML content
-/// * `size_threshold_mb` - Use streaming if file exceeds this size (default: 100)
 ///
 /// # Returns
 /// Vector of validation findings for missing context references.
 #[must_use]
-pub fn validate_context_completeness_streaming(
-    xbrl_xml: &str,
-    _size_threshold_mb: usize,
-) -> Vec<ValidationFinding> {
+pub fn validate_context_completeness_streaming(xbrl_xml: &str) -> Vec<ValidationFinding> {
     use std::collections::HashSet;
     use xbrl_stream::{FactHandler, StreamingContext, StreamingFact, XbrlStreamReader};
 
@@ -288,8 +284,39 @@ pub fn validate_context_completeness_streaming(
 /// Returns whether streaming parser should be used for given content size.
 ///
 /// Default threshold is 100MB to avoid excessive memory usage with DOM parsing.
+/// Overflow-safe: an unrepresentable threshold disables streaming instead of
+/// wrapping around to a tiny limit.
 #[must_use]
 pub fn should_use_streaming(content_size_bytes: usize, threshold_mb: Option<usize>) -> bool {
     let threshold = threshold_mb.unwrap_or(100);
-    content_size_bytes > threshold * 1024 * 1024
+    streaming_threshold_bytes(threshold).is_some_and(|limit| content_size_bytes > limit)
+}
+
+fn streaming_threshold_bytes(threshold_mb: usize) -> Option<usize> {
+    threshold_mb.checked_mul(1024)?.checked_mul(1024)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::streaming_threshold_bytes;
+
+    #[test]
+    fn streaming_threshold_converts_megabytes_to_bytes() {
+        assert_eq!(streaming_threshold_bytes(100), Some(100 * 1024 * 1024));
+        assert_eq!(streaming_threshold_bytes(0), Some(0));
+    }
+
+    #[test]
+    fn streaming_threshold_overflow_disables_instead_of_wrapping() {
+        assert_eq!(streaming_threshold_bytes(usize::MAX), None);
+    }
+
+    #[test]
+    fn should_use_streaming_respects_default_and_explicit_thresholds() {
+        assert!(super::should_use_streaming(101 * 1024 * 1024, None));
+        assert!(!super::should_use_streaming(100 * 1024 * 1024, None));
+        assert!(super::should_use_streaming(11 * 1024 * 1024, Some(10)));
+        assert!(!super::should_use_streaming(10 * 1024 * 1024, Some(10)));
+        assert!(!super::should_use_streaming(usize::MAX, Some(usize::MAX)));
+    }
 }

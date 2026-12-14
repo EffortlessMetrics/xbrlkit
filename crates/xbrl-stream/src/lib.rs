@@ -5,6 +5,7 @@
 //!
 //! # Example
 //! ```
+//! # fn main() -> anyhow::Result<()> {
 //! use xbrlkit_xbrl_stream::{XbrlStreamReader, StreamingFact, FactHandler};
 //! use std::io::Cursor;
 //!
@@ -27,8 +28,10 @@
 //!
 //! let handler = PrintHandler::default();
 //! let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
-//! let handler = reader.parse().expect("parse failed");
+//! let handler = reader.parse()?;
 //! assert_eq!(handler.facts.len(), 1);
+//! # Ok(())
+//! # }
 //! ```
 
 use quick_xml::Reader;
@@ -431,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_simple_fact() {
+    fn parses_simple_fact() -> anyhow::Result<()> {
         let xml = r#"<?xml version="1.0"?>
 <xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:us-gaap="http://fasb.org/us-gaap/2023">
     <us-gaap:Revenue contextRef="ctx-1" unitRef="usd" decimals="-3">12345000</us-gaap:Revenue>
@@ -440,7 +443,7 @@ mod tests {
 
         let handler = TestHandler::default();
         let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
-        let handler = reader.parse().expect("parse failed");
+        let handler = reader.parse()?;
 
         assert_eq!(handler.facts.len(), 1);
         let fact = &handler.facts[0];
@@ -449,10 +452,11 @@ mod tests {
         assert_eq!(fact.unit_ref, Some("usd".to_string()));
         assert_eq!(fact.decimals, Some("-3".to_string()));
         assert_eq!(fact.value, "12345000");
+        Ok(())
     }
 
     #[test]
-    fn parses_multiple_facts() {
+    fn parses_multiple_facts() -> anyhow::Result<()> {
         let xml = r#"<?xml version="1.0"?>
 <xbrl xmlns:us-gaap="http://fasb.org/us-gaap/2023">
     <us-gaap:Revenue contextRef="ctx-1" unitRef="usd">1000000</us-gaap:Revenue>
@@ -463,16 +467,17 @@ mod tests {
 
         let handler = TestHandler::default();
         let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
-        let handler = reader.parse().expect("parse failed");
+        let handler = reader.parse()?;
 
         assert_eq!(handler.facts.len(), 3);
         assert_eq!(handler.facts[0].concept, "us-gaap:Revenue");
         assert_eq!(handler.facts[1].concept, "us-gaap:Assets");
         assert_eq!(handler.facts[2].concept, "us-gaap:Liabilities");
+        Ok(())
     }
 
     #[test]
-    fn handles_empty_xbrl() {
+    fn handles_empty_xbrl() -> anyhow::Result<()> {
         let xml = r#"<?xml version="1.0"?>
 <xbrl xmlns="http://www.xbrl.org/2003/instance">
 </xbrl>
@@ -480,13 +485,14 @@ mod tests {
 
         let handler = TestHandler::default();
         let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
-        let handler = reader.parse().expect("parse failed");
+        let handler = reader.parse()?;
 
         assert!(handler.facts.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn parses_context_definition() {
+    fn parses_context_definition() -> anyhow::Result<()> {
         let xml = r#"<?xml version="1.0"?>
 <xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:xbrli="http://www.xbrl.org/2003/instance">
     <xbrli:context id="ctx-1">
@@ -502,14 +508,15 @@ mod tests {
 
         let handler = TestHandler::default();
         let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
-        let handler = reader.parse().expect("parse failed");
+        let handler = reader.parse()?;
 
         assert_eq!(handler.contexts.len(), 1);
         assert_eq!(handler.contexts[0].id, "ctx-1");
+        Ok(())
     }
 
     #[test]
-    fn parses_unit_definition() {
+    fn parses_unit_definition() -> anyhow::Result<()> {
         let xml = r#"<?xml version="1.0"?>
 <xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:xbrli="http://www.xbrl.org/2003/instance">
     <xbrli:unit id="usd">
@@ -520,14 +527,15 @@ mod tests {
 
         let handler = TestHandler::default();
         let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
-        let handler = reader.parse().expect("parse failed");
+        let handler = reader.parse()?;
 
         assert_eq!(handler.units.len(), 1);
         assert_eq!(handler.units[0].id, "usd");
+        Ok(())
     }
 
     #[test]
-    fn expands_predefined_entities_in_fact_text() {
+    fn expands_predefined_entities_in_fact_text() -> anyhow::Result<()> {
         let xml = r#"<?xml version="1.0"?>
 <xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:us-gaap="http://fasb.org/us-gaap/2023">
     <us-gaap:Name contextRef="ctx-1">AT&amp;T&lt;Corp&gt;&quot;Quoted&quot;&apos;A&apos;</us-gaap:Name>
@@ -536,14 +544,15 @@ mod tests {
 
         let handler = TestHandler::default();
         let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
-        let handler = reader.parse().expect("parse failed");
+        let handler = reader.parse()?;
 
         assert_eq!(handler.facts.len(), 1);
         assert_eq!(handler.facts[0].value, "AT&T<Corp>\"Quoted\"'A'");
+        Ok(())
     }
 
     #[test]
-    fn expands_numeric_character_references_in_fact_text() {
+    fn expands_numeric_character_references_in_fact_text() -> anyhow::Result<()> {
         let xml = r#"<?xml version="1.0"?>
 <xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:us-gaap="http://fasb.org/us-gaap/2023">
     <us-gaap:Code contextRef="ctx-1">A&#65;&#x42;</us-gaap:Code>
@@ -552,10 +561,11 @@ mod tests {
 
         let handler = TestHandler::default();
         let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
-        let handler = reader.parse().expect("parse failed");
+        let handler = reader.parse()?;
 
         assert_eq!(handler.facts.len(), 1);
         assert_eq!(handler.facts[0].value, "AAB");
+        Ok(())
     }
 
     #[test]
@@ -572,7 +582,7 @@ mod tests {
     }
 
     #[test]
-    fn expands_entities_in_attribute_values() {
+    fn expands_entities_in_attribute_values() -> anyhow::Result<()> {
         let xml = r#"<?xml version="1.0"?>
 <xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:us-gaap="http://fasb.org/us-gaap/2023">
     <us-gaap:Revenue contextRef="ctx-&amp;1" unitRef="usd" decimals="-3">12345000</us-gaap:Revenue>
@@ -581,15 +591,16 @@ mod tests {
 
         let handler = TestHandler::default();
         let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
-        let handler = reader.parse().expect("parse failed");
+        let handler = reader.parse()?;
 
         assert_eq!(handler.facts.len(), 1);
         assert_eq!(handler.facts[0].value, "12345000");
         assert_eq!(handler.facts[0].context_ref, "ctx-&1");
+        Ok(())
     }
 
     #[test]
-    fn reads_cdata_fact_content_literally() {
+    fn reads_cdata_fact_content_literally() -> anyhow::Result<()> {
         let xml = r#"<?xml version="1.0"?>
 <xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:us-gaap="http://fasb.org/us-gaap/2023">
     <us-gaap:Note contextRef="ctx-1"><![CDATA[a &amp; b]]></us-gaap:Note>
@@ -598,10 +609,28 @@ mod tests {
 
         let handler = TestHandler::default();
         let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
-        let handler = reader.parse().expect("parse failed");
+        let handler = reader.parse()?;
 
         assert_eq!(handler.facts.len(), 1);
         // CDATA sections are literal: no entity expansion applies.
         assert_eq!(handler.facts[0].value, "a &amp; b");
+        Ok(())
+    }
+
+    #[test]
+    fn reports_malformed_xml_as_a_parser_error() -> anyhow::Result<()> {
+        let xml = r#"<?xml version="1.0"?>
+<xbrl xmlns="http://www.xbrl.org/2003/instance">
+    <unclosed>
+</xbrl>
+"#;
+
+        let handler = TestHandler::default();
+        let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
+        match reader.parse() {
+            Err(StreamError::XmlError { .. }) => Ok(()),
+            Err(error) => anyhow::bail!("expected an XML parser error, got {error:?}"),
+            Ok(_) => anyhow::bail!("malformed XML unexpectedly parsed"),
+        }
     }
 }

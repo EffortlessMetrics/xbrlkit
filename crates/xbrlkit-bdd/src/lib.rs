@@ -93,8 +93,7 @@ fn parse_feature_scenarios(repo_root: &Path) -> anyhow::Result<Vec<ParsedScenari
 }
 
 fn parse_feature_file(path: &Path) -> anyhow::Result<Vec<ParsedScenario>> {
-    let content =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let content = corpus_fs::read_to_string(path)?;
     let mut feature_tags = Vec::<String>::new();
     let mut pending_tags = Vec::<String>::new();
     let mut scenarios = Vec::<ParsedScenario>::new();

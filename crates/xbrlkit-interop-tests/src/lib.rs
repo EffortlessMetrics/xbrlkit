@@ -1,8 +1,9 @@
 //! Interop test lane helpers.
 
-use receipt_types::{Receipt, RunResult};
+use receipt_types::Receipt;
+use receipt_types::oracle_comparison_receipt;
 
 #[must_use]
 pub fn interop_receipt(subject: &str) -> Receipt {
-    Receipt::new("oracle.compare", subject, RunResult::Warning)
+    oracle_comparison_receipt(subject)
 }

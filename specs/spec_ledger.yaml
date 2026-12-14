@@ -102,6 +102,15 @@ stories:
               - type: bdd
                 tag: "@AC-XK-WORKFLOW-005"
                 file: "specs/features/workflow/fixture_boundaries.feature"
+      - id: REQ-XK-VALIDATION-FINDINGS
+        title: Shared finding constructors preserve field mappings
+        acceptance_criteria:
+          - id: AC-XK-VALIDATION-FINDINGS-001
+            title: Construct findings with shared constructors
+            tests:
+              - type: bdd
+                tag: "@AC-XK-VALIDATION-FINDINGS-001"
+                file: "specs/features/foundation/validation_findings.feature"
       - id: REQ-XK-CLI
         title: Provide CLI commands for profile and report introspection
         acceptance_criteria:

@@ -17,6 +17,7 @@ walkdir.workspace = true
 scenario-contract.workspace = true
 receipt-types.workspace = true
 xbrlkit-bdd-steps.workspace = true
+corpus-fs.workspace = true
 
 [lints]
 workspace = true

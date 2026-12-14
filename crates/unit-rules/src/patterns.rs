@@ -2,6 +2,7 @@
 
 use regex::Regex;
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 /// Expected unit type for a concept
 #[derive(Debug, Clone, PartialEq)]
@@ -18,6 +19,40 @@ pub enum ExpectedUnitType {
     Custom(String),
 }
 
+/// Pre-compiled default patterns, built once and shared by all instances.
+/// An invalid literal is skipped instead of panicking at init; the
+/// compile-and-match test below fails the build if a default rule goes
+/// missing.
+static DEFAULT_PATTERNS: LazyLock<Vec<(Regex, ExpectedUnitType)>> = LazyLock::new(|| {
+    [
+        // Share-related concepts → Shares unit
+        (r"(?i).*shares.*", ExpectedUnitType::Shares),
+        // Per-share concepts → PerShare unit
+        (r"(?i).*pershare.*", ExpectedUnitType::PerShare),
+        (r"(?i).*per.*share.*", ExpectedUnitType::PerShare),
+        // Employee-related → Pure unit
+        (r"(?i).*employees.*", ExpectedUnitType::Pure),
+        // Percentage/ratio → Pure unit
+        (r"(?i).*percentage.*", ExpectedUnitType::Pure),
+        (r"(?i).*ratio.*", ExpectedUnitType::Pure),
+    ]
+    .into_iter()
+    .filter_map(|(pattern, unit)| Regex::new(pattern).ok().map(|regex| (regex, unit)))
+    .collect()
+});
+
+/// Pre-compiled monetary heuristics, shared like the defaults.
+static MONETARY_PATTERNS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+    [
+        r"(?i).*(revenue|sales|income|profit|loss|expense|cost|asset|liabilit).*",
+        r"(?i).*(cash|debt|equity|capital|dividend|payment|price).*",
+        r"(?i).*(balance|amount|value|gain|proceed).*",
+    ]
+    .into_iter()
+    .filter_map(|pattern| Regex::new(pattern).ok())
+    .collect()
+});
+
 /// Pattern-based concept matcher for unit type determination
 pub struct ConceptUnitPatterns {
     /// Explicit concept name → expected unit type
@@ -29,40 +64,9 @@ pub struct ConceptUnitPatterns {
 impl ConceptUnitPatterns {
     /// Create a new pattern matcher with default patterns
     pub fn new() -> Self {
-        let patterns = vec![
-            // Share-related concepts → Shares unit
-            (
-                Regex::new(r"(?i).*shares.*").unwrap(),
-                ExpectedUnitType::Shares,
-            ),
-            // Per-share concepts → PerShare unit
-            (
-                Regex::new(r"(?i).*pershare.*").unwrap(),
-                ExpectedUnitType::PerShare,
-            ),
-            (
-                Regex::new(r"(?i).*per.*share.*").unwrap(),
-                ExpectedUnitType::PerShare,
-            ),
-            // Employee-related → Pure unit
-            (
-                Regex::new(r"(?i).*employees.*").unwrap(),
-                ExpectedUnitType::Pure,
-            ),
-            // Percentage/ratio → Pure unit
-            (
-                Regex::new(r"(?i).*percentage.*").unwrap(),
-                ExpectedUnitType::Pure,
-            ),
-            (
-                Regex::new(r"(?i).*ratio.*").unwrap(),
-                ExpectedUnitType::Pure,
-            ),
-        ];
-
         Self {
             explicit: HashMap::new(),
-            patterns,
+            patterns: DEFAULT_PATTERNS.clone(),
         }
     }
 
@@ -104,14 +108,8 @@ impl ConceptUnitPatterns {
     /// This is a heuristic based on common naming patterns.
     /// For more accuracy, use explicit configuration or taxonomy type info.
     pub fn is_likely_monetary(&self, concept: &str) -> bool {
-        let monetary_patterns = [
-            r"(?i).*(revenue|sales|income|profit|loss|expense|cost|asset|liabilit).*",
-            r"(?i).*(cash|debt|equity|capital|dividend|payment|price).*",
-            r"(?i).*(balance|amount|value|gain|proceed).*",
-        ];
-
-        for pattern in &monetary_patterns {
-            if Regex::new(pattern).unwrap().is_match(concept) {
+        for regex in MONETARY_PATTERNS.iter() {
+            if regex.is_match(concept) {
                 // But exclude share-related concepts
                 if !concept.to_lowercase().contains("share") {
                     return true;
@@ -166,5 +164,59 @@ mod tests {
         assert!(patterns.is_likely_monetary("us-gaap:Revenue"));
         assert!(patterns.is_likely_monetary("us-gaap:Assets"));
         assert!(!patterns.is_likely_monetary("us-gaap:CommonStockSharesOutstanding"));
+    }
+
+    #[test]
+    fn test_all_cached_patterns_compile_and_match_expected_concepts() {
+        // Guards the fallible static init: a silently dropped literal would
+        // shrink these tables and remove a default rule.
+        assert_eq!(DEFAULT_PATTERNS.len(), 6);
+        assert_eq!(MONETARY_PATTERNS.len(), 3);
+
+        let patterns = ConceptUnitPatterns::new();
+        let default_match_cases = [
+            ("us-gaap:CommonStockSharesOutstanding", "us-gaap:Revenue"),
+            ("us-gaap:EarningsPerShare", "us-gaap:Revenue"),
+            ("us-gaap:PricePerCommonShare", "us-gaap:Revenue"),
+            ("us-gaap:NumberOfEmployees", "us-gaap:Revenue"),
+            ("us-gaap:PercentageOfAssets", "us-gaap:Revenue"),
+            ("us-gaap:DebtToEquityRatio", "us-gaap:Revenue"),
+        ];
+        for (index, ((regex, _), (positive, negative))) in
+            DEFAULT_PATTERNS.iter().zip(default_match_cases).enumerate()
+        {
+            assert!(
+                regex.is_match(positive),
+                "default pattern {index} did not match {positive}"
+            );
+            assert!(
+                !regex.is_match(negative),
+                "default pattern {index} unexpectedly matched {negative}"
+            );
+            assert!(
+                patterns.expected_type(positive).is_some(),
+                "default pattern {index} mapped {positive} to no unit"
+            );
+        }
+
+        let monetary_match_cases = [
+            ("us-gaap:Revenue", "us-gaap:Cash"),
+            ("us-gaap:Cash", "us-gaap:Balance"),
+            ("us-gaap:Balance", "us-gaap:Revenue"),
+        ];
+        for (index, (regex, (positive, negative))) in MONETARY_PATTERNS
+            .iter()
+            .zip(monetary_match_cases)
+            .enumerate()
+        {
+            assert!(
+                regex.is_match(positive),
+                "monetary pattern {index} did not match {positive}"
+            );
+            assert!(
+                !regex.is_match(negative),
+                "monetary pattern {index} unexpectedly matched {negative}"
+            );
+        }
     }
 }
