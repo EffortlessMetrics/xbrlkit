@@ -11,9 +11,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// Normalized context identifier.
+///
+/// XML `ID`/`IDREF` values (including XBRL `contextRef`) are case-sensitive,
+/// so `Ctx-A` and `ctx-a` are distinct contexts. Only the surrounding
+/// whitespace permitted by XML attribute-value normalization is removed.
 #[must_use]
 pub fn normalize_context_id(raw: &str) -> String {
-    raw.trim().to_ascii_lowercase()
+    raw.trim().to_string()
 }
 
 /// Entity identifier with scheme and value.
@@ -334,8 +338,10 @@ mod tests {
 
     #[test]
     fn test_normalize_context_id() {
-        assert_eq!(normalize_context_id("C-2024"), "c-2024");
-        assert_eq!(normalize_context_id("  Context1  "), "context1");
+        // XML IDs are case-sensitive; normalization only trims.
+        assert_eq!(normalize_context_id("C-2024"), "C-2024");
+        assert_eq!(normalize_context_id("  Context1  "), "Context1");
+        assert_ne!(normalize_context_id("Ctx-A"), normalize_context_id("ctx-a"));
     }
 
     #[test]
@@ -356,7 +362,35 @@ mod tests {
         set.insert(ctx);
         assert_eq!(set.len(), 1);
         assert!(set.get("ctx-1").is_some());
-        assert!(set.get("CTX-1").is_some()); // case insensitive
+        assert!(set.get("  ctx-1  ").is_some());
+        assert!(set.get("CTX-1").is_none(), "context IDs are case-sensitive");
+    }
+
+    #[test]
+    fn contexts_differing_only_by_case_stay_distinct() {
+        let xml = r#"
+            <xbrl xmlns="http://www.xbrl.org/2003/instance">
+                <context id="Ctx-A">
+                    <entity><identifier scheme="http://www.sec.gov/CIK">0000320193</identifier></entity>
+                    <period><instant>2024-12-31</instant></period>
+                </context>
+                <context id="ctx-a">
+                    <entity><identifier scheme="http://www.sec.gov/CIK">0000320194</identifier></entity>
+                    <period><instant>2024-12-31</instant></period>
+                </context>
+            </xbrl>
+        "#;
+
+        let set = parse_contexts(xml).expect("contexts parse");
+        assert_eq!(set.len(), 2, "case-distinct contexts must not collapse");
+        assert_eq!(
+            set.get("Ctx-A").map(|c| c.entity.value.as_str()),
+            Some("0000320193")
+        );
+        assert_eq!(
+            set.get("ctx-a").map(|c| c.entity.value.as_str()),
+            Some("0000320194")
+        );
     }
 
     #[test]

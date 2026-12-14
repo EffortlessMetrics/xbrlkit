@@ -9,7 +9,9 @@ use xbrl_report_types::{Fact, ValidationFinding};
 /// Validates that all facts reference existing contexts.
 ///
 /// For each fact, checks if the `context_ref` exists in the provided `ContextSet`.
-/// Context IDs are matched case-insensitively per XBRL 2.1 specification.
+/// Context IDs are matched exactly, as required for XML `ID`/`IDREF`: the
+/// XBRL 2.1 specification resolves `contextRef` against the context `id`, and
+/// XML identity is case-sensitive.
 ///
 /// # Arguments
 /// * `facts` - The facts to validate
@@ -27,7 +29,7 @@ pub fn validate_context_completeness(
     for fact in facts {
         let context_ref = &fact.context_ref;
 
-        // Check if context exists (case-insensitive lookup)
+        // Check if the referenced context exists (case-sensitive, trimmed).
         if contexts.get(context_ref).is_none() {
             findings.push(ValidationFinding::for_fact(
                 "SEC-CONTEXT-001",
@@ -122,13 +124,20 @@ mod tests {
     }
 
     #[test]
-    fn test_case_insensitive_matching() {
+    fn test_case_sensitive_matching() {
         let mut contexts = ContextSet::new();
-        contexts.insert(create_test_context("CTX-1")); // uppercase (normalized to lowercase)
+        contexts.insert(create_test_context("CTX-1"));
 
-        let facts = vec![create_test_fact("us-gaap:Revenue", "ctx-1")]; // lowercase
+        // Wrong-case reference must not resolve: XML IDs are case-sensitive.
+        let facts = vec![create_test_fact("us-gaap:Revenue", "ctx-1")];
         let findings = validate_context_completeness(&facts, &contexts);
 
+        assert_eq!(findings.len(), 1, "wrong-case reference must be flagged");
+        assert_eq!(findings[0].rule_id, "SEC-CONTEXT-001");
+
+        // The exact-case reference resolves.
+        let facts = vec![create_test_fact("us-gaap:Revenue", "CTX-1")];
+        let findings = validate_context_completeness(&facts, &contexts);
         assert!(findings.is_empty(), "expected empty: {findings:?}");
     }
 
@@ -173,7 +182,11 @@ mod tests {
         contexts.insert(create_test_context("ctx-1"));
 
         assert!(is_valid_context_ref("ctx-1", &contexts));
-        assert!(is_valid_context_ref("CTX-1", &contexts)); // case-insensitive
+        assert!(is_valid_context_ref("  ctx-1  ", &contexts)); // whitespace only
+        assert!(
+            !is_valid_context_ref("CTX-1", &contexts),
+            "context IDs are case-sensitive"
+        );
         assert!(!is_valid_context_ref("ctx-missing", &contexts));
     }
 

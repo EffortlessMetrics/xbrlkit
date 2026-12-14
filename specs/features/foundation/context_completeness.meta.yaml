@@ -32,7 +32,7 @@ scenarios:
     ac_id: AC-XK-CONTEXT-003
     req_id: REQ-XK-CONTEXT
     crates: [context-completeness, xbrl-contexts, xbrl-report-types, xbrlkit-bdd, xbrlkit-bdd-steps]
-    fixtures: [synthetic/contexts/case-insensitive-01]
+    fixtures: [synthetic/contexts/case-sensitive-01]
     receipts: [scenario.run.v1]
     suite: synthetic
     speed: fast

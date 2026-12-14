@@ -105,7 +105,7 @@
         "xbrlkit-bdd-steps"
       ],
       "fixtures": [
-        "synthetic/contexts/case-insensitive-01"
+        "synthetic/contexts/case-sensitive-01"
       ],
       "profile_pack": null,
       "receipts": [

@@ -162,6 +162,11 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
         let mut current_fact: Option<StreamingFactBuilder> = None;
         let mut current_context: Option<StreamingContextBuilder> = None;
         let mut current_unit: Option<StreamingUnitBuilder> = None;
+        // Payload capture for the context/unit sub-elements. Text events are
+        // accumulated here and assigned when the sub-element closes, so entity
+        // and CDATA splitting cannot lose fragments.
+        let mut context_field: Option<(ContextField, String)> = None;
+        let mut unit_measure: Option<String> = None;
         let mut depth = 0u32;
 
         loop {
@@ -173,6 +178,7 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
                         StreamError::StructureError("Invalid UTF-8 in tag name".into())
                     })?;
                     let name = name.to_string();
+                    let local = Self::local_name(&name);
 
                     depth += 1;
 
@@ -195,11 +201,40 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
                         });
                     }
 
+                    // Context payload sub-elements.
+                    if current_context.is_some() {
+                        match local {
+                            "identifier" => {
+                                if let Some(scheme) = Self::get_attr(&e, b"scheme")?
+                                    && let Some(ctx) = &mut current_context
+                                {
+                                    ctx.entity_scheme = Some(scheme);
+                                }
+                                context_field = Some((ContextField::Identifier, String::new()));
+                            }
+                            "instant" => {
+                                context_field = Some((ContextField::Instant, String::new()));
+                            }
+                            "startDate" => {
+                                context_field = Some((ContextField::StartDate, String::new()));
+                            }
+                            "endDate" => {
+                                context_field = Some((ContextField::EndDate, String::new()));
+                            }
+                            _ => {}
+                        }
+                    }
+
                     // Check for unit definition
                     if (name == "xbrli:unit" || name.ends_with(":unit"))
                         && let Some(id) = Self::get_attr(&e, b"id")?
                     {
                         current_unit = Some(StreamingUnitBuilder { id, measure: None });
+                    }
+
+                    // Unit measure sub-element.
+                    if current_unit.is_some() && local == "measure" {
+                        unit_measure = Some(String::new());
                     }
                 }
 
@@ -221,7 +256,7 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
                 }
 
                 Ok(Event::Text(e)) => {
-                    if let Some(fact) = &mut current_fact {
+                    if current_fact.is_some() || context_field.is_some() || unit_measure.is_some() {
                         let text = e.xml10_content().map_err(|_| {
                             StreamError::StructureError("Invalid text content".into())
                         })?;
@@ -231,7 +266,13 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
                         let text = quick_xml::escape::unescape(&text).map_err(|_| {
                             StreamError::StructureError("Invalid text content".into())
                         })?;
-                        fact.value.push_str(&text);
+                        if let Some(fact) = &mut current_fact {
+                            fact.value.push_str(&text);
+                        } else if let Some((_, buf)) = &mut context_field {
+                            buf.push_str(&text);
+                        } else if let Some(buf) = &mut unit_measure {
+                            buf.push_str(&text);
+                        }
                     }
                 }
 
@@ -261,8 +302,36 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
                         StreamError::StructureError("Invalid UTF-8 in end tag".into())
                     })?;
                     let name = name.to_string();
+                    let local = Self::local_name(&name);
 
                     depth = depth.saturating_sub(1);
+
+                    // Close a captured context payload sub-element.
+                    if let Some((field, buf)) = context_field.take() {
+                        if field.local_name() == local {
+                            let value = buf.trim().to_string();
+                            if let Some(ctx) = &mut current_context {
+                                match field {
+                                    ContextField::Identifier => ctx.entity_value = Some(value),
+                                    ContextField::Instant => ctx.period_instant = Some(value),
+                                    ContextField::StartDate => ctx.period_start = Some(value),
+                                    ContextField::EndDate => ctx.period_end = Some(value),
+                                }
+                            }
+                        } else {
+                            context_field = Some((field, buf));
+                        }
+                    }
+
+                    // Close a captured unit measure.
+                    if unit_measure.is_some() && local == "measure" {
+                        let value = unit_measure.take().unwrap_or_default().trim().to_string();
+                        if let Some(unit) = &mut current_unit
+                            && unit.measure.is_none()
+                        {
+                            unit.measure = Some(value);
+                        }
+                    }
 
                     // Finish fact if we're closing a fact element
                     if let Some(fact_builder) = current_fact.take() {
@@ -330,6 +399,11 @@ impl<R: BufRead, H: FactHandler> XbrlStreamReader<R, H> {
             }));
         }
         Ok(None)
+    }
+
+    /// Local part of a possibly-prefixed XML qualified name.
+    fn local_name(name: &str) -> &str {
+        name.rsplit(':').next().unwrap_or(name)
     }
 
     fn resolve_reference(e: &quick_xml::events::BytesRef<'_>) -> Result<String, StreamError> {
@@ -427,6 +501,25 @@ impl StreamingContextBuilder {
             entity_scheme: self.entity_scheme,
             entity_value: self.entity_value,
             period,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ContextField {
+    Identifier,
+    Instant,
+    StartDate,
+    EndDate,
+}
+
+impl ContextField {
+    fn local_name(self) -> &'static str {
+        match self {
+            Self::Identifier => "identifier",
+            Self::Instant => "instant",
+            Self::StartDate => "startDate",
+            Self::EndDate => "endDate",
         }
     }
 }
@@ -556,7 +649,48 @@ mod tests {
         let handler = reader.parse()?;
 
         assert_eq!(handler.contexts.len(), 1);
-        assert_eq!(handler.contexts[0].id, "ctx-1");
+        let context = &handler.contexts[0];
+        assert_eq!(context.id, "ctx-1");
+        assert_eq!(
+            context.entity_scheme.as_deref(),
+            Some("http://www.sec.gov/CIK")
+        );
+        assert_eq!(context.entity_value.as_deref(), Some("0000320193"));
+        assert_eq!(
+            context.period,
+            StreamingPeriod::Instant("2023-09-30".to_string())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn parses_duration_context_payload() -> anyhow::Result<()> {
+        let xml = r#"<?xml version="1.0"?>
+<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:xbrli="http://www.xbrl.org/2003/instance">
+    <xbrli:context id="ctx-D">
+        <xbrli:entity>
+            <xbrli:identifier scheme="http://www.sec.gov/CIK">0000320193</xbrli:identifier>
+        </xbrli:entity>
+        <xbrli:period>
+            <xbrli:startDate>2023-01-01</xbrli:startDate>
+            <xbrli:endDate>2023-12-31</xbrli:endDate>
+        </xbrli:period>
+    </xbrli:context>
+</xbrl>
+"#;
+
+        let handler = TestHandler::default();
+        let reader = XbrlStreamReader::new(Cursor::new(xml), handler);
+        let handler = reader.parse()?;
+
+        assert_eq!(handler.contexts.len(), 1);
+        assert_eq!(
+            handler.contexts[0].period,
+            StreamingPeriod::Duration {
+                start: "2023-01-01".to_string(),
+                end: "2023-12-31".to_string(),
+            }
+        );
         Ok(())
     }
 
@@ -576,6 +710,7 @@ mod tests {
 
         assert_eq!(handler.units.len(), 1);
         assert_eq!(handler.units[0].id, "usd");
+        assert_eq!(handler.units[0].measure.as_deref(), Some("iso4217:USD"));
         Ok(())
     }
 

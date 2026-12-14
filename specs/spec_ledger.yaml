@@ -136,7 +136,7 @@ stories:
                 tag: "@AC-XK-CONTEXT-002"
                 file: "specs/features/foundation/context_completeness.feature"
           - id: AC-XK-CONTEXT-003
-            title: Context ID matching is case-insensitive
+            title: Context ID matching is case-sensitive
             tests:
               - type: bdd
                 tag: "@AC-XK-CONTEXT-003"
