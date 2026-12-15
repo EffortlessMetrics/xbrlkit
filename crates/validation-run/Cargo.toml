@@ -25,6 +25,9 @@ xbrlkit-report-types.workspace = true
 xbrlkit-contexts.workspace = true
 xbrlkit-taxonomy-types.workspace = true
 xbrlkit-stream.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
 anyhow = "1.0"
 regex = { version = "1.10", optional = true }
 

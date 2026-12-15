@@ -13,7 +13,10 @@ path = "src/lib.rs"
 
 [dependencies]
 serde.workspace = true
+thiserror.workspace = true
+roxmltree = "0.20"
 xbrlkit-report-types.workspace = true
+xbrlkit-contexts.workspace = true
 
 [lints]
 workspace = true

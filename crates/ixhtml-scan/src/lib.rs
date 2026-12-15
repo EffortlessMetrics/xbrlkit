@@ -202,5 +202,13 @@ mod tests {
 }
 
 mod assemble;
+mod inline;
+mod numeric;
+mod transform;
 
 pub use assemble::assemble;
+pub use inline::{
+    InlineDocument, InlineFact, InlineParseError, Unit, UnitSet, parse_inline_document,
+};
+pub use numeric::{NumericError, normalize_numeric};
+pub use transform::transform_non_numeric;

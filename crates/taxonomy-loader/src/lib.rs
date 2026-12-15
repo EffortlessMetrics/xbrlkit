@@ -576,6 +576,20 @@ impl TaxonomyLoader {
         }
     }
 
+    /// Creates a loader that never opens a network connection and resolves
+    /// remote documents only from `path`.
+    ///
+    /// This is the acceptance shape: a pinned cache plus the offline policy,
+    /// so a run cannot silently depend on the network.
+    #[must_use]
+    pub fn offline_with_cache_dir(path: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            offline: true,
+            http_transport: None,
+            ..Self::with_cache_dir(path)
+        }
+    }
+
     /// Returns the URLs served from the local cache by this loader.
     #[must_use]
     pub fn cache_hits(&self) -> HashSet<String> {

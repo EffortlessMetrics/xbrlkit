@@ -16,8 +16,9 @@ use crate::dts::{build_dts, nonstandard_entry_points};
 use crate::duplicate::{DuplicateDisposition, classify};
 use crate::efm::{validate_inline_restrictions, validate_required_facts, validate_taxonomy_years};
 use crate::numeric::validate_negative_values;
+use std::collections::BTreeSet;
 use xbrlkit_contexts::{ContextSet, parse_contexts};
-use xbrlkit_inline::assemble;
+use xbrlkit_inline::{UnitSet, assemble};
 use xbrlkit_profiles::ProfilePack;
 use xbrlkit_receipts::{Receipt, RunResult};
 use xbrlkit_report_types::{CanonicalReport, Fact, ValidationFinding};
@@ -45,9 +46,10 @@ pub fn validate_html_members(members: &[(&str, &str)], profile: &ProfilePack) ->
             .extend(validate_inline_restrictions(member, html, profile));
     }
     // Validate required facts after assembly
-    report
-        .findings
-        .extend(validate_required_facts(&report.facts, profile));
+    report.findings.extend(validate_required_facts(
+        &report.facts,
+        profile,
+    ));
     // Validate negative values where prohibited
     let prohibited_concepts = profile
         .numeric_rules
@@ -309,28 +311,150 @@ fn streaming_threshold_bytes(threshold_mb: usize) -> Option<usize> {
     threshold_mb.checked_mul(1024)?.checked_mul(1024)
 }
 
+/// Everything the integrated filing run needs.
+///
+/// The contract is explicit on purpose: facts alone are not a filing, and a
+/// report without contexts, units, the inline member sources and the profile
+/// cannot be validated. Callers either supply all of it or get an explicit
+/// unsupported-input error before this function is reached.
+pub struct FilingRunInput<'a> {
+    /// Assembled report; incoming findings are preserved.
+    pub report: &'a CanonicalReport,
+    pub contexts: &'a ContextSet,
+    pub units: &'a UnitSet,
+    pub taxonomy: &'a DimensionTaxonomy,
+    pub profile: &'a ProfilePack,
+    /// Inline member sources, used for profile inline restrictions.
+    pub members: &'a [(&'a str, &'a str)],
+}
+
 /// Run every supported validation for a filing in one explicit operation.
 ///
-/// This connects context completeness, dimensional validation, numeric
-/// precision, required facts, inline restrictions and duplicate
-/// classification instead of leaving them as separate entry points.
+/// Pipeline: inline restrictions on the real members, unit resolution,
+/// context completeness, dimensional verification, numeric precision,
+/// prohibited negative values, required facts, duplicate classification.
+/// The receipt is finalized exactly once, after every finding is present.
 #[must_use]
-pub fn validate_filing(
-    report: &CanonicalReport,
-    contexts: &ContextSet,
-    taxonomy: &DimensionTaxonomy,
-    profile: &ProfilePack,
-) -> ValidationRun {
-    let mut run = validate_html_members(&[], profile);
-    let mut findings = Vec::new();
-    findings.extend(validate_context_completeness(&report.facts, contexts));
-    findings.extend(validate_dimensions(&report.facts, contexts, taxonomy));
-    findings.extend(numeric::validate_decimal_precision(&report.facts));
-    findings.extend(validate_negative_values(&report.facts, &[]));
-    findings.extend(validate_required_facts(&report.facts, profile));
-    let _ = classify(report);
-    run.report.findings = findings;
+pub fn validate_filing(input: &FilingRunInput<'_>) -> ValidationRun {
+    let mut report = input.report.clone();
+
+    for (member, html) in input.members {
+        report
+            .findings
+            .extend(validate_inline_restrictions(member, html, input.profile));
+    }
+    report
+        .findings
+        .extend(validate_unit_references(&report.facts, input.units));
+    report
+        .findings
+        .extend(validate_context_completeness(&report.facts, input.contexts));
+
+    if input.taxonomy.dimensions.is_empty() && input.taxonomy.concept_hypercubes.is_empty() {
+        report.findings.push(ValidationFinding::new(
+            "XBRL.TAXONOMY.NOT_RESOLVED",
+            "warning",
+            "No dimension taxonomy was resolved; dimensional checks were not run",
+        ));
+    } else {
+        let (verified, unverified) = partition_dimension_findings(validate_dimensions(
+            &report.facts,
+            input.contexts,
+            input.taxonomy,
+        ));
+        report.findings.extend(verified);
+        if !unverified.is_empty() {
+            report.findings.push(ValidationFinding::new(
+                "XBRL.DIMENSION.UNVERIFIED",
+                "info",
+                format!(
+                    "{} dimension(s) could not be verified because the resolved taxonomy does not define their domain: {}",
+                    unverified.len(),
+                    unverified.into_iter().collect::<Vec<_>>().join(", ")
+                ),
+            ));
+        }
+    }
+
+    report
+        .findings
+        .extend(numeric::validate_decimal_precision(&report.facts));
+
+    let prohibited_concepts = input
+        .profile
+        .numeric_rules
+        .as_ref()
+        .map_or_else(Vec::new, |rules| {
+            rules.negative_value_rules.prohibited_concepts.clone()
+        });
+    report.findings.extend(validate_negative_values(
+        &report.facts,
+        &prohibited_concepts,
+    ));
+    report.findings.extend(validate_required_facts(
+        &report.facts,
+        input.profile,
+        ));
+
+    let subject = format!(
+        "{} facts in {} member(s)",
+        report.facts.len(),
+        report.members.len()
+    );
+    let mut run = finalize_validation(report, subject);
+    let profile_digest = {
+        use sha2::Digest as _;
+        let serialized = serde_json::to_string(input.profile).unwrap_or_default();
+        format!("{:x}", sha2::Sha256::digest(serialized.as_bytes()))
+    };
+    run.receipt
+        .notes
+        .push(format!("profile: {} {}", input.profile.id, profile_digest));
     run
+}
+
+/// Splits dimension findings into verified results and taxonomy gaps.
+///
+/// `XBRL.DIMENSION.UNKNOWN` and `XBRL.DIMENSION.NO_DOMAIN` mean the resolved
+/// taxonomy cannot decide the pair, not that the filing is wrong: the loader
+/// only sees the linkbases it could resolve. They are collapsed into one
+/// explicit "unverified" informational finding instead of being reported as
+/// filing errors or silently dropped.
+fn partition_dimension_findings(
+    findings: Vec<ValidationFinding>,
+) -> (Vec<ValidationFinding>, BTreeSet<String>) {
+    let mut verified = Vec::new();
+    let mut unverified = BTreeSet::new();
+    for finding in findings {
+        match finding.rule_id.as_str() {
+            "XBRL.DIMENSION.UNKNOWN" | "XBRL.DIMENSION.NO_DOMAIN" => {
+                if let Some(dimension) = finding.member {
+                    unverified.insert(dimension);
+                }
+            }
+            _ => verified.push(finding),
+        }
+    }
+    (verified, unverified)
+}
+
+/// Checks that every `unitRef` resolves to a declared unit.
+#[must_use]
+pub fn validate_unit_references(facts: &[Fact], units: &UnitSet) -> Vec<ValidationFinding> {
+    facts
+        .iter()
+        .filter_map(|fact| {
+            let unit_ref = fact.unit_ref.as_deref()?;
+            units.get(unit_ref).is_none().then(|| {
+                ValidationFinding::for_fact(
+                    "XBRL.UNIT.UNDEFINED",
+                    "error",
+                    fact,
+                    format!("Fact references undefined unit '{unit_ref}'"),
+                )
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
