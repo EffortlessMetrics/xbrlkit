@@ -15,15 +15,16 @@ primary:
   units: 9
   hidden_facts: 58
 expected:
-  receipt_result: error
-  exit_code: 1
+  receipt_result: warning
+  exit_code: 0
   findings:
-    - rule: XBRL.INLINE.INVALID_NUMERIC
-      severity: error
-    - rule: SEC.REQUIRED_FACT.DEI_DOCUMENTTYPE
-      severity: error
+    - rule: XBRL.INLINE.UNTRANSFORMED_FORMAT
+      severity: warning
+    - rule: XBRL.DIMENSION.UNVERIFIED
+      severity: info
+    - rule: XBRL.DUPLICATE_FACT.CONSISTENT
+      severity: info
 notes: >
-  v77-era filing (DEI 2025). All 14 required facts are present (no
-  SEC.REQUIRED_FACT.* findings). 28 XBRL.INLINE.INVALID_NUMERIC errors come
-  from unimplemented numeric transforms ("no" -> 0). Receipt is error/1.
-  Profile digest: be4493c6f0cf42ee3be7f3f7a55438cac20f8f686a063c5039a0f1ee281a227a.
+  v77-era filing (DEI 2025). All 14 required facts present. Receipt is
+  warning/0: untransformed SEC name transforms + unverified dimensions +
+  consistent duplicates. Profile digest: be4493c6f0cf42ee3be7f3f7a55438cac20f8f686a063c5039a0f1ee281a227a.

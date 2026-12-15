@@ -100,8 +100,9 @@ pub fn normalize_numeric(
 /// billion scale words, so `twenty-one` and `one hundred` normalize the same
 /// way as their digit forms.
 fn number_words(text: &str) -> Option<i128> {
-    const UNITS: [(&str, i128); 20] = [
+    const UNITS: [(&str, i128); 21] = [
         ("zero", 0),
+        ("no", 0),
         ("one", 1),
         ("two", 2),
         ("three", 3),

@@ -210,14 +210,34 @@ fn pinned_filing_validates_from_a_copied_corpus() {
     let bytes = fs::read(corpus.submission(&manifest)).expect("read submission");
     assert_eq!(bytes.len() as u64, manifest.submission.bytes);
     assert_eq!(hex(Sha256::digest(&bytes)), manifest.submission.sha256);
-
     // Pinned taxonomy cache: every dependency is present with the recorded
     // content digest, so an offline run cannot silently use a different set.
-    let cache_digest = cache_manifest_digest(&corpus.path().join("taxonomy-cache"));
-    assert_eq!(
-        cache_digest,
-        "3b0a2c9381957ab16b1dff1fbfdeb573d9ae02527c70f3f173037ed8eeed6f18"
+    // The expected digest comes from corpus.lock (single source of truth),
+    // not a duplicated literal.
+    let lock: serde_yaml::Value = serde_yaml::from_str(include_str!("../../../corpus/corpus.lock"))
+        .expect("corpus.lock parses");
+    let mut expected_cache_digest = String::new();
+    if let Some(packs) = lock["packs"].as_sequence() {
+        for pack in packs {
+            if pack["id"].as_str() == Some("sec-public/77d-260217")
+                && let Some(artifacts) = pack["artifacts"].as_sequence()
+            {
+                for artifact in artifacts {
+                    if artifact["path"].as_str() == Some("corpus/sec/aapl-10-k-2026/taxonomy-cache")
+                        && let Some(v) = artifact["manifest_sha256"].as_str()
+                    {
+                        expected_cache_digest = v.to_string();
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        !expected_cache_digest.is_empty(),
+        "cache digest missing from corpus.lock"
     );
+    let cache_digest = cache_manifest_digest(&corpus.path().join("taxonomy-cache"));
+    assert_eq!(cache_digest, expected_cache_digest);
     assert_eq!(
         fs::read_dir(corpus.path().join("taxonomy-cache"))
             .expect("read cache")
