@@ -1,6 +1,64 @@
 version: 1
+# Corpus packs available to acceptance runs.
+#
+# `status: pinned` means every artifact is present in this repository with a
+# recorded digest, and acceptance can read it with no network and no checkout.
+# Retrieval is a separate, deliberate step: nothing here is downloaded at test
+# time.
 packs:
   - id: sec-public/77d-260217
-    status: planned
+    status: pinned
+    description: >-
+      One complete, unmodified SEC EDGAR 10-K submission with the company
+      taxonomy and linkbases it contains, plus the offline DTS cache needed to
+      resolve the taxonomy without network access.
+    manifest: corpus/manifests/sec-aapl-10-k-2026.yaml
+    root: corpus/sec/aapl-10-k-2026
+    artifacts:
+      - path: corpus/sec/aapl-10-k-2026/0000320193-26-000026.txt
+        bytes: 10902198
+        sha256: edd39e7620e992bf51f3a8e82e383cc3d2faf931bdebf41b2d22dd50b872d380
+      - path: corpus/sec/aapl-10-k-2026/taxonomy-cache
+        files: 19
+        bytes: 5694232
+        # SHA-256 over the sorted "<file> <sha256>\n" listing of the cache.
+        manifest_sha256: 3b0a2c9381957ab16b1dff1fbfdeb573d9ae02527c70f3f173037ed8eeed6f18
+    acceptance: offline
+
+  - id: sec-public/boot-barn-v77
+    status: pinned
+    description: >-
+      A v77-era SEC EDGAR 10-K (Boot Barn Holdings, filed 2026-05-14, period
+      2026-03-28) used as an additional offline qualification fixture. Its DEI
+      namespace is 2025, so the shipped v77 profile accepts it for required
+      facts; extraction surfaces 28 unimplemented numeric transforms as
+      XBRL.INLINE.INVALID_NUMERIC errors (documented, not a gate).
+    manifest: corpus/manifests/sec-boot-barn-10-k-2026.yaml
+    root: corpus/sec/boot-barn-10-k-2026
+    artifacts:
+      - path: corpus/sec/boot-barn-10-k-2026/0001104659-26-061346.txt
+        bytes: 11201689
+        sha256: c045d7d1ddfcf71907b492c0e09fc619237b55508fca1510ceb76477096cb2c7
+      - path: corpus/sec/boot-barn-10-k-2026/taxonomy-cache
+        files: 24
+        bytes: 6170878
+        manifest_sha256: 4c7fb7b086b8957cd30b463de07a4a2b932583e8e79324b5b9aa64a6c61e2fe8
+    acceptance: offline
+
   - id: inline-xbrl/1.1
-    status: planned
+    status: pinned
+    description: >-
+      Real Inline XBRL 1.1 (ix-2013 namespace) specimen: the primary inline
+      member of the pinned submission, including 1,242 facts, 181 contexts,
+      7 units, 1 hidden section, 38 continuations and 1 exclude element. The
+      inline test suite published by xbrl.org is not vendored because
+      acceptance must not touch the network; this specimen exercises the same
+      parser surface against a document that was actually filed.
+    root: corpus/sec/aapl-10-k-2026
+    artifacts:
+      - path: corpus/sec/aapl-10-k-2026/0000320193-26-000026.txt
+        member: aapl-20260926.htm
+        namespace: http://www.xbrl.org/2013/inlineXBRL
+        payload_bytes: 1650002
+        payload_sha256: 13c3d5a46a897d1249f38987bdf300232d0fca9eb273d79dae5af64b6987e5b1
+    acceptance: offline

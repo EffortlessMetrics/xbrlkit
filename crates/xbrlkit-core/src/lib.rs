@@ -9,16 +9,23 @@ mod diff;
 mod edgar;
 mod export;
 mod oim;
+mod submission;
 
 pub use diff::diff_reports;
 pub use edgar::{
     Attachment, Document, FilingIdentity, FilingLoadError, FilingManifest, load_from_submission,
+    strip_xbrl_transport_wrapper,
 };
 pub use export::{export_json, export_json_to};
 pub use oim::to_json_value;
+pub use submission::{SubmissionAssembly, assemble_submission};
 
 pub use xbrlkit_contexts::{
     Context, ContextSet, DimensionMember, DimensionalContainer, EntityIdentifier, Period,
+};
+pub use xbrlkit_inline::{
+    InlineDocument, InlineFact, InlineParseError, Unit, UnitSet, normalize_numeric,
+    parse_inline_document,
 };
 pub use xbrlkit_profiles::*;
 pub use xbrlkit_receipts::*;

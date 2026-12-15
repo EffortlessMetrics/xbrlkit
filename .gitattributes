@@ -1,1 +1,5 @@
 * text=auto eol=lf
+*.taxonomy binary
+*.txt binary
+*.xml binary
+*.xsd binary

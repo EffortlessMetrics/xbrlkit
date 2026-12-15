@@ -26,6 +26,35 @@ pub struct Document {
     pub filename: String,
     pub description: Option<String>,
     pub is_primary: bool,
+    /// Raw `<TEXT>` payload. Retained for processing but never part of the
+    /// serialized manifest: a manifest is an index, not a copy of the filing.
+    #[serde(skip)]
+    pub text: Option<String>,
+}
+
+impl Document {
+    /// The `<TEXT>` payload with the SEC `<XBRL>` transport wrapper removed.
+    ///
+    /// SEC wraps XBRL documents inside `<TEXT>` in a `<XBRL>` element that is
+    /// not part of the filed document. Leaving it in place makes the payload
+    /// non-well-formed XML because the XML declaration is no longer first.
+    #[must_use]
+    pub fn content(&self) -> Option<&str> {
+        self.text.as_deref().map(strip_xbrl_transport_wrapper)
+    }
+}
+
+/// Removes the `<XBRL>...</XBRL>` transport wrapper used inside `<TEXT>`.
+#[must_use]
+pub fn strip_xbrl_transport_wrapper(input: &str) -> &str {
+    let body = input.trim_start_matches('\u{feff}').trim_start();
+    let Some(rest) = body.strip_prefix("<XBRL>") else {
+        return body;
+    };
+    let rest = rest.trim_start();
+    let end = rest.trim_end();
+    end.strip_suffix("</XBRL>")
+        .map_or(rest, |inner| inner.trim_end())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -37,34 +66,70 @@ pub struct FilingManifest {
     pub primary_document: Option<String>,
 }
 
+impl FilingManifest {
+    /// The document selected as the primary (inline) member, if any.
+    #[must_use]
+    pub fn primary(&self) -> Option<&Document> {
+        self.primary_document.as_deref().and_then(|name| {
+            self.documents
+                .iter()
+                .find(|document| document.filename == name)
+        })
+    }
+
+    /// A document by file name.
+    #[must_use]
+    pub fn document(&self, filename: &str) -> Option<&Document> {
+        self.documents
+            .iter()
+            .find(|document| document.filename == filename)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum FilingLoadError {
     #[error("missing required field: {0}")]
     Missing(String),
     #[error("malformed submission: {0}")]
     Malformed(String),
+    #[error("unsupported input: {0}")]
+    Unsupported(String),
 }
-pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
-    let header = |key: &str| {
-        input.lines().find_map(|line| {
-            let trimmed = line.trim();
-            let trimmed = trimmed
-                .strip_prefix("<SEC-HEADER>")
-                .unwrap_or(trimmed)
-                .trim();
-            let value = trimmed.strip_prefix(key)?.trim();
-            (!value.is_empty()).then(|| value.to_string())
-        })
-    };
 
-    let accession = header("ACCESSION NUMBER: ")
+/// Splits a header line into value after `key`.
+///
+/// Real submissions separate the key from the value with tabs; hand-built
+/// fixtures use spaces. Both are accepted, and the key prefix is matched
+/// without a trailing space so a tab or multiple spaces do not defeat it.
+fn header_value(input: &str, keys: &[&str]) -> Option<String> {
+    for line in input.lines() {
+        let trimmed = line.trim();
+        let trimmed = trimmed
+            .strip_prefix("<SEC-HEADER>")
+            .unwrap_or(trimmed)
+            .trim_start_matches('\u{feff}')
+            .trim();
+        for key in keys {
+            if let Some(rest) = trimmed.strip_prefix(key) {
+                let value = rest.trim_start_matches([':', ' ', '\t']).trim();
+                if !value.is_empty() {
+                    return Some(value.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
+    let accession = header_value(input, &["ACCESSION NUMBER:"])
         .ok_or_else(|| FilingLoadError::Missing("accession number".to_string()))?;
-    let cik = header("CENTRAL INDEX KEY: ");
-    let company_name = header("COMPANY CONFORMED NAME: ");
-    let form = header("CONFORMED SUBMISSION TYPE: ");
-    let period_of_report = header("CONFORMED PERIOD OF REPORT: ");
-    let public_document_count =
-        header("PUBLIC DOCUMENT COUNT: ").and_then(|value| value.parse::<u32>().ok());
+    let cik = header_value(input, &["CENTRAL INDEX KEY:"]);
+    let company_name = header_value(input, &["COMPANY CONFORMED NAME:"]);
+    let form = header_value(input, &["CONFORMED SUBMISSION TYPE:", "FORM TYPE:"]);
+    let period_of_report = header_value(input, &["CONFORMED PERIOD OF REPORT:"]);
+    let public_document_count = header_value(input, &["PUBLIC DOCUMENT COUNT:"])
+        .and_then(|value| value.parse::<u32>().ok());
 
     Ok(FilingIdentity {
         accession,
@@ -76,34 +141,54 @@ pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
     })
 }
 
+fn find_ci(haystack: &str, needle: &str) -> Option<usize> {
+    haystack
+        .to_ascii_lowercase()
+        .find(&needle.to_ascii_lowercase())
+}
+
+fn strip_leading_line_break(value: &str) -> &str {
+    value
+        .strip_prefix("\r\n")
+        .or_else(|| value.strip_prefix('\n'))
+        .unwrap_or(value)
+}
+
+/// Parses `<DOCUMENT>` blocks from an SGML submission.
+///
+/// Field tags are read only from the block header (before `<TEXT>`) so
+/// document bodies that happen to contain `<TYPE>` or `<FILENAME>` text do not
+/// corrupt the index. The `<TEXT>` payload is retained on the document.
 #[must_use]
 pub fn parse_documents(input: &str) -> Vec<Document> {
     let mut documents = Vec::new();
-    let mut current: Option<Document> = None;
-    for line in input.lines() {
-        let trimmed = line.trim();
-        if trimmed.eq_ignore_ascii_case("<DOCUMENT>") || trimmed.eq_ignore_ascii_case("DOCUMENT:") {
-            if let Some(document) = current.take() {
-                documents.push(document);
-            }
-            current = Some(Document {
-                sequence: None,
-                kind: String::new(),
-                filename: String::new(),
-                description: None,
-                is_primary: false,
-            });
-            continue;
-        }
-        if trimmed.eq_ignore_ascii_case("</DOCUMENT>") {
-            if let Some(document) = current.take()
-                && !document.filename.is_empty()
-            {
-                documents.push(document);
-            }
-            continue;
-        }
-        if let Some(document) = current.as_mut() {
+    let mut rest = input;
+    while let Some(start) = find_ci(rest, "<DOCUMENT>") {
+        let after = &rest[start + "<DOCUMENT>".len()..];
+        let Some(end) = find_ci(after, "</DOCUMENT>") else {
+            break;
+        };
+        let block = &after[..end];
+        rest = &after[end + "</DOCUMENT>".len()..];
+
+        let (meta, text) = if let Some(text_start) = find_ci(block, "<TEXT>") {
+            let payload_start = text_start + "<TEXT>".len();
+            let payload_end = find_ci(&block[payload_start..], "</TEXT>")
+                .map_or(block.len(), |offset| payload_start + offset);
+            (
+                &block[..text_start],
+                Some(strip_leading_line_break(&block[payload_start..payload_end]).to_string()),
+            )
+        } else {
+            (block, None)
+        };
+
+        let mut document = Document {
+            text,
+            ..Document::default()
+        };
+        for line in meta.lines() {
+            let trimmed = line.trim();
             if let Some(value) = trimmed
                 .strip_prefix("<TYPE>")
                 .or_else(|| trimmed.strip_prefix("TYPE:"))
@@ -126,18 +211,43 @@ pub fn parse_documents(input: &str) -> Vec<Document> {
                 document.description = Some(value.trim().to_string());
             }
         }
-    }
-    if let Some(document) = current.take() {
-        documents.push(document);
+        if !document.filename.is_empty() {
+            documents.push(document);
+        }
     }
     documents
 }
 
+/// Loads a filing manifest from a complete SGML submission.
+///
+/// # Errors
+/// Returns an error when the header cannot be parsed, when no documents are
+/// present, or when the declared `PUBLIC DOCUMENT COUNT` disagrees with the
+/// documents actually loaded.
 pub fn load_from_submission(
     input: &str,
 ) -> Result<(FilingManifest, xbrlkit_receipts::Receipt), FilingLoadError> {
+    if !input.contains("<SEC-DOCUMENT>") && !input.contains("<SEC-HEADER>") {
+        return Err(FilingLoadError::Unsupported(
+            "expected a complete SEC submission containing <SEC-HEADER> and <DOCUMENT> blocks"
+                .to_string(),
+        ));
+    }
     let filing = parse_identity(input)?;
     let mut documents = parse_documents(input);
+    if documents.is_empty() {
+        return Err(FilingLoadError::Malformed(
+            "no complete <DOCUMENT> entries".to_string(),
+        ));
+    }
+    if let Some(declared) = filing.public_document_count {
+        let loaded = u32::try_from(documents.len()).unwrap_or(u32::MAX);
+        if declared != loaded {
+            return Err(FilingLoadError::Malformed(format!(
+                "declared PUBLIC DOCUMENT COUNT {declared} but loaded {loaded} document(s)"
+            )));
+        }
+    }
     let form = filing.form.clone();
     for document in &mut documents {
         document.is_primary = match (document.sequence, form.as_deref()) {
@@ -145,11 +255,6 @@ pub fn load_from_submission(
             (_, Some(form)) if document.kind.eq_ignore_ascii_case(form) => true,
             _ => false,
         };
-    }
-    if documents.is_empty() && input.contains("DOCUMENT:") {
-        return Err(FilingLoadError::Malformed(
-            "no complete document entries".to_string(),
-        ));
     }
     let _attachments: Vec<Attachment> = documents
         .iter()
@@ -174,4 +279,93 @@ pub fn load_from_submission(
         xbrlkit_receipts::RunResult::Success,
     );
     Ok((manifest, receipt))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FilingLoadError, load_from_submission, parse_documents, parse_identity};
+
+    const TABBED: &str = "<SEC-DOCUMENT>0000320193-26-000026.txt : 20261103\n\
+<SEC-HEADER>0000320193-26-000026.hdr.sgml : 20261103\n\
+<ACCEPTANCE-DATETIME>20261103080515\n\
+ACCESSION NUMBER:\t\t0000320193-26-000026\n\
+CONFORMED SUBMISSION TYPE:\t10-K\n\
+PUBLIC DOCUMENT COUNT:\t\t2\n\
+CONFORMED PERIOD OF REPORT:\t20260926\n\
+FILED AS OF DATE:\t\t20261103\n\
+\n\
+FILER:\n\
+\tCOMPANY DATA:\t\n\
+\t\tCOMPANY CONFORMED NAME:\t\t\tApple Inc.\n\
+\t\tCENTRAL INDEX KEY:\t\t\t0000320193\n\
+</SEC-HEADER>\n\
+<DOCUMENT>\n\
+<TYPE>10-K\n\
+<SEQUENCE>1\n\
+<FILENAME>aapl.htm\n\
+<TEXT>\n\
+<html><body><TYPE>not-a-document-tag</TYPE></body></html>\n\
+</TEXT>\n\
+</DOCUMENT>\n\
+<DOCUMENT>\n\
+<TYPE>EX-21.1\n\
+<SEQUENCE>2\n\
+<FILENAME>ex21.htm\n\
+<DESCRIPTION>Subsidiaries\n\
+<TEXT>\n\
+<table></table>\n\
+</TEXT>\n\
+</DOCUMENT>\n";
+
+    #[test]
+    fn parses_tab_separated_header_fields() {
+        let identity = parse_identity(TABBED).expect("identity");
+        assert_eq!(identity.accession, "0000320193-26-000026");
+        assert_eq!(identity.form.as_deref(), Some("10-K"));
+        assert_eq!(identity.cik.as_deref(), Some("0000320193"));
+        assert_eq!(identity.company_name.as_deref(), Some("Apple Inc."));
+        assert_eq!(identity.period_of_report.as_deref(), Some("20260926"));
+        assert_eq!(identity.public_document_count, Some(2));
+    }
+
+    #[test]
+    fn retains_text_payloads_and_ignores_tags_inside_bodies() {
+        let documents = parse_documents(TABBED);
+        assert_eq!(documents.len(), 2);
+        assert_eq!(documents[0].filename, "aapl.htm");
+        assert_eq!(documents[0].kind, "10-K");
+        assert!(
+            documents[0]
+                .text
+                .as_deref()
+                .is_some_and(|text| text.contains("not-a-document-tag"))
+        );
+        assert_eq!(documents[1].description.as_deref(), Some("Subsidiaries"));
+        assert_eq!(documents[1].text.as_deref(), Some("<table></table>\n"));
+    }
+
+    #[test]
+    fn rejects_document_count_mismatch() {
+        let tampered = TABBED.replace("PUBLIC DOCUMENT COUNT:\t\t2", "PUBLIC DOCUMENT COUNT:\t\t7");
+        assert!(tampered.contains("PUBLIC DOCUMENT COUNT:\t\t7"));
+        let error = load_from_submission(&tampered).expect_err("count mismatch");
+        assert!(matches!(error, FilingLoadError::Malformed(ref message) if message.contains('7')));
+    }
+
+    #[test]
+    fn rejects_prebuilt_report_json_as_unsupported() {
+        let error = load_from_submission("{\"members\":[],\"facts\":[]}").expect_err("unsupported");
+        assert!(matches!(error, FilingLoadError::Unsupported(_)));
+    }
+
+    #[test]
+    fn selects_the_primary_document_by_form() {
+        let (manifest, _) = load_from_submission(TABBED).expect("manifest");
+        assert_eq!(manifest.primary_document.as_deref(), Some("aapl.htm"));
+        assert_eq!(
+            manifest.primary().map(|document| document.kind.as_str()),
+            Some("10-K")
+        );
+        assert!(manifest.document("ex21.htm").is_some());
+    }
 }

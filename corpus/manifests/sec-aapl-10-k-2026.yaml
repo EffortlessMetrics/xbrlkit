@@ -1,0 +1,159 @@
+# Pinned SEC 10-K corpus pack: sec-public/77d-260217
+#
+# One unmodified SEC EDGAR submission is the whole pack: the complete
+# submission file (all <DOCUMENT> blocks, not the index-header HTML), the
+# company taxonomy/linkbases it contains, and the offline taxonomy cache that
+# lets `validate-filing` resolve the DTS without network access.
+#
+# The expected values below were checked independently of xbrlkit against the
+# SEC's own rendered financial statements (R1 cover, R3 income statement,
+# R4 balance sheet) served with the filing. They are the acceptance facts; the
+# test in crates/xbrlkit-cli/tests/filing_acceptance.rs asserts the CLI report
+# matches them exactly.
+#
+# Retrieval is a separate step from acceptance: acceptance reads only the files
+# pinned here and must pass with no network and no checkout.
+
+pack: sec-public/77d-260217
+accession: "0000320193-26-000026"
+cik: "0000320193"
+registrant: Apple Inc.
+form: 10-K
+fiscal_year_end: "2026-09-26"
+
+submission:
+  path: corpus/sec/aapl-10-k-2026/0000320193-26-000026.txt
+  bytes: 10902198
+  sha256: edd39e7620e992bf51f3a8e82e383cc3d2faf931bdebf41b2d22dd50b872d380
+  declared_document_count: 105
+  documents: 105
+
+primary:
+  filename: aapl-20260926.htm
+  schema: aapl-20260926.xsd
+  # The <TEXT> payload of the primary member with the SEC <XBRL> transport
+  # wrapper removed: exactly what the parser reads.
+  payload_bytes: 1650002
+  payload_sha256: 13c3d5a46a897d1249f38987bdf300232d0fca9eb273d79dae5af64b6987e5b1
+  facts:
+    non_fraction: 1068
+    non_numeric: 174
+  contexts: 181
+  units: 7
+  hidden_facts: 24
+
+taxonomy_cache:
+  path: corpus/sec/aapl-10-k-2026/taxonomy-cache
+  files: 19
+  bytes: 5694232
+  # SHA-256 over the sorted "<file> <sha256>\n" listing of the cache.
+  manifest_sha256: 3b0a2c9381957ab16b1dff1fbfdeb573d9ae02527c70f3f173037ed8eeed6f18
+
+# Expected verdict for the unmodified submission under sec/efm-77/opco.
+expected:
+  receipt_result: warning
+  exit_code: 0
+  findings:
+    - rule: XBRL.INLINE.UNTRANSFORMED_FORMAT
+      severity: warning
+    - rule: XBRL.DIMENSION.UNVERIFIED
+      severity: info
+    - rule: XBRL.DUPLICATE_FACT.CONSISTENT
+      severity: info
+
+# Representative fact tuples: canonical concept, context, unit, value.
+# `source` records where the value was independently checked.
+facts:
+  - concept: "{http://fasb.org/us-gaap/2026}RevenueFromContractWithCustomerExcludingAssessedTax"
+    context_ref: c-1
+    unit_ref: usd
+    value: "478834000000"
+    source: "SEC R3 consolidated statements of operations, net sales FY2026 (USD millions: 478,834)"
+  - concept: "{http://fasb.org/us-gaap/2026}CostOfGoodsAndServicesSold"
+    context_ref: c-1
+    unit_ref: usd
+    value: "245232000000"
+    source: "SEC R3, cost of sales FY2026 (USD millions: 245,232)"
+  - concept: "{http://fasb.org/us-gaap/2026}GrossProfit"
+    context_ref: c-1
+    unit_ref: usd
+    value: "233602000000"
+    source: "SEC R3, gross margin FY2026 (USD millions: 233,602)"
+  - concept: "{http://fasb.org/us-gaap/2026}ResearchAndDevelopmentExpense"
+    context_ref: c-1
+    unit_ref: usd
+    value: "45765000000"
+    source: "SEC R3, research and development FY2026 (USD millions: 45,765)"
+  - concept: "{http://fasb.org/us-gaap/2026}SellingGeneralAndAdministrativeExpense"
+    context_ref: c-1
+    unit_ref: usd
+    value: "29774000000"
+    source: "SEC R3, selling, general and administrative FY2026 (USD millions: 29,774)"
+  - concept: "{http://fasb.org/us-gaap/2026}OperatingIncomeLoss"
+    context_ref: c-1
+    unit_ref: usd
+    value: "158063000000"
+    source: "SEC R3, operating income FY2026 (USD millions: 158,063)"
+  - concept: "{http://fasb.org/us-gaap/2026}NetIncomeLoss"
+    context_ref: c-1
+    unit_ref: usd
+    value: "132175000000"
+    source: "SEC R3, net income FY2026 (USD millions: 132,175)"
+  - concept: "{http://fasb.org/us-gaap/2026}Assets"
+    context_ref: c-19
+    unit_ref: usd
+    value: "404548000000"
+    source: "SEC R4 consolidated balance sheets, total assets 2026 (USD millions: 404,548)"
+  - concept: "{http://fasb.org/us-gaap/2026}Liabilities"
+    context_ref: c-19
+    unit_ref: usd
+    value: "292455000000"
+    source: "SEC R4, total liabilities 2026 (USD millions: 292,455)"
+  - concept: "{http://fasb.org/us-gaap/2026}StockholdersEquity"
+    context_ref: c-19
+    unit_ref: usd
+    value: "112093000000"
+    source: "SEC R4, total shareholders' equity 2026 (USD millions: 112,093)"
+  - concept: "{http://fasb.org/us-gaap/2026}CashAndCashEquivalentsAtCarryingValue"
+    context_ref: c-19
+    unit_ref: usd
+    value: "36305000000"
+    source: "SEC R4, cash and cash equivalents 2026 (USD millions: 36,305)"
+  - concept: "{http://xbrl.sec.gov/dei/2026}EntityCommonStockSharesOutstanding"
+    context_ref: c-10
+    unit_ref: shares
+    value: "14532182000"
+    source: "cover page, shares outstanding as of the filing date"
+  - concept: "{http://xbrl.sec.gov/dei/2026}DocumentType"
+    context_ref: c-1
+    unit_ref: null
+    value: 10-K
+    source: "SEC R1 cover page, document type"
+  - concept: "{http://xbrl.sec.gov/dei/2026}DocumentPeriodEndDate"
+    context_ref: c-1
+    unit_ref: null
+    value: "2026-09-26"
+    source: "SEC R1 cover page, document period end date (ixt:date-monthname-day-year-en applied)"
+  - concept: "{http://xbrl.sec.gov/dei/2026}CurrentFiscalYearEndDate"
+    context_ref: c-1
+    unit_ref: null
+    value: "--09-26"
+    source: "SEC R1 cover page, current fiscal year end (ixt:date-monthname-day-en applied)"
+
+# Every dei fact this profile requires must resolve through the instance prefix
+# map; the unmodified filing satisfies all of them.
+required_facts:
+  - dei:DocumentType
+  - dei:DocumentPeriodEndDate
+  - dei:AmendmentFlag
+  - dei:EntityRegistrantName
+  - dei:EntityCentralIndexKey
+  - dei:CurrentFiscalYearEndDate
+  - dei:DocumentAnnualReport
+  - dei:EntityAddressAddressLine1
+  - dei:EntityAddressCityOrTown
+  - dei:EntityAddressStateOrProvince
+  - dei:EntityAddressPostalZipCode
+  - dei:AuditorName
+  - dei:AuditorFirmId
+  - dei:AuditorLocation
