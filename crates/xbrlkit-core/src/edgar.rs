@@ -46,11 +46,15 @@ pub enum FilingLoadError {
 }
 pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
     let header = |key: &str| {
-        input
-            .lines()
-            .find_map(|line| line.strip_prefix(key).map(str::trim))
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
+        input.lines().find_map(|line| {
+            let trimmed = line.trim();
+            let trimmed = trimmed
+                .strip_prefix("<SEC-HEADER>")
+                .unwrap_or(trimmed)
+                .trim();
+            let value = trimmed.strip_prefix(key)?.trim();
+            (!value.is_empty()).then(|| value.to_string())
+        })
     };
 
     let accession = header("ACCESSION NUMBER: ")
@@ -78,7 +82,7 @@ pub fn parse_documents(input: &str) -> Vec<Document> {
     let mut current: Option<Document> = None;
     for line in input.lines() {
         let trimmed = line.trim();
-        if trimmed == "DOCUMENT:" {
+        if trimmed.eq_ignore_ascii_case("<DOCUMENT>") || trimmed.eq_ignore_ascii_case("DOCUMENT:") {
             if let Some(document) = current.take() {
                 documents.push(document);
             }
@@ -91,14 +95,34 @@ pub fn parse_documents(input: &str) -> Vec<Document> {
             });
             continue;
         }
+        if trimmed.eq_ignore_ascii_case("</DOCUMENT>") {
+            if let Some(document) = current.take()
+                && !document.filename.is_empty()
+            {
+                documents.push(document);
+            }
+            continue;
+        }
         if let Some(document) = current.as_mut() {
-            if let Some(value) = trimmed.strip_prefix("TYPE:") {
+            if let Some(value) = trimmed
+                .strip_prefix("<TYPE>")
+                .or_else(|| trimmed.strip_prefix("TYPE:"))
+            {
                 document.kind = value.trim().to_string();
-            } else if let Some(value) = trimmed.strip_prefix("SEQUENCE:") {
+            } else if let Some(value) = trimmed
+                .strip_prefix("<SEQUENCE>")
+                .or_else(|| trimmed.strip_prefix("SEQUENCE:"))
+            {
                 document.sequence = value.trim().parse().ok();
-            } else if let Some(value) = trimmed.strip_prefix("FILENAME:") {
+            } else if let Some(value) = trimmed
+                .strip_prefix("<FILENAME>")
+                .or_else(|| trimmed.strip_prefix("FILENAME:"))
+            {
                 document.filename = value.trim().to_string();
-            } else if let Some(value) = trimmed.strip_prefix("DESCRIPTION:") {
+            } else if let Some(value) = trimmed
+                .strip_prefix("<DESCRIPTION>")
+                .or_else(|| trimmed.strip_prefix("DESCRIPTION:"))
+            {
                 document.description = Some(value.trim().to_string());
             }
         }
