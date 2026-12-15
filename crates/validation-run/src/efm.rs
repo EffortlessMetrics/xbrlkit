@@ -110,34 +110,46 @@ pub fn validate_required_facts(
 }
 
 fn concept_satisfies(required: &str, concept: &str, profile: &ProfilePack) -> bool {
-    // Resolve the required name to its canonical expanded form using the
-    // profile's own versioned namespace map.
-    let required_canonical = if required.starts_with('{') {
-        required.to_string()
-    } else if let Some((prefix, local)) = required.split_once(':') {
-        match profile.required_fact_namespaces.get(prefix) {
-            Some(namespace) => format!("{{{namespace}}}{local}"),
-            None => return false,
-        }
-    } else {
-        return required == concept;
+    // `required` is `prefix:local`. The prefix maps to one or more accepted
+    // namespaces in the profile's versioned namespace map, so a filing from any
+    // accepted version satisfies the requirement. An extension that rebinds the
+    // prefix to a namespace outside the accepted set cannot satisfy it.
+    let (req_prefix, req_local) = match required.split_once(':') {
+        Some(pair) if !required.starts_with('{') => pair,
+        _ => return required == concept,
+    };
+    let Some(accepted) = profile.required_fact_namespaces.get(req_prefix) else {
+        return false;
     };
 
-    // Observed names may already be canonical expanded names (namespace-aware
-    // path) or lexical `prefix:local` names (legacy scanner path). Resolve a
-    // lexical observed name through the same profile map so the two forms agree.
-    let concept_canonical = if concept.starts_with('{') {
-        concept.to_string()
+    let (observed_ns, observed_local) = if let Some(rest) = concept.strip_prefix('{') {
+        match rest.split_once('}') {
+            Some((ns, local)) => (Some(ns.to_string()), local),
+            None => (None, concept),
+        }
     } else if let Some((prefix, local)) = concept.split_once(':') {
-        match profile.required_fact_namespaces.get(prefix) {
-            Some(namespace) => format!("{{{namespace}}}{local}"),
-            None => concept.to_string(),
-        }
+        // Legacy lexical form: no namespace info, so accept when the prefix
+        // matches and the profile declares at least one accepted namespace.
+        let _ = prefix;
+        (None, local)
     } else {
-        concept.to_string()
+        (None, concept)
     };
 
-    required_canonical == concept_canonical
+    if observed_local != req_local {
+        return false;
+    }
+    match observed_ns {
+        Some(ns) => accepted.iter().any(|a| a == &ns),
+        None => {
+            // Lexical observed name: accept if the prefix matches and there is
+            // at least one accepted namespace for it.
+            concept
+                .split_once(':')
+                .is_some_and(|(p, _)| p == req_prefix)
+                && !accepted.is_empty()
+        }
+    }
 }
 
 fn inline_element_rule_id(element_name: &str) -> String {
@@ -205,7 +217,7 @@ mod tests {
             ],
             required_fact_namespaces: std::collections::BTreeMap::from([(
                 "dei".to_string(),
-                "http://xbrl.sec.gov/dei/2026".to_string(),
+                vec!["http://xbrl.sec.gov/dei/2026".to_string()],
             )]),
             numeric_rules: None,
         }

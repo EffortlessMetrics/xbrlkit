@@ -377,7 +377,7 @@ fn assert_verdict(json: &serde_json::Value, manifest: &Manifest) {
     assert!(
         notes.iter().any(|note| {
             note.as_str()
-                .is_some_and(|text| text == "profile: sec/efm-77/opco e9aa04676d9d161e3a3db394546ff71d8efb5ca96a7a8b5965657fd3d6689380")
+                .is_some_and(|text| text == "profile: sec/efm-77/opco be4493c6f0cf42ee3be7f3f7a55438cac20f8f686a063c5039a0f1ee281a227a")
         }),
         "receipt is not bound to the exact profile digest: {notes:?}"
     );
@@ -458,7 +458,7 @@ fn missing_required_dei_fact_is_reported_as_an_error() {
     assert!(
         notes.iter().any(|note| {
             note.as_str()
-                .is_some_and(|text| text == "profile: sec/efm-77/opco e9aa04676d9d161e3a3db394546ff71d8efb5ca96a7a8b5965657fd3d6689380")
+                .is_some_and(|text| text == "profile: sec/efm-77/opco be4493c6f0cf42ee3be7f3f7a55438cac20f8f686a063c5039a0f1ee281a227a")
         }),
         "receipt is not bound to the exact profile digest: {notes:?}"
     );

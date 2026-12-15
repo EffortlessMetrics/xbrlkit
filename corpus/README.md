@@ -16,6 +16,7 @@ files already pinned here, with no network access.
 | Pack | Status | Contents |
 |------|--------|----------|
 | `sec-public/77d-260217` | pinned | One complete unmodified SEC 10-K submission (`corpus/sec/aapl-10-k-2026/`) plus the offline taxonomy cache that resolves its DTS. |
+| `sec-public/boot-barn-v77` | pinned | v77-era complete SEC 10-K (Boot Barn, `corpus/sec/boot-barn-10-k-2026/`) for offline qualification; DEI 2025, 28 unimplemented numeric transforms. |
 | `inline-xbrl/1.1` | pinned | The filing's primary inline member as a real Inline XBRL 1.1 specimen (ix-2013 namespace). |
 
 ## Filing pack layout

@@ -44,7 +44,7 @@ pub struct ProfilePack {
     #[serde(default)]
     pub required_facts: Vec<String>,
     #[serde(default)]
-    pub required_fact_namespaces: std::collections::BTreeMap<String, String>,
+    pub required_fact_namespaces: std::collections::BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub numeric_rules: Option<NumericRules>,
 }

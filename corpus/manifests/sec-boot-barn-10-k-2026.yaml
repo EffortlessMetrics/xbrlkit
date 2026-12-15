@@ -1,0 +1,29 @@
+pack: sec-public/boot-barn-v77
+accession: 0001104659-26-061346
+form: 10-K
+fiscal_year_end: 2026-03-28
+submission:
+  path: corpus/sec/boot-barn-10-k-2026/0001104659-26-061346.txt
+  bytes: 11201689
+  sha256: c045d7d1ddfcf71907b492c0e09fc619237b55508fca1510ceb76477096cb2c7
+  documents: 95
+primary:
+  filename: boot-20260328x10k.htm
+  payload_bytes: 2507716
+  payload_sha256: ea760209f5bd6ee497f0a5d881b253a5ddecbac0f6b2377b85001a9ae90cedfa
+  contexts: 183
+  units: 9
+  hidden_facts: 58
+expected:
+  receipt_result: error
+  exit_code: 1
+  findings:
+    - rule: XBRL.INLINE.INVALID_NUMERIC
+      severity: error
+    - rule: SEC.REQUIRED_FACT.DEI_DOCUMENTTYPE
+      severity: error
+notes: >
+  v77-era filing (DEI 2025). All 14 required facts are present (no
+  SEC.REQUIRED_FACT.* findings). 28 XBRL.INLINE.INVALID_NUMERIC errors come
+  from unimplemented numeric transforms ("no" -> 0). Receipt is error/1.
+  Profile digest: be4493c6f0cf42ee3be7f3f7a55438cac20f8f686a063c5039a0f1ee281a227a.

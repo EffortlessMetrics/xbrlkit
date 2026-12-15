@@ -25,6 +25,26 @@ packs:
         manifest_sha256: 3b0a2c9381957ab16b1dff1fbfdeb573d9ae02527c70f3f173037ed8eeed6f18
     acceptance: offline
 
+  - id: sec-public/boot-barn-v77
+    status: pinned
+    description: >-
+      A v77-era SEC EDGAR 10-K (Boot Barn Holdings, filed 2026-05-14, period
+      2026-03-28) used as an additional offline qualification fixture. Its DEI
+      namespace is 2025, so the shipped v77 profile accepts it for required
+      facts; extraction surfaces 28 unimplemented numeric transforms as
+      XBRL.INLINE.INVALID_NUMERIC errors (documented, not a gate).
+    manifest: corpus/manifests/sec-boot-barn-10-k-2026.yaml
+    root: corpus/sec/boot-barn-10-k-2026
+    artifacts:
+      - path: corpus/sec/boot-barn-10-k-2026/0001104659-26-061346.txt
+        bytes: 11201689
+        sha256: c045d7d1ddfcf71907b492c0e09fc619237b55508fca1510ceb76477096cb2c7
+      - path: corpus/sec/boot-barn-10-k-2026/taxonomy-cache
+        files: 24
+        bytes: 6170878
+        manifest_sha256: 4c7fb7b086b8957cd30b463de07a4a2b932583e8e79324b5b9aa64a6c61e2fe8
+    acceptance: offline
+
   - id: inline-xbrl/1.1
     status: pinned
     description: >-
