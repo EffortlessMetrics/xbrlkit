@@ -51,7 +51,9 @@ manifest's notes; differences are triaged as parser bugs or as honest
 diagnostic divergences, never as silent skips.
 
 The Arelle lane is intentionally not wired into `cargo xtask alpha-check` or
-CI: it requires a Python environment and is run on demand.","oldString":"## Offline verification
+CI: it requires a Python environment and is run on demand.
+
+## Offline verification
 
 Run the packaged binary with egress blocked to prove the corpus is self-contained:
 
@@ -73,7 +75,7 @@ The pinned Apple 10-K (accession `0000320193-26-000026`) was filed under EFM v78
 Running the shipped v77 profile on it exercises extraction and a selected set of
 rules; it is not a claim of full SEC conformance. The golden run is deliberately
 `warning`/exit 0. A period-correct v77-era fixture is a separate follow-up if
-v77-era coverage is claimed.","path":"H:\\Code\\Rust\\xbrlkit\\corpus\\README.md">
+v77-era coverage is claimed.
 
 
 The cache is keyed by SHA-256 of the document URL, so refreshing it means

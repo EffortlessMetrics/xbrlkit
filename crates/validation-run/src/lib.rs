@@ -46,10 +46,9 @@ pub fn validate_html_members(members: &[(&str, &str)], profile: &ProfilePack) ->
             .extend(validate_inline_restrictions(member, html, profile));
     }
     // Validate required facts after assembly
-    report.findings.extend(validate_required_facts(
-        &report.facts,
-        profile,
-    ));
+    report
+        .findings
+        .extend(validate_required_facts(&report.facts, profile));
     // Validate negative values where prohibited
     let prohibited_concepts = profile
         .numeric_rules
@@ -391,10 +390,9 @@ pub fn validate_filing(input: &FilingRunInput<'_>) -> ValidationRun {
         &report.facts,
         &prohibited_concepts,
     ));
-    report.findings.extend(validate_required_facts(
-        &report.facts,
-        input.profile,
-        ));
+    report
+        .findings
+        .extend(validate_required_facts(&report.facts, input.profile));
 
     let subject = format!(
         "{} facts in {} member(s)",

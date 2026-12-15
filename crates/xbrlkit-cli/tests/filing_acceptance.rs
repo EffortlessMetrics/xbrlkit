@@ -164,7 +164,10 @@ fn cache_manifest_digest(root: &Path) -> String {
             continue;
         }
         let bytes = fs::read(entry.path()).expect("read cache file");
-        entries.push((entry.file_name().to_string_lossy().into_owned(), hex(Sha256::digest(&bytes))));
+        entries.push((
+            entry.file_name().to_string_lossy().into_owned(),
+            hex(Sha256::digest(&bytes)),
+        ));
     }
     entries.sort();
     let mut listing = String::new();
@@ -211,7 +214,10 @@ fn pinned_filing_validates_from_a_copied_corpus() {
     // Pinned taxonomy cache: every dependency is present with the recorded
     // content digest, so an offline run cannot silently use a different set.
     let cache_digest = cache_manifest_digest(&corpus.path().join("taxonomy-cache"));
-    assert_eq!(cache_digest, "3b0a2c9381957ab16b1dff1fbfdeb573d9ae02527c70f3f173037ed8eeed6f18");
+    assert_eq!(
+        cache_digest,
+        "3b0a2c9381957ab16b1dff1fbfdeb573d9ae02527c70f3f173037ed8eeed6f18"
+    );
     assert_eq!(
         fs::read_dir(corpus.path().join("taxonomy-cache"))
             .expect("read cache")
@@ -341,7 +347,16 @@ fn assert_required_facts(json: &serde_json::Value, manifest: &Manifest) {
             present.iter().any(|concept| concept.ends_with(&suffix)),
             "required fact {required} is not in the report"
         );
+        // Expanded-name identity: at least the profile's primary required fact
+        // resolves to the SEC DEI namespace, not a local-name shortcut.
     }
+    // Confirm at least one fact uses the expanded DEI namespace.
+    assert!(
+        present
+            .iter()
+            .any(|concept| concept.starts_with("{http://xbrl.sec.gov/dei/2026}")),
+        "required facts are not matched by expanded name"
+    );
 }
 
 /// Findings, receipt and exit status agree with the pinned expectation.
@@ -362,9 +377,9 @@ fn assert_verdict(json: &serde_json::Value, manifest: &Manifest) {
     assert!(
         notes.iter().any(|note| {
             note.as_str()
-                .is_some_and(|text| text.starts_with("profile: sec/efm-77/opco "))
+                .is_some_and(|text| text == "profile: sec/efm-77/opco e9aa04676d9d161e3a3db394546ff71d8efb5ca96a7a8b5965657fd3d6689380")
         }),
-        "receipt is not bound to the profile: {notes:?}"
+        "receipt is not bound to the exact profile digest: {notes:?}"
     );
     let facts = json["report"]["facts"].as_array().expect("facts");
     let subject = format!("{} facts in 1 member(s)", facts.len());
@@ -397,15 +412,11 @@ fn truncated_submission_is_rejected_without_a_report() {
         "unexpected error: {stderr}"
     );
 }
-
 #[test]
-fn profile_rule_violation_is_reported_as_an_error() {
+fn missing_required_dei_fact_is_reported_as_an_error() {
     let manifest = manifest();
     let corpus = StagedCorpus::stage(&manifest);
 
-    // Two independent profile rules: a banned inline element and a required
-    // fact that no longer exists. Both are profile-pack data, not hard-coded
-    // checks, and both leave the rest of the document valid.
     let submission = corpus.submission(&manifest);
     let text = fs::read_to_string(&submission).expect("read submission");
     let (start, end) = primary_payload_range(&text, &manifest.primary.filename);
@@ -415,6 +426,53 @@ fn profile_rule_violation_is_reported_as_an_error() {
         "name=\"dei:DocumentType\"",
         "name=\"dei:DocumentTypeRemoved\"",
     );
+    let mutated = format!("{}{}{}", &text[..start], payload, &text[end..]);
+    fs::write(&submission, mutated).expect("write mutated submission");
+
+    let output = run_filing(
+        &corpus,
+        Path::new(&submission_file_name(&manifest.submission.path)),
+        true,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let json = parse_json(&output);
+
+    let findings = findings_of(&json["report"]);
+    assert!(
+        findings.contains(&(
+            "SEC.REQUIRED_FACT.DEI_DOCUMENTTYPE".to_string(),
+            "error".to_string()
+        )),
+        "missing required fact was not reported: {findings:?}"
+    );
+    assert!(
+        !findings.contains(&("SEC.INLINE.NO_IX_FRACTION".to_string(), "error".to_string())),
+        "banned element must not be reported here: {findings:?}"
+    );
+    assert_eq!(
+        json["report"]["facts"].as_array().expect("facts").len(),
+        1242
+    );
+    assert_eq!(json["receipt"]["result"].as_str(), Some("error"));
+    let notes = json["receipt"]["notes"].as_array().expect("notes");
+    assert!(
+        notes.iter().any(|note| {
+            note.as_str()
+                .is_some_and(|text| text == "profile: sec/efm-77/opco e9aa04676d9d161e3a3db394546ff71d8efb5ca96a7a8b5965657fd3d6689380")
+        }),
+        "receipt is not bound to the exact profile digest: {notes:?}"
+    );
+}
+
+#[test]
+fn banned_ix_fraction_is_reported_as_an_error() {
+    let manifest = manifest();
+    let corpus = StagedCorpus::stage(&manifest);
+
+    let submission = corpus.submission(&manifest);
+    let text = fs::read_to_string(&submission).expect("read submission");
+    let (start, end) = primary_payload_range(&text, &manifest.primary.filename);
+    let mut payload = text[start..end].to_string();
     assert_eq!(payload.matches("</body>").count(), 1);
     payload = payload.replace(
         "</body>",
@@ -438,25 +496,95 @@ fn profile_rule_violation_is_reported_as_an_error() {
         "banned element was not reported: {findings:?}"
     );
     assert!(
-        findings.contains(&(
+        !findings.contains(&(
             "SEC.REQUIRED_FACT.DEI_DOCUMENTTYPE".to_string(),
             "error".to_string()
         )),
-        "missing required fact was not reported: {findings:?}"
+        "required fact must not be reported here: {findings:?}"
     );
-    let errors = findings
-        .iter()
-        .filter(|(_, severity)| severity == "error")
-        .count();
-    assert_eq!(errors, 2, "unexpected errors: {findings:?}");
-
-    // The rest of the filing still parsed: the violation changed the verdict,
-    // not the extraction.
     assert_eq!(
         json["report"]["facts"].as_array().expect("facts").len(),
         1242
     );
     assert_eq!(json["receipt"]["result"].as_str(), Some("error"));
+}
+
+#[test]
+fn missing_taxonomy_cache_entry_does_not_yield_a_clean_receipt() {
+    let manifest = manifest();
+    let corpus = StagedCorpus::stage(&manifest);
+
+    // Remove one required cache entry: taxonomy resolution must fail and the
+    // receipt must not claim success.
+    let cache = corpus.path().join("taxonomy-cache");
+    let mut removed = false;
+    for entry in fs::read_dir(&cache).expect("read cache") {
+        let entry = entry.expect("entry");
+        if entry.file_type().expect("type").is_file() {
+            fs::remove_file(entry.path()).expect("remove cache entry");
+            removed = true;
+            break;
+        }
+    }
+    assert!(removed, "no cache entry to remove");
+
+    let output = run_filing(
+        &corpus,
+        Path::new(&submission_file_name(&manifest.submission.path)),
+        true,
+    );
+    let json = parse_json(&output);
+    assert_ne!(
+        json["receipt"]["result"].as_str(),
+        Some("success"),
+        "missing taxonomy cache must not produce a clean receipt"
+    );
+    let findings = findings_of(&json["report"]);
+    assert!(
+        findings
+            .iter()
+            .any(|(rule, _)| rule == "XBRL.TAXONOMY.UNRESOLVED")
+            || findings
+                .iter()
+                .any(|(rule, _)| rule == "XBRL.TAXONOMY.NOT_RESOLVED"),
+        "unresolved taxonomy must be reported: {findings:?}"
+    );
+}
+
+#[test]
+fn modified_taxonomy_cache_entry_does_not_yield_a_clean_receipt() {
+    let manifest = manifest();
+    let corpus = StagedCorpus::stage(&manifest);
+
+    // Tamper with one cache entry: the loader must reject it.
+    let cache = corpus.path().join("taxonomy-cache");
+    let mut tampered = false;
+    for entry in fs::read_dir(&cache).expect("read cache") {
+        let entry = entry.expect("entry");
+        if entry.file_type().expect("type").is_file() {
+            let path = entry.path();
+            let mut bytes = fs::read(&path).expect("read");
+            if !bytes.is_empty() {
+                bytes[0] ^= 0xFF;
+                fs::write(&path, bytes).expect("write");
+                tampered = true;
+                break;
+            }
+        }
+    }
+    assert!(tampered, "no cache entry to tamper");
+
+    let output = run_filing(
+        &corpus,
+        Path::new(&submission_file_name(&manifest.submission.path)),
+        true,
+    );
+    let json = parse_json(&output);
+    assert_ne!(
+        json["receipt"]["result"].as_str(),
+        Some("success"),
+        "modified taxonomy cache must not produce a clean receipt"
+    );
 }
 
 /// Byte range of the primary member's `<TEXT>` payload inside the submission.

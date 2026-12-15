@@ -258,10 +258,7 @@ mod tests {
             // Missing: dei:EntityCentralIndexKey, dei:DocumentType
         ];
 
-        let findings = validate_required_facts(
-            &facts,
-            &profile_with_required_facts(),
-        );
+        let findings = validate_required_facts(&facts, &profile_with_required_facts());
 
         assert!(
             findings
@@ -309,10 +306,7 @@ mod tests {
             },
         ];
 
-        let findings = validate_required_facts(
-            &facts,
-            &profile_with_required_facts(),
-        );
+        let findings = validate_required_facts(&facts, &profile_with_required_facts());
 
         assert!(findings.is_empty(), "expected empty: {findings:?}");
     }
