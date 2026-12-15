@@ -42,6 +42,20 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Run the integrated filing-validation pipeline on one report.
+    ValidateFiling {
+        #[arg(required = true)]
+        report: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Load and display a filing submission's manifest and receipt.
+    InspectSubmission {
+        #[arg(required = true)]
+        file: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
     /// Parse and display contexts from an XBRL instance document.
     InspectContexts {
         #[arg(required = true)]
@@ -110,6 +124,66 @@ fn main() -> anyhow::Result<()> {
                 );
             }
             0
+        }
+        Command::ValidateFiling { report, json } => {
+            let report_text = xbrlkit_cli::corpus::read_to_string(&report)?;
+            let report: xbrlkit_report_types::CanonicalReport =
+                serde_json::from_str(&report_text).context("parsing canonical report JSON")?;
+            let contexts = xbrlkit_contexts::ContextSet::new();
+            let taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
+            let profile = load_profile("sec/efm-77/opco", profile_root)?;
+            let run = xbrlkit_rs::validate_filing(&report, &contexts, &taxonomy, &profile);
+            if json {
+                let json =
+                    serde_json::to_string_pretty(&run.report).context("serializing report")?;
+                write_stdout(&json)?;
+            } else {
+                println!("findings: {}", run.report.findings.len());
+            }
+            i32::from(run.report.findings.iter().any(|f| f.severity == "error"))
+        }
+        Command::InspectSubmission { file, json } => {
+            let input = xbrlkit_cli::corpus::read_to_string(&file)?;
+            match xbrlkit_rs::load_from_submission(&input) {
+                Ok((manifest, receipt)) => {
+                    if json {
+                        let out = serde_json::json!({"manifest": manifest, "receipt": receipt});
+                        write_stdout(
+                            &serde_json::to_string_pretty(&out)
+                                .context("serializing submission")?,
+                        )?;
+                    } else {
+                        println!("accession: {}", manifest.filing.accession);
+                        if let Some(cik) = &manifest.filing.cik {
+                            println!("cik: {cik}");
+                        }
+                        if let Some(form) = &manifest.filing.form {
+                            println!("form: {form}");
+                        }
+                        if let Some(period) = &manifest.filing.period_of_report {
+                            println!("period: {period}");
+                        }
+                        if let Some(primary) = &manifest.primary_document {
+                            println!("primary: {primary}");
+                        }
+                        println!("documents: {}", manifest.documents.len());
+                        for d in &manifest.documents {
+                            println!(
+                                "  [{}] {} ({})",
+                                d.sequence.unwrap_or(0),
+                                d.filename,
+                                d.kind
+                            );
+                        }
+                        println!("receipt: {} / {:?}", receipt.kind, receipt.result);
+                    }
+                    0
+                }
+                Err(e) => {
+                    eprintln!("error loading submission: {e}");
+                    1
+                }
+            }
         }
         Command::InspectContexts { file, json } => {
             let xml = xbrlkit_cli::corpus::read_to_string(&file)?;
