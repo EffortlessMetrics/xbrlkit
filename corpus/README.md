@@ -16,7 +16,7 @@ files already pinned here, with no network access.
 | Pack | Status | Contents |
 |------|--------|----------|
 | `sec-public/77d-260217` | pinned | One complete unmodified SEC 10-K submission (`corpus/sec/aapl-10-k-2026/`) plus the offline taxonomy cache that resolves its DTS. |
-| `sec-public/boot-barn-v77` | pinned | v77-era complete SEC 10-K (Boot Barn, `corpus/sec/boot-barn-10-k-2026/`) for offline qualification; DEI 2025, 28 unimplemented numeric transforms. |
+| `sec-public/boot-barn-v77` | pinned | v77-era complete SEC 10-K (Boot Barn, `corpus/sec/boot-barn-10-k-2026/`) for offline qualification; DEI 2025, all 14 required facts and an exact warning verdict. |
 | `inline-xbrl/1.1` | pinned | The filing's primary inline member as a real Inline XBRL 1.1 specimen (ix-2013 namespace). |
 
 ## Filing pack layout
@@ -28,10 +28,10 @@ corpus/sec/aapl-10-k-2026/
 corpus/manifests/sec-aapl-10-k-2026.yaml
 ```
 
-The manifest records the expected primary member, representative fact tuples
-with the SEC rendering each value was checked against, and the expected
-verdict. `crates/xbrlkit-cli/tests/filing_acceptance.rs` asserts the installed
-CLI reproduces it.
+Each manifest records the primary member, representative fact tuples, and
+expected verdict. `crates/xbrlkit-cli/tests/filing_acceptance.rs` runs the built
+CLI against both pinned filings from separate temporary directories; package
+qualification also runs the installed CLI from the staged crate archives.
 
 Validate the pinned filing:
 
@@ -66,17 +66,17 @@ unshare -n xbrlkit-cli validate-filing \\
 ```
 
 Missing or modified pinned inputs fail fixture verification (submission and payload
-SHA-256, the 19-file taxonomy cache and its `manifest_sha256`). Unresolved
-taxonomy in ordinary CLI use emits `XBRL.TAXONOMY.UNRESOLVED` and never yields a
-`success` receipt.
+SHA-256, each taxonomy cache and its `manifest_sha256`). Unresolved
+taxonomy in ordinary CLI use emits `XBRL.TAXONOMY.UNRESOLVED` at error
+severity, with an `error` receipt and exit 1.
 
 ## Scope note on the Apple filing
 
 The pinned Apple 10-K (accession `0000320193-26-000026`) was filed under EFM v78.
 Running the shipped v77 profile on it exercises extraction and a selected set of
 rules; it is not a claim of full SEC conformance. The golden run is deliberately
-`warning`/exit 0. A period-correct v77-era fixture is a separate follow-up if
-v77-era coverage is claimed.
+`warning`/exit 0. Boot Barn is a separate period-correct v77 qualification fixture, not a
+claim of conformance.
 
 
 The cache is keyed by SHA-256 of the document URL, so refreshing it means

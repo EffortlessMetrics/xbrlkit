@@ -1,13 +1,10 @@
 //! Duplicate fact policy.
 //!
-//! XBRL 2.1 allows the same fact to appear more than once. Duplicates are
-//! *consistent* when their values agree at the least precise `decimals`
-//! declared for the group; comparing the lexical strings directly reports
-//! false conflicts for filings that present a rounded and an exact value of
-//! the same fact (for example `22.5` billion with `decimals="-8"` and
-//! `22,487` million with `decimals="-6"`).
+//! Numeric duplicates at equal decimals must have equal values. Otherwise the
+//! entire group must be compatible with one underlying value, i.e. its
+//! closed rounding intervals must have a common intersection.
 
-use std::collections::BTreeMap;
+use std::{cmp::Ordering, collections::BTreeMap};
 use xbrlkit_report_types::{CanonicalReport, Fact};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,41 +34,7 @@ pub fn classify(report: &CanonicalReport) -> DuplicateDisposition {
             continue;
         }
         saw_duplicate = true;
-        // The group is consistent iff every fact's value, rounded to the
-        // coarsest precision declared anywhere in the group, agrees. This is
-        // order-independent: the coarsest precision is a property of the whole
-        // group, not of whichever fact happened to come first.
-        let group_precision = facts
-            .iter()
-            .map(|fact| fact.decimals.as_deref().and_then(parse_precision))
-            .fold(None, |acc, p| match (acc, p) {
-                (None, other) | (other, None) => other,
-                (Some(Precision::Exact), Some(Precision::Places(n)))
-                | (Some(Precision::Places(n)), Some(Precision::Exact)) => {
-                    Some(Precision::Places(n))
-                }
-                (Some(Precision::Places(a)), Some(Precision::Places(b))) => {
-                    Some(Precision::Places(a.min(b)))
-                }
-                (Some(Precision::Exact), Some(Precision::Exact)) => Some(Precision::Exact),
-            });
-        let Precision::Places(places) = group_precision.unwrap_or(Precision::Exact) else {
-            // All facts exact: they must be lexically identical.
-            let first = facts[0].value.as_str();
-            if facts.iter().any(|f| f.value != first) {
-                return DuplicateDisposition::Inconsistent;
-            }
-            continue;
-        };
-        let mut scaled: Vec<i128> = Vec::with_capacity(facts.len());
-        for fact in facts {
-            match scaled_integer(&fact.value, places) {
-                Some(v) => scaled.push(v),
-                None => return DuplicateDisposition::Inconsistent,
-            }
-        }
-        let first = scaled[0];
-        if scaled.iter().any(|v| *v != first) {
+        if !group_agrees(facts) {
             return DuplicateDisposition::Inconsistent;
         }
     }
@@ -84,115 +47,181 @@ pub fn classify(report: &CanonicalReport) -> DuplicateDisposition {
 }
 
 /// Compares two facts for the same concept, context and unit.
-///
-/// Numeric facts with declared `decimals` are compared after rounding both
-/// values to the coarser of the two precisions. Anything else is compared
-/// exactly.
 #[must_use]
 pub fn values_agree_at_declared_precision(left: &Fact, right: &Fact) -> bool {
-    if left.value == right.value {
-        return true;
-    }
-    let Some(left_precision) = left.decimals.as_deref().and_then(parse_precision) else {
-        return false;
-    };
-    let Some(right_precision) = right.decimals.as_deref().and_then(parse_precision) else {
-        return false;
-    };
-    let Precision::Places(places) = coarser(left_precision, right_precision) else {
-        // Both are exact, and their lexical values differ.
-        return false;
-    };
-    let (Some(left_value), Some(right_value)) = (
-        scaled_integer(&left.value, places),
-        scaled_integer(&right.value, places),
-    ) else {
-        return false;
-    };
-    left_value == right_value
+    group_agrees(&[left, right])
 }
 
-/// How precisely a fact states its value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Precision {
-    /// `decimals="INF"`: the value is exact as written.
     Exact,
-    /// The number of digits after the decimal point, possibly negative.
     Places(i32),
 }
 
-/// The precision at which two facts can be compared: the coarser of the two,
-/// because a rounded value says nothing about digits it discarded.
-fn coarser(left: Precision, right: Precision) -> Precision {
-    match (left, right) {
-        (Precision::Exact, Precision::Exact) => Precision::Exact,
-        (Precision::Places(places), Precision::Exact)
-        | (Precision::Exact, Precision::Places(places)) => Precision::Places(places),
-        (Precision::Places(left), Precision::Places(right)) => Precision::Places(left.min(right)),
-    }
-}
-
-fn parse_precision(value: &str) -> Option<Precision> {
-    let trimmed = value.trim();
-    if trimmed.eq_ignore_ascii_case("INF") {
-        return Some(Precision::Exact);
-    }
-    trimmed.parse::<i32>().ok().map(Precision::Places)
-}
-
-/// Returns `value * 10^decimals` rounded to the nearest integer, half away
-/// from zero. Two values agree at `decimals` places exactly when their scaled
-/// integers are equal, which avoids constructing rounded decimal strings.
-fn scaled_integer(value: &str, decimals: i32) -> Option<i128> {
-    if !(-30..=30).contains(&decimals) {
-        return None;
-    }
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let (negative, unsigned) = match trimmed.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, trimmed.strip_prefix('+').unwrap_or(trimmed)),
-    };
-    let (integer, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
-    if integer.is_empty() && fraction.is_empty() {
-        return None;
-    }
-    if !integer.chars().all(|ch| ch.is_ascii_digit())
-        || !fraction.chars().all(|ch| ch.is_ascii_digit())
-    {
-        return None;
-    }
-    let mut mantissa: i128 = 0;
-    for digit in integer.bytes().chain(fraction.bytes()) {
-        mantissa = mantissa
-            .checked_mul(10)?
-            .checked_add(i128::from(digit - b'0'))?;
-    }
-    if negative {
-        mantissa = -mantissa;
-    }
-    let fraction_len = i32::try_from(fraction.len()).ok()?;
-    let shift = decimals - fraction_len;
-    if shift >= 0 {
-        mantissa.checked_mul(10_i128.checked_pow(u32::try_from(shift).ok()?)?)
-    } else {
-        let divisor = 10_i128.checked_pow(u32::try_from(-shift).ok()?)?;
-        let quotient = mantissa / divisor;
-        let remainder = mantissa % divisor;
-        let round_up = remainder.unsigned_abs() * 2 >= divisor.unsigned_abs();
-        Some(if round_up {
-            quotient + mantissa.signum()
+impl Precision {
+    fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        if text.eq_ignore_ascii_case("INF") {
+            Some(Self::Exact)
         } else {
-            quotient
+            text.parse().ok().map(Self::Places)
+        }
+    }
+
+    // Half a rounding unit: 5 * 10^(-decimals - 1).
+    fn radius(self) -> Option<i64> {
+        match self {
+            Self::Exact => None,
+            Self::Places(places) => Some(-i64::from(places) - 1),
+        }
+    }
+}
+
+struct Decimal<'a> {
+    integer: &'a str,
+    fraction: &'a str,
+    sign: i32,
+}
+
+impl<'a> Decimal<'a> {
+    fn parse(text: &'a str) -> Option<Self> {
+        let text = text.trim();
+        let (sign, unsigned) = if let Some(rest) = text.strip_prefix('-') {
+            (-1, rest)
+        } else {
+            (1, text.strip_prefix('+').unwrap_or(text))
+        };
+        let (integer, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+        if (integer.is_empty() && fraction.is_empty())
+            || !integer
+                .bytes()
+                .chain(fraction.bytes())
+                .all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+        Some(Self {
+            integer,
+            fraction,
+            sign,
         })
     }
+
+    fn add_to(&self, columns: &mut BTreeMap<i64, i32>, multiplier: i32) {
+        let start = -i64::try_from(self.fraction.len()).expect("decimal fits in memory");
+        let digits = self
+            .fraction
+            .bytes()
+            .rev()
+            .chain(self.integer.bytes().rev());
+        for (exponent, digit) in (start..).zip(digits) {
+            let digit = i32::from(digit - b'0') * self.sign * multiplier;
+            if digit != 0 {
+                *columns.entry(exponent).or_default() += digit;
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Endpoint<'a> {
+    center: &'a Decimal<'a>,
+    // (decimal exponent, signed coefficient)
+    offset: Option<(i64, i32)>,
+}
+
+impl Endpoint<'_> {
+    fn compare(self, other: Self) -> Ordering {
+        // Compare the exact difference without expanding empty columns. In
+        // particular an i32 decimals attribute cannot cause a huge allocation.
+        let mut columns = BTreeMap::new();
+        self.center.add_to(&mut columns, 1);
+        other.center.add_to(&mut columns, -1);
+        if let Some((exponent, digit)) = self.offset {
+            *columns.entry(exponent).or_default() += digit;
+        }
+        if let Some((exponent, digit)) = other.offset {
+            *columns.entry(exponent).or_default() -= digit;
+        }
+        let mut result = Ordering::Equal;
+        let mut carry = 0;
+        let mut next_exponent = None;
+        for (exponent, coefficient) in columns {
+            if next_exponent.is_some_and(|next| next < exponent) && carry != 0 {
+                // The two centers and two radii contribute at most 28 to a
+                // column, so any carry fits in the first vacant column.
+                result = carry.cmp(&0);
+                carry = 0;
+            }
+            let value = coefficient + carry;
+            carry = value / 10;
+            let digit = value % 10;
+            if digit != 0 {
+                result = digit.cmp(&0);
+            }
+            next_exponent = Some(exponent + 1);
+        }
+        if carry == 0 { result } else { carry.cmp(&0) }
+    }
+}
+
+fn group_agrees(facts: &[&Fact]) -> bool {
+    if facts.iter().any(|fact| fact.decimals.is_none()) {
+        // Retain exact lexical comparison for facts lacking numeric precision.
+        return facts.windows(2).all(|pair| pair[0].value == pair[1].value);
+    }
+    let Some(numbers) = facts
+        .iter()
+        .map(|fact| {
+            Some((
+                Precision::parse(fact.decimals.as_deref()?)?,
+                Decimal::parse(&fact.value)?,
+            ))
+        })
+        .collect::<Option<Vec<_>>>()
+    else {
+        return false;
+    };
+
+    let mut centers = BTreeMap::new();
+    let mut lower = None::<Endpoint<'_>>;
+    let mut upper = None::<Endpoint<'_>>;
+    for (precision, number) in &numbers {
+        let center = Endpoint {
+            center: number,
+            offset: None,
+        };
+        if let Some(prior) = centers.insert(*precision, center)
+            && center.compare(prior) != Ordering::Equal
+        {
+            return false;
+        }
+        let radius = precision.radius();
+        let lo = Endpoint {
+            offset: radius.map(|exponent| (exponent, -5)),
+            ..center
+        };
+        let hi = Endpoint {
+            offset: radius.map(|exponent| (exponent, 5)),
+            ..center
+        };
+        if lower.is_none_or(|old| lo.compare(old) == Ordering::Greater) {
+            lower = Some(lo);
+        }
+        if upper.is_none_or(|old| hi.compare(old) == Ordering::Less) {
+            upper = Some(hi);
+        }
+    }
+    lower
+        .zip(upper)
+        .is_none_or(|(lo, hi)| lo.compare(hi) != Ordering::Greater)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{DuplicateDisposition, classify, values_agree_at_declared_precision};
+    use super::{
+        Decimal, DuplicateDisposition, Endpoint, classify, values_agree_at_declared_precision,
+    };
     use xbrlkit_report_types::{CanonicalReport, Fact};
 
     fn fact(value: &str) -> Fact {
@@ -286,5 +315,139 @@ mod tests {
             &two,
             &precise("100", "2")
         ));
+    }
+
+    #[test]
+    fn sec_example_and_touching_closed_intervals_agree() {
+        assert!(values_agree_at_declared_precision(
+            &precise("500", "-2"),
+            &precise("550", "-1"),
+        ));
+        assert!(values_agree_at_declared_precision(
+            &precise("500", "-2"),
+            &precise("555", "-1"),
+        ));
+        assert!(!values_agree_at_declared_precision(
+            &precise("500", "-2"),
+            &precise("556", "-1"),
+        ));
+        assert!(values_agree_at_declared_precision(
+            &precise("-500", "-2"),
+            &precise("-555", "-1"),
+        ));
+    }
+
+    #[test]
+    fn differing_values_with_equal_decimals_never_agree() {
+        assert!(!values_agree_at_declared_precision(
+            &precise("501", "-2"),
+            &precise("502", "-2"),
+        ));
+        assert!(values_agree_at_declared_precision(
+            &precise("+00100.000", "INF"),
+            &precise("100", "INF"),
+        ));
+    }
+
+    #[test]
+    fn every_permutation_checks_the_whole_group() {
+        // The coarse interval covers both fine intervals, which are disjoint.
+        let facts = [
+            precise("500", "-2"),
+            precise("470", "-1"),
+            precise("540", "0"),
+        ];
+        let close = [
+            precise("500", "-2"),
+            precise("550", "-1"),
+            precise("550", "INF"),
+        ];
+        for order in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
+            for (group, want) in [
+                (&facts, DuplicateDisposition::Inconsistent),
+                (&close, DuplicateDisposition::Consistent),
+            ] {
+                let report = CanonicalReport {
+                    members: Vec::new(),
+                    facts: order.map(|i| group[i].clone()).to_vec(),
+                    findings: Vec::new(),
+                };
+                assert_eq!(classify(&report), want, "order {order:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn large_magnitudes_and_exponents_remain_exact_and_sparse() {
+        let huge = "123456789123456789123456789123456789123456789.01";
+        assert!(values_agree_at_declared_precision(
+            &precise(huge, "2147483647"),
+            &precise(huge, "INF"),
+        ));
+        assert!(!values_agree_at_declared_precision(
+            &precise(huge, "2147483647"),
+            &precise("1", "INF"),
+        ));
+        assert!(values_agree_at_declared_precision(
+            &precise(huge, "-2147483648"),
+            &precise("1", "INF"),
+        ));
+    }
+
+    #[test]
+    fn sparse_comparison_matches_scaled_integer_oracle() {
+        // Scaled integer oracle uses a common -3 exponent so it has no
+        // rounding. Exercise sign, opposing carries and widely spaced terms.
+        let offsets = [
+            None,
+            Some((-3, -5)),
+            Some((-2, 5)),
+            Some((4, -5)),
+            Some((4, 5)),
+        ];
+        let centers = [
+            (-10001, "-100.01"),
+            (-999, "-9.99"),
+            (-1, "-0.01"),
+            (0, "0"),
+            (1, "0.01"),
+            (999, "9.99"),
+            (10001, "100.01"),
+        ];
+        let scale = |hundredths: i64, offset: Option<(i64, i32)>| {
+            hundredths * 10
+                + offset.map_or(0, |(exponent, digit)| {
+                    i64::from(digit) * 10_i64.pow(u32::try_from(exponent + 3).unwrap())
+                })
+        };
+        for (left_scaled, left) in centers {
+            for (right_scaled, right) in centers {
+                let lhs = Decimal::parse(left).unwrap();
+                let rhs = Decimal::parse(right).unwrap();
+                for left_offset in offsets {
+                    for right_offset in offsets {
+                        let left = Endpoint {
+                            center: &lhs,
+                            offset: left_offset,
+                        };
+                        let right = Endpoint {
+                            center: &rhs,
+                            offset: right_offset,
+                        };
+                        assert_eq!(
+                            left.compare(right),
+                            scale(left_scaled, left_offset).cmp(&scale(right_scaled, right_offset)),
+                        );
+                    }
+                }
+            }
+        }
     }
 }

@@ -29,10 +29,9 @@ packs:
     status: pinned
     description: >-
       A v77-era SEC EDGAR 10-K (Boot Barn Holdings, filed 2026-05-14, period
-      2026-03-28) used as an additional offline qualification fixture. Its DEI
-      namespace is 2025, so the shipped v77 profile accepts it for required
-      facts; extraction surfaces 28 unimplemented numeric transforms as
-      XBRL.INLINE.INVALID_NUMERIC errors (documented, not a gate).
+      2026-03-28) used as an offline qualification fixture for the v77 profile.
+      Its DEI namespace is 2025. The filing must resolve all required DEI facts
+      and finish with the exact warning verdict in the manifest.
     manifest: corpus/manifests/sec-boot-barn-10-k-2026.yaml
     root: corpus/sec/boot-barn-10-k-2026
     artifacts:

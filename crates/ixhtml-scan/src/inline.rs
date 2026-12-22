@@ -13,12 +13,13 @@ use serde::{Deserialize, Serialize};
 use xbrlkit_contexts::{ContextSet, parse_contexts};
 use xbrlkit_report_types::{CanonicalReport, Fact, ValidationFinding};
 
-use crate::numeric::normalize_numeric;
+use crate::numeric::{MAX_SCALE_MAGNITUDE, NumericTransform, normalize_with_transform};
 use crate::transform::transform_non_numeric;
 
 const IX_2013: &str = "http://www.xbrl.org/2013/inlineXBRL";
 const IX_2008: &str = "http://www.xbrl.org/2008/inlineXBRL";
 const XBRLI: &str = "http://www.xbrl.org/2003/instance";
+const LINKBASE: &str = "http://www.xbrl.org/2003/linkbase";
 const XLINK: &str = "http://www.w3.org/1999/xlink";
 const XSI: &str = "http://www.w3.org/2001/XMLSchema-instance";
 
@@ -340,19 +341,12 @@ fn collect_prefixes(document: &roxmltree::Document<'_>) -> BTreeMap<String, Stri
 }
 
 fn collect_schema_refs(document: &roxmltree::Document<'_>) -> Vec<String> {
-    let mut refs = Vec::new();
-    for node in document.descendants().filter(roxmltree::Node::is_element) {
-        if node.tag_name().name() != "schemaRef" {
-            continue;
-        }
-        if let Some(href) = node
-            .attribute((XLINK, "href"))
-            .or_else(|| node.attribute("href"))
-        {
-            refs.push(href.to_string());
-        }
-    }
-    refs
+    document
+        .descendants()
+        .filter(|node| node.has_tag_name((LINKBASE, "schemaRef")))
+        .filter_map(|node| node.attribute((XLINK, "href")))
+        .map(str::to_string)
+        .collect()
 }
 
 fn strip_wrapper(xml: &str) -> (&str, bool) {
@@ -379,16 +373,92 @@ struct FactAttributes {
     unit_ref: Option<String>,
     decimals: Option<String>,
     precision: Option<String>,
-    scale: Option<i32>,
-    sign: i32,
     format: Option<String>,
+    numeric: NumericAttributes,
     nil: bool,
     hidden: bool,
 }
 
+struct NumericAttributes {
+    scale: Option<i32>,
+    sign: i32,
+    transform: Option<NumericTransform>,
+    invalid: bool,
+}
+
+impl Default for NumericAttributes {
+    fn default() -> Self {
+        Self {
+            scale: None,
+            sign: 1,
+            transform: None,
+            invalid: false,
+        }
+    }
+}
+
+fn read_numeric_attributes(
+    node: &roxmltree::Node<'_, '_>,
+    format: Option<&str>,
+    name: &str,
+    report: &mut impl FnMut(&str, String),
+) -> NumericAttributes {
+    let numeric_transform = match format {
+        None => Some(NumericTransform::DotDecimal),
+        Some(value) => {
+            let value = value.trim();
+            let (prefix, name) = value
+                .split_once(':')
+                .map_or((None, value), |(prefix, name)| (Some(prefix), name));
+            node.lookup_namespace_uri(prefix)
+                .and_then(|namespace| NumericTransform::resolve(namespace, name))
+        }
+    };
+
+    let mut invalid_numeric_attributes = false;
+    if let Some(value) = format
+        && numeric_transform.is_none()
+    {
+        invalid_numeric_attributes = true;
+        report(
+            "XBRL.INLINE.UNSUPPORTED_NUMERIC_FORMAT",
+            format!("Numeric fact '{name}' uses unsupported or unbound format {value:?}"),
+        );
+    }
+    let raw_sign = node.attribute("sign");
+    let sign = match raw_sign {
+        None => 1,
+        Some("-") => -1,
+        Some(value) => {
+            invalid_numeric_attributes = true;
+            report(
+                "XBRL.INLINE.INVALID_SIGN",
+                format!("Numeric fact '{name}' has invalid sign {value:?}; expected '-'"),
+            );
+            1
+        }
+    };
+    let raw_scale = node.attribute("scale");
+    let scale = raw_scale.and_then(|value| value.trim().parse::<i32>().ok());
+    if let Some(value) = raw_scale
+        && scale.is_none_or(|scale| scale.unsigned_abs() > MAX_SCALE_MAGNITUDE)
+    {
+        invalid_numeric_attributes = true;
+        report(
+            "XBRL.INLINE.INVALID_SCALE",
+            format!("Numeric fact '{name}' has malformed or unsupported scale {value:?}"),
+        );
+    }
+    NumericAttributes {
+        scale,
+        sign,
+        transform: numeric_transform,
+        invalid: invalid_numeric_attributes,
+    }
+}
+
 /// Reads a fact's attributes and reports the structural problems that still
 /// leave a usable fact (an unbound prefix, a missing `contextRef`).
-#[allow(clippy::too_many_lines)]
 fn read_fact_attributes(
     node: &roxmltree::Node<'_, '_>,
     local: &str,
@@ -429,50 +499,15 @@ fn read_fact_attributes(
     let unit_ref = node.attribute("unitRef").map(str::to_string);
     let context_ref = node.attribute("contextRef").map(str::to_string);
     let format = node.attribute("format").map(str::to_string);
-    let sign_attr = node.attribute("sign");
-    #[allow(clippy::match_same_arms)]
-    let (sign, sign_malformed) = match sign_attr {
-        None | Some("") => (1, false),
-        Some("-") => (-1, false),
-        Some("+") => (1, false),
-        Some(_) => (1, true),
-    };
-    let scale_attr = node.attribute("scale");
-    let (scale, scale_malformed) = match scale_attr {
-        None | Some("") => (None, false),
-        Some(value) => match value.trim().parse::<i32>() {
-            Ok(parsed) => (Some(parsed), false),
-            Err(_) => (None, true),
-        },
-    };
-
-    if sign_malformed {
-        diagnostics.findings.push(
-            finding(
-                "XBRL.INLINE.INVALID_SIGN",
-                "error",
-                diagnostics.member,
-                format!("Fact '{name}' has an invalid sign attribute"),
-            )
-            .with_subject(concept.clone()),
-        );
-    }
-    if scale_malformed {
-        diagnostics.findings.push(
-            finding(
-                "XBRL.INLINE.INVALID_SCALE",
-                "error",
-                diagnostics.member,
-                format!("Fact '{name}' has an invalid scale attribute"),
-            )
-            .with_subject(concept.clone()),
-        );
-    }
-
     let mut report = |rule: &str, message: String| {
         diagnostics
             .findings
             .push(finding(rule, "error", member, message).with_subject(concept.clone()));
+    };
+    let numeric = if local == "nonFraction" {
+        read_numeric_attributes(node, format.as_deref(), &name, &mut report)
+    } else {
+        NumericAttributes::default()
     };
     if decimals.is_some() && precision.is_some() {
         report(
@@ -500,33 +535,27 @@ fn read_fact_attributes(
         unit_ref,
         decimals,
         precision,
-        scale,
-        sign,
         format,
+        numeric,
         nil,
         hidden,
     })
 }
 
 /// Computes a fact's value from its rendered text.
-fn fact_value(
-    local: &str,
-    attributes: &FactAttributes,
-    raw: &str,
-    diagnostics: &mut Diagnostics<'_>,
-) -> String {
-    if attributes.nil {
+fn fact_value(attributes: &FactAttributes, raw: &str, diagnostics: &mut Diagnostics<'_>) -> String {
+    if attributes.nil || attributes.numeric.invalid {
         return String::new();
     }
     let member = diagnostics.member;
     let name = &attributes.name;
     let concept = &attributes.concept;
-    if local == "nonFraction" {
-        return match normalize_numeric(
+    if let Some(transform) = attributes.numeric.transform {
+        return match normalize_with_transform(
             raw,
-            attributes.format.as_deref(),
-            attributes.scale,
-            attributes.sign,
+            transform,
+            attributes.numeric.scale,
+            attributes.numeric.sign,
         ) {
             Ok(value) => value,
             Err(error) => {
@@ -539,7 +568,7 @@ fn fact_value(
                     )
                     .with_subject(concept.clone()),
                 );
-                raw.trim().to_string()
+                String::new()
             }
         };
     }
@@ -579,7 +608,7 @@ fn extract_fact(
         diagnostics.findings.push(finding);
     }
     let raw = rendered.text;
-    let value = fact_value(local, &attributes, &raw, diagnostics);
+    let value = fact_value(&attributes, &raw, diagnostics);
     Some(InlineFact {
         element: local.to_string(),
         concept: attributes.concept,
@@ -588,8 +617,8 @@ fn extract_fact(
         unit_ref: attributes.unit_ref,
         decimals: attributes.decimals,
         precision: attributes.precision,
-        scale: attributes.scale,
-        sign: attributes.sign,
+        scale: attributes.numeric.scale,
+        sign: attributes.numeric.sign,
         format: attributes.format,
         value,
         raw,
@@ -744,6 +773,23 @@ mod tests {
 </body></html>"#;
 
     #[test]
+    fn schema_references_require_linkbase_elements_and_xlink_attributes() {
+        let filing = r#"<html
+            xmlns:lb="http://www.xbrl.org/2003/linkbase"
+            xmlns:arc="http://www.w3.org/1999/xlink"
+            xmlns:ext="urn:extension">
+            <ext:schemaRef arc:href="foreign-element.xsd"/>
+            <schemaRef arc:href="unqualified-element.xsd"/>
+            <lb:schemaRef href="unqualified-attribute.xsd"/>
+            <lb:schemaRef ext:href="foreign-attribute.xsd"/>
+            <lb:schemaRef arc:href="first.xsd"/>
+            <schemaRef xmlns="http://www.xbrl.org/2003/linkbase" arc:href="second.xsd"/>
+        </html>"#;
+        let document = parse_inline_document(filing, "member.htm").expect("parse");
+        assert_eq!(document.schema_refs, ["first.xsd", "second.xsd"]);
+    }
+
+    #[test]
     fn resolves_concepts_and_units_to_canonical_names() {
         let document = parse_inline_document(DOC, "member.htm").expect("parse");
         assert_eq!(document.contexts.len(), 1);
@@ -770,6 +816,81 @@ mod tests {
         assert_eq!(revenue.value, "-1234000000");
         assert!(!revenue.raw.contains("footnote"));
         assert_eq!(revenue.member, "member.htm");
+    }
+
+    #[test]
+    fn number_words_normalize_only_in_the_sec_registry() {
+        let filing = r#"<html xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+            xmlns:alias="http://www.sec.gov/inlineXBRL/transformation/2015-08-31"
+            xmlns:secure="https://www.sec.gov/inlineXBRL/transformation/2015-08-31"
+            xmlns:ixt-sec="urn:foreign">
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u" format="alias:numwordsen" sign="-" scale="3">two</ix:nonFraction>
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u" format="secure:numwordsen" scale="-2">two</ix:nonFraction>
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u" format="alias:numwordsen" sign="-" scale="3">no</ix:nonFraction>
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u" format="alias:numwordsen">zero</ix:nonFraction>
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u" format="alias:numwordsen">None</ix:nonFraction>
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u" format="alias:numwordsen">and</ix:nonFraction>
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u" format="ixt-sec:numwordsen">2</ix:nonFraction>
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u" format="unbound:num-dot-decimal">2</ix:nonFraction>
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u">no</ix:nonFraction>
+        </html>"#;
+        let document = parse_inline_document(filing, "member.htm").expect("parse");
+        let values: Vec<_> = document
+            .facts
+            .iter()
+            .map(|fact| fact.value.as_str())
+            .collect();
+        assert_eq!(values, ["-2000", "0.02", "0", "0", "0", "", "", "", ""]);
+        assert_eq!(
+            document
+                .findings
+                .iter()
+                .filter(|f| f.rule_id == "XBRL.INLINE.INVALID_NUMERIC")
+                .count(),
+            2
+        );
+        assert_eq!(
+            document
+                .findings
+                .iter()
+                .filter(|f| f.rule_id == "XBRL.INLINE.UNSUPPORTED_NUMERIC_FORMAT")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn malformed_numeric_attributes_cannot_yield_a_canonical_number() {
+        let filing = r#"<html xmlns:ix="http://www.xbrl.org/2013/inlineXBRL">
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u">2</ix:nonFraction>
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u" scale="3">2</ix:nonFraction>
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u" scale="3" sign="-">2</ix:nonFraction>
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u" scale="3.0">2</ix:nonFraction>
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u" scale="2147483647">2</ix:nonFraction>
+            <ix:nonFraction name="amount" contextRef="c" unitRef="u" sign="−">2</ix:nonFraction>
+        </html>"#;
+        let document = parse_inline_document(filing, "member.htm").expect("parse");
+        let values: Vec<_> = document
+            .facts
+            .iter()
+            .map(|fact| fact.value.as_str())
+            .collect();
+        assert_eq!(values, ["2", "2000", "-2000", "", "", ""]);
+        assert!(document.facts.iter().all(|fact| fact.raw == "2"));
+        let errors: Vec<_> = document
+            .findings
+            .iter()
+            .filter(|finding| finding.severity == "error")
+            .map(|finding| finding.rule_id.as_str())
+            .collect();
+        assert_eq!(
+            errors,
+            [
+                "XBRL.INLINE.INVALID_SCALE",
+                "XBRL.INLINE.INVALID_SCALE",
+                "XBRL.INLINE.INVALID_SIGN",
+            ]
+        );
     }
 
     #[test]

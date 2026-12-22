@@ -2,7 +2,7 @@
 //!
 //! These tests accept the artifact a user actually gets: the compiled binary,
 //! a copy of the pinned corpus, no checkout paths and no network. Every
-//! expectation comes from `corpus/manifests/sec-aapl-10-k-2026.yaml`, so the
+//! expectation comes from the pinned filing manifests and profile, so the
 //! evidence a reviewer reads and the assertions the build enforces cannot
 //! drift apart.
 
@@ -13,11 +13,15 @@ use std::process::{Command, Output};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-const MANIFEST: &str = include_str!("../../../corpus/manifests/sec-aapl-10-k-2026.yaml");
+const APPLE: &str = include_str!("../../../corpus/manifests/sec-aapl-10-k-2026.yaml");
+const BOOT_BARN: &str = include_str!("../../../corpus/manifests/sec-boot-barn-10-k-2026.yaml");
+const REQUIRED_FACTS: &str = include_str!("../../../profiles/sec/efm-77/opco/required_facts.yaml");
 
 /// The pinned corpus manifest.
 #[derive(Debug, Deserialize)]
 struct Manifest {
+    pack: String,
+    dei_year: u16,
     accession: String,
     form: String,
     fiscal_year_end: String,
@@ -25,7 +29,6 @@ struct Manifest {
     primary: PrimaryPin,
     expected: Expected,
     facts: Vec<ExpectedFact>,
-    required_facts: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -48,6 +51,7 @@ struct PrimaryPin {
 
 #[derive(Debug, Deserialize)]
 struct Expected {
+    fact_count: usize,
     receipt_result: String,
     exit_code: i32,
     findings: Vec<ExpectedFinding>,
@@ -67,8 +71,32 @@ struct ExpectedFact {
     value: String,
 }
 
-fn manifest() -> Manifest {
-    serde_yaml::from_str(MANIFEST).expect("corpus manifest parses")
+fn manifest(source: &str) -> Manifest {
+    serde_yaml::from_str(source).expect("corpus manifest parses")
+}
+
+#[derive(Deserialize)]
+struct CorpusLock {
+    packs: Vec<Pack>,
+}
+
+#[derive(Deserialize)]
+struct Pack {
+    id: String,
+    artifacts: Vec<Artifact>,
+}
+
+#[derive(Deserialize)]
+struct Artifact {
+    path: String,
+    files: Option<usize>,
+    bytes: Option<u64>,
+    manifest_sha256: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RequiredFacts {
+    required_facts: Vec<String>,
 }
 
 /// A throwaway directory holding one copy of the pinned corpus.
@@ -203,47 +231,58 @@ fn findings_of(report: &serde_json::Value) -> Vec<(String, String)> {
 }
 
 #[test]
-fn pinned_filing_validates_from_a_copied_corpus() {
-    let manifest = manifest();
-    let corpus = StagedCorpus::stage(&manifest);
+fn pinned_v78_apple_filing_validates_from_a_copied_corpus() {
+    assert_pinned_filing(&manifest(APPLE));
+}
 
-    let bytes = fs::read(corpus.submission(&manifest)).expect("read submission");
+#[test]
+fn pinned_v77_boot_barn_filing_validates_from_a_copied_corpus() {
+    assert_pinned_filing(&manifest(BOOT_BARN));
+}
+
+fn assert_pinned_filing(manifest: &Manifest) {
+    let corpus = StagedCorpus::stage(manifest);
+    let bytes = fs::read(corpus.submission(manifest)).expect("read submission");
     assert_eq!(bytes.len() as u64, manifest.submission.bytes);
     assert_eq!(hex(Sha256::digest(&bytes)), manifest.submission.sha256);
-    // Pinned taxonomy cache: every dependency is present with the recorded
-    // content digest, so an offline run cannot silently use a different set.
-    // The expected digest comes from corpus.lock (single source of truth),
-    // not a duplicated literal.
-    let lock: serde_yaml::Value = serde_yaml::from_str(include_str!("../../../corpus/corpus.lock"))
+
+    let lock: CorpusLock = serde_yaml::from_str(include_str!("../../../corpus/corpus.lock"))
         .expect("corpus.lock parses");
-    let mut expected_cache_digest = String::new();
-    if let Some(packs) = lock["packs"].as_sequence() {
-        for pack in packs {
-            if pack["id"].as_str() == Some("sec-public/77d-260217")
-                && let Some(artifacts) = pack["artifacts"].as_sequence()
-            {
-                for artifact in artifacts {
-                    if artifact["path"].as_str() == Some("corpus/sec/aapl-10-k-2026/taxonomy-cache")
-                        && let Some(v) = artifact["manifest_sha256"].as_str()
-                    {
-                        expected_cache_digest = v.to_string();
-                    }
-                }
-            }
-        }
-    }
-    assert!(
-        !expected_cache_digest.is_empty(),
-        "cache digest missing from corpus.lock"
-    );
-    let cache_digest = cache_manifest_digest(&corpus.path().join("taxonomy-cache"));
-    assert_eq!(cache_digest, expected_cache_digest);
+    let (submission_root, _) = manifest
+        .submission
+        .path
+        .rsplit_once('/')
+        .expect("submission root");
+    let pin_path = format!("{submission_root}/taxonomy-cache");
+    let pin = lock
+        .packs
+        .iter()
+        .find(|pack| pack.id == manifest.pack)
+        .expect("locked corpus pack")
+        .artifacts
+        .iter()
+        .find(|artifact| artifact.path == pin_path)
+        .expect("locked taxonomy cache");
+    let cache = corpus.path().join("taxonomy-cache");
     assert_eq!(
-        fs::read_dir(corpus.path().join("taxonomy-cache"))
-            .expect("read cache")
-            .count(),
-        19
+        cache_manifest_digest(&cache),
+        pin.manifest_sha256.as_deref().expect("cache SHA-256")
     );
+    let entries: Vec<_> = fs::read_dir(&cache)
+        .expect("read cache")
+        .collect::<Result<_, _>>()
+        .expect("cache entries");
+    assert_eq!(entries.len(), pin.files.expect("cache file count"));
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry.file_type().expect("entry type").is_file())
+    );
+    let bytes: u64 = entries
+        .iter()
+        .map(|entry| entry.metadata().expect("cache entry metadata").len())
+        .sum();
+    assert_eq!(bytes, pin.bytes.expect("cache byte count"));
 
     let output = run_filing(
         &corpus,
@@ -258,10 +297,10 @@ fn pinned_filing_validates_from_a_copied_corpus() {
     );
     let json = parse_json(&output);
 
-    assert_identity(&json, &manifest);
-    assert_expected_facts(&json, &manifest);
-    assert_required_facts(&json, &manifest);
-    assert_verdict(&json, &manifest);
+    assert_identity(&json, manifest);
+    assert_expected_facts(&json, manifest);
+    assert_required_facts(&json, manifest);
+    assert_verdict(&json, manifest);
 }
 
 /// Filing identity, the primary member and its payload digest.
@@ -360,23 +399,17 @@ fn assert_required_facts(json: &serde_json::Value, manifest: &Manifest) {
         .iter()
         .filter_map(|fact| fact["concept"].as_str())
         .collect();
-    for required in &manifest.required_facts {
-        let local = required.rsplit(':').next().expect("local name");
-        let suffix = format!("}}{local}");
+    let required: RequiredFacts =
+        serde_yaml::from_str(REQUIRED_FACTS).expect("required facts profile parses");
+    assert_eq!(required.required_facts.len(), 14);
+    for fact in required.required_facts {
+        let local = fact.strip_prefix("dei:").expect("SEC DEI fact");
+        let expanded = format!("{{http://xbrl.sec.gov/dei/{}}}{local}", manifest.dei_year);
         assert!(
-            present.iter().any(|concept| concept.ends_with(&suffix)),
-            "required fact {required} is not in the report"
+            present.contains(&expanded.as_str()),
+            "required fact {expanded} is not in the report"
         );
-        // Expanded-name identity: at least the profile's primary required fact
-        // resolves to the SEC DEI namespace, not a local-name shortcut.
     }
-    // Confirm at least one fact uses the expanded DEI namespace.
-    assert!(
-        present
-            .iter()
-            .any(|concept| concept.starts_with("{http://xbrl.sec.gov/dei/2026}")),
-        "required facts are not matched by expanded name"
-    );
 }
 
 /// Findings, receipt and exit status agree with the pinned expectation.
@@ -402,13 +435,14 @@ fn assert_verdict(json: &serde_json::Value, manifest: &Manifest) {
         "receipt is not bound to the exact profile digest: {notes:?}"
     );
     let facts = json["report"]["facts"].as_array().expect("facts");
+    assert_eq!(facts.len(), manifest.expected.fact_count);
     let subject = format!("{} facts in 1 member(s)", facts.len());
     assert_eq!(json["receipt"]["subject"].as_str(), Some(subject.as_str()));
 }
 
 #[test]
 fn truncated_submission_is_rejected_without_a_report() {
-    let manifest = manifest();
+    let manifest = manifest(APPLE);
     let corpus = StagedCorpus::stage(&manifest);
 
     let bytes = fs::read(corpus.submission(&manifest)).expect("read submission");
@@ -434,7 +468,7 @@ fn truncated_submission_is_rejected_without_a_report() {
 }
 #[test]
 fn missing_required_dei_fact_is_reported_as_an_error() {
-    let manifest = manifest();
+    let manifest = manifest(APPLE);
     let corpus = StagedCorpus::stage(&manifest);
 
     let submission = corpus.submission(&manifest);
@@ -486,7 +520,7 @@ fn missing_required_dei_fact_is_reported_as_an_error() {
 
 #[test]
 fn banned_ix_fraction_is_reported_as_an_error() {
-    let manifest = manifest();
+    let manifest = manifest(APPLE);
     let corpus = StagedCorpus::stage(&manifest);
 
     let submission = corpus.submission(&manifest);
@@ -529,82 +563,102 @@ fn banned_ix_fraction_is_reported_as_an_error() {
     assert_eq!(json["receipt"]["result"].as_str(), Some("error"));
 }
 
-#[test]
-fn missing_taxonomy_cache_entry_does_not_yield_a_clean_receipt() {
-    let manifest = manifest();
-    let corpus = StagedCorpus::stage(&manifest);
+fn required_dei_cache(corpus: &StagedCorpus, manifest: &Manifest) -> PathBuf {
+    let url = format!(
+        "https://xbrl.sec.gov/dei/{0}/dei-{0}.xsd",
+        manifest.dei_year
+    );
+    let cache = corpus
+        .path()
+        .join("taxonomy-cache")
+        .join(format!("{}.taxonomy", hex(Sha256::digest(url))));
+    assert!(
+        cache.is_file(),
+        "pinned DEI import missing from staged corpus"
+    );
+    cache
+}
 
-    // Remove one required cache entry: taxonomy resolution must fail and the
-    // receipt must not claim success.
-    let cache = corpus.path().join("taxonomy-cache");
-    let mut removed = false;
-    for entry in fs::read_dir(&cache).expect("read cache") {
-        let entry = entry.expect("entry");
-        if entry.file_type().expect("type").is_file() {
-            fs::remove_file(entry.path()).expect("remove cache entry");
-            removed = true;
-            break;
-        }
-    }
-    assert!(removed, "no cache entry to remove");
-
+fn assert_taxonomy_rejected(corpus: &StagedCorpus, manifest: &Manifest, detail: &str) {
     let output = run_filing(
-        &corpus,
+        corpus,
         Path::new(&submission_file_name(&manifest.submission.path)),
         true,
     );
     let json = parse_json(&output);
-    assert_ne!(
-        json["receipt"]["result"].as_str(),
-        Some("success"),
-        "missing taxonomy cache must not produce a clean receipt"
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "{:?}",
+        json["report"]["findings"]
     );
-    let findings = findings_of(&json["report"]);
+    assert_eq!(json["receipt"]["result"].as_str(), Some("error"));
+    let taxonomy_findings: Vec<_> = json["report"]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|finding| finding["rule_id"] == "XBRL.TAXONOMY.UNRESOLVED")
+        .collect();
+    assert_eq!(taxonomy_findings.len(), 1);
+    let finding = taxonomy_findings[0];
+    assert_eq!(finding["severity"], "error");
+    let message = finding["message"].as_str().expect("message");
     assert!(
-        findings
-            .iter()
-            .any(|(rule, _)| rule == "XBRL.TAXONOMY.UNRESOLVED")
-            || findings
-                .iter()
-                .any(|(rule, _)| rule == "XBRL.TAXONOMY.NOT_RESOLVED"),
-        "unresolved taxonomy must be reported: {findings:?}"
+        message.contains(detail),
+        "{message:?} does not mention {detail:?}"
     );
 }
 
 #[test]
-fn modified_taxonomy_cache_entry_does_not_yield_a_clean_receipt() {
-    let manifest = manifest();
-    let corpus = StagedCorpus::stage(&manifest);
-
-    // Tamper with one cache entry: the loader must reject it.
-    let cache = corpus.path().join("taxonomy-cache");
-    let mut tampered = false;
-    for entry in fs::read_dir(&cache).expect("read cache") {
-        let entry = entry.expect("entry");
-        if entry.file_type().expect("type").is_file() {
-            let path = entry.path();
-            let mut bytes = fs::read(&path).expect("read");
-            if !bytes.is_empty() {
-                bytes[0] ^= 0xFF;
-                fs::write(&path, bytes).expect("write");
-                tampered = true;
-                break;
-            }
-        }
+fn missing_required_taxonomy_cache_entry_fails_validation() {
+    for source in [APPLE, BOOT_BARN] {
+        let manifest = manifest(source);
+        let corpus = StagedCorpus::stage(&manifest);
+        fs::remove_file(required_dei_cache(&corpus, &manifest)).expect("remove DEI schema");
+        let url = format!(
+            "https://xbrl.sec.gov/dei/{0}/dei-{0}.xsd",
+            manifest.dei_year
+        );
+        assert_taxonomy_rejected(&corpus, &manifest, &url);
     }
-    assert!(tampered, "no cache entry to tamper");
+}
 
-    let output = run_filing(
-        &corpus,
-        Path::new(&submission_file_name(&manifest.submission.path)),
-        true,
-    );
-    let json = parse_json(&output);
-    assert_ne!(
-        json["receipt"]["result"].as_str(),
-        Some("success"),
-        "modified taxonomy cache must not produce a clean receipt"
-    );
+#[test]
+fn malformed_required_taxonomy_cache_entry_fails_validation() {
+    let manifest = manifest(APPLE);
+    let corpus = StagedCorpus::stage(&manifest);
+    fs::write(required_dei_cache(&corpus, &manifest), b"<xs:schema")
+        .expect("replace DEI schema with malformed XML");
+    assert_taxonomy_rejected(&corpus, &manifest, "xml parse error");
+}
+
+#[test]
+fn unrelated_schema_cannot_satisfy_required_taxonomy_import() {
+    let manifest = manifest(APPLE);
+    let corpus = StagedCorpus::stage(&manifest);
+    fs::write(required_dei_cache(&corpus, &manifest),
+        br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:unrelated"/>"#)
+        .expect("replace with a valid but unrelated schema");
+    assert_taxonomy_rejected(&corpus, &manifest, "expected imported namespace");
+}
+
+#[test]
+fn missing_declared_schema_does_not_fall_back_to_another_submission_schema() {
+    let manifest = manifest(APPLE);
+    let corpus = StagedCorpus::stage(&manifest);
+    let submission = corpus.submission(&manifest);
+    let text = fs::read_to_string(&submission).expect("read submission");
+    let (start, end) = primary_payload_range(&text, &manifest.primary.filename);
+    let payload = &text[start..end];
+    let declared = "xlink:href=\"aapl-20260926.xsd\"";
+    assert_eq!(payload.matches(declared).count(), 1);
+    let mutated = payload.replace(declared, "xlink:href=\"not-in-submission.xsd\"");
+    fs::write(
+        submission,
+        format!("{}{}{}", &text[..start], mutated, &text[end..]),
+    )
+    .expect("write mutated submission");
+    assert_taxonomy_rejected(&corpus, &manifest, "not-in-submission.xsd");
 }
 
 /// Byte range of the primary member's `<TEXT>` payload inside the submission.

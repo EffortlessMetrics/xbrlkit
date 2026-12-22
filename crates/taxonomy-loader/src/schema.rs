@@ -164,11 +164,27 @@ fn resolve_qname(qname: &str, ns_map: &HashMap<String, String>) -> Option<(Strin
     }
 }
 
+pub(crate) fn target_namespace(content: &str) -> Result<String, TaxonomyLoaderError> {
+    let doc = Document::parse(content)?;
+    let root = doc.root_element();
+    if !root.has_tag_name(("http://www.w3.org/2001/XMLSchema", "schema")) {
+        return Err(TaxonomyLoaderError::MissingElement(
+            "XSD schema root".into(),
+        ));
+    }
+    Ok(root.attribute("targetNamespace").unwrap_or("").to_string())
+}
+
+pub(crate) struct SchemaRef {
+    pub path: String,
+    pub namespace: Option<String>,
+}
+
 /// Extracts schema import/include references from the schema.
-pub fn extract_import_refs(
+pub(crate) fn extract_import_refs(
     content: &str,
     base_path: &str,
-) -> Result<Vec<String>, TaxonomyLoaderError> {
+) -> Result<Vec<SchemaRef>, TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
     let mut refs = Vec::new();
 
@@ -180,7 +196,11 @@ pub fn extract_import_refs(
             && let Some(schema_location) = node.attribute("schemaLocation")
         {
             let resolved = xml_util::resolve_path(&base_dir, schema_location);
-            refs.push(resolved);
+            refs.push(SchemaRef {
+                path: resolved,
+                namespace: (tag == "import")
+                    .then(|| node.attribute("namespace").unwrap_or("").to_string()),
+            });
         }
     }
 
@@ -254,8 +274,8 @@ mod tests {
     fn test_extract_import_refs() {
         let refs = extract_import_refs(TEST_SCHEMA, "test.xsd").unwrap();
         assert_eq!(refs.len(), 2);
-        assert!(refs.iter().any(|r| r.contains("xbrl-instance")));
-        assert!(refs.iter().any(|r| r.contains("xbrldt-2005")));
+        assert!(refs.iter().any(|r| r.path.contains("xbrl-instance")));
+        assert!(refs.iter().any(|r| r.path.contains("xbrldt-2005")));
     }
 
     #[test]

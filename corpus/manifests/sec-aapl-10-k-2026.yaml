@@ -15,6 +15,7 @@
 # pinned here and must pass with no network and no checkout.
 
 pack: sec-public/77d-260217
+dei_year: 2026
 accession: "0000320193-26-000026"
 cik: "0000320193"
 registrant: Apple Inc.
@@ -51,6 +52,7 @@ taxonomy_cache:
 
 # Expected verdict for the unmodified submission under sec/efm-77/opco.
 expected:
+  fact_count: 1242
   receipt_result: warning
   exit_code: 0
   findings:

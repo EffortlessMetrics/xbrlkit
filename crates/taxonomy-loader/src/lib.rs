@@ -488,7 +488,7 @@ pub fn load_taxonomy(entrypoint: &str) -> Result<DimensionTaxonomy, TaxonomyLoad
 #[derive(Debug, Clone)]
 pub struct TaxonomyLoader {
     cache_dir: Option<std::path::PathBuf>,
-    visited: std::cell::RefCell<HashSet<String>>,
+    visited: std::cell::RefCell<HashMap<String, String>>,
     cache_hits: std::cell::RefCell<HashSet<String>>,
     loaded_schemas: std::cell::RefCell<HashSet<String>>,
     offline_contents: Option<HashMap<String, String>>,
@@ -514,7 +514,7 @@ impl TaxonomyLoader {
     pub fn new() -> Self {
         Self {
             cache_dir: None,
-            visited: std::cell::RefCell::new(HashSet::new()),
+            visited: std::cell::RefCell::new(HashMap::new()),
             cache_hits: std::cell::RefCell::new(HashSet::new()),
             loaded_schemas: std::cell::RefCell::new(HashSet::new()),
             offline_contents: None,
@@ -553,7 +553,7 @@ impl TaxonomyLoader {
         let http_transport = Self::build_http_transport();
         Self {
             cache_dir: Some(cache_dir),
-            visited: std::cell::RefCell::new(HashSet::new()),
+            visited: std::cell::RefCell::new(HashMap::new()),
             cache_hits: std::cell::RefCell::new(HashSet::new()),
             loaded_schemas: std::cell::RefCell::new(HashSet::new()),
             offline_contents,
@@ -657,7 +657,7 @@ impl TaxonomyLoader {
         let mut taxonomy = DimensionTaxonomy::new();
 
         // Load the entrypoint schema
-        self.load_schema_recursive(entrypoint, &mut taxonomy)?;
+        self.load_schema_recursive(entrypoint, None, &mut taxonomy)?;
 
         Ok(taxonomy)
     }
@@ -665,16 +665,29 @@ impl TaxonomyLoader {
     fn load_schema_recursive(
         &self,
         path: &str,
+        namespace: Option<&str>,
         taxonomy: &mut DimensionTaxonomy,
     ) -> Result<(), TaxonomyLoaderError> {
-        // Prevent circular imports
-        if self.visited.borrow().contains(path) {
-            return Ok(());
+        let check_namespace = |actual: &str| {
+            if let Some(expected) = namespace
+                && actual != expected
+            {
+                return Err(TaxonomyLoaderError::InvalidSchemaRef(format!(
+                    "expected imported namespace {expected:?}, found {actual:?}"
+                )));
+            }
+            Ok(())
+        };
+        // Prevent circular imports without skipping the namespace obligation
+        // when two import edges reference the same document.
+        if let Some(actual) = self.visited.borrow().get(path) {
+            return check_namespace(actual);
         }
-        self.visited.borrow_mut().insert(path.to_string());
 
-        // Read schema content
         let content = self.fetch_content(path)?;
+        let actual = schema::target_namespace(&content)?;
+        check_namespace(&actual)?;
+        self.visited.borrow_mut().insert(path.to_string(), actual);
 
         // Parse schema for dimension elements and record its element ids so
         // linkbase locators can join declarations by expanded name.
@@ -685,7 +698,11 @@ impl TaxonomyLoader {
         // contains imported declarations when linkbase locators are resolved.
         let import_refs = schema::extract_import_refs(&content, path)?;
         for import_ref in import_refs {
-            self.load_schema_recursive(&import_ref, taxonomy)?;
+            self.load_schema_recursive(
+                &import_ref.path,
+                import_ref.namespace.as_deref(),
+                taxonomy,
+            )?;
         }
 
         // Find and load linked linkbases
@@ -980,7 +997,7 @@ mod tests {
     fn loader_with_transport(transport: std::sync::Arc<TestTransport>) -> TaxonomyLoader {
         TaxonomyLoader {
             cache_dir: None,
-            visited: std::cell::RefCell::new(HashSet::new()),
+            visited: std::cell::RefCell::new(HashMap::new()),
             cache_hits: std::cell::RefCell::new(HashSet::new()),
             loaded_schemas: std::cell::RefCell::new(HashSet::new()),
             offline_contents: None,

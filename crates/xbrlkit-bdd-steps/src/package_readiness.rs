@@ -32,7 +32,7 @@ pub const EXPECTED_PRIVATE_PACKAGES: [&str; 7] = [
     "xtask",
 ];
 
-const EXPECTED_VERSION: &str = "0.1.0-alpha.4";
+const EXPECTED_VERSION: &str = "0.1.0-alpha.5";
 const EXPECTED_LICENSE: &str = "AGPL-3.0-or-later";
 const EXPECTED_REPOSITORY: &str = "https://github.com/EffortlessMetrics/xbrlkit";
 const EXPECTED_RUST_VERSION: &str = "1.100.1";
@@ -538,7 +538,7 @@ mod tests {
     use super::*;
 
     fn package_id(name: &str) -> String {
-        format!("path+file:///repo/{name}#0.1.0-alpha.4")
+        format!("path+file:///repo/{name}#0.1.0-alpha.5")
     }
 
     fn publishable_package(name: &str) -> PackageMetadata {
@@ -784,7 +784,7 @@ mod tests {
                 {
                     "id": "pkg-public",
                     "name": "xbrlkit-cli",
-                    "version": "0.1.0-alpha.4",
+                    "version": "0.1.0-alpha.5",
                     "license": "AGPL-3.0-or-later",
                     "repository": "https://github.com/EffortlessMetrics/xbrlkit",
                     "rust_version": "1.100.1",
@@ -793,7 +793,7 @@ mod tests {
                 {
                     "id": "pkg-private",
                     "name": "xtask",
-                    "version": "0.1.0-alpha.4",
+                    "version": "0.1.0-alpha.5",
                     "license": "AGPL-3.0-or-later",
                     "repository": "https://github.com/EffortlessMetrics/xbrlkit",
                     "rust_version": "1.100.1",

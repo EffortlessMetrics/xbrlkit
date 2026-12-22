@@ -16,45 +16,108 @@ pub enum NumericError {
     Malformed(String),
 }
 
+// Canonical decimal strings expand the exponent into literal digits. Bound
+// that expansion instead of attempting a multi-gigabyte allocation.
+pub(crate) const MAX_SCALE_MAGNITUDE: u32 = 4096;
+
 /// Normalizes one inline numeric lexical to a canonical decimal string.
 ///
+/// This helper accepts a lexical format without an XML namespace context.
+/// Filing extraction resolves the format `QName` before normalizing a value.
+///
 /// # Errors
-/// Returns [`NumericError`] when the text is empty or is not a sequence of
-/// digits with at most one decimal separator after formatting is applied.
+/// Returns [`NumericError`] for an unknown format, an unsupported scale, or
+/// a value that cannot be normalized with the selected format.
 pub fn normalize_numeric(
     raw: &str,
     format: Option<&str>,
     scale: Option<i32>,
     sign: i32,
 ) -> Result<String, NumericError> {
+    let transform = match format {
+        None => NumericTransform::DotDecimal,
+        Some("ixt-sec:numwordsen") => NumericTransform::SecNumberWords,
+        Some(lexical) => {
+            let local = lexical.rsplit_once(':').map_or(lexical, |(_, local)| local);
+            NumericTransform::standard(local)
+                .ok_or_else(|| NumericError::Malformed(format!("unsupported format {lexical:?}")))?
+        }
+    };
+    normalize_with_transform(raw, transform, scale, sign)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum NumericTransform {
+    DotDecimal,
+    CommaDecimal,
+    ZeroDash,
+    FixedZero,
+    SecNumberWords,
+}
+
+impl NumericTransform {
+    fn standard(local: &str) -> Option<Self> {
+        match local {
+            "num-dot-decimal" | "numdotdecimal" => Some(Self::DotDecimal),
+            "num-comma-decimal" | "numcommadecimal" => Some(Self::CommaDecimal),
+            "zerodash" => Some(Self::ZeroDash),
+            "fixed-zero" => Some(Self::FixedZero),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn resolve(namespace: &str, local: &str) -> Option<Self> {
+        match (namespace, local) {
+            (
+                "http://www.sec.gov/inlineXBRL/transformation/2015-08-31"
+                | "https://www.sec.gov/inlineXBRL/transformation/2015-08-31",
+                "numwordsen",
+            ) => Some(Self::SecNumberWords),
+            (
+                "http://www.xbrl.org/inlineXBRL/transformation/2011-07-31"
+                | "http://www.xbrl.org/inlineXBRL/transformation/2015-02-26",
+                "numdotdecimal" | "numcommadecimal" | "zerodash",
+            )
+            | (
+                "http://www.xbrl.org/inlineXBRL/transformation/2020-02-12"
+                | "http://www.xbrl.org/inlineXBRL/transformation/2022-02-16",
+                "num-dot-decimal" | "num-comma-decimal" | "fixed-zero",
+            ) => Self::standard(local),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) fn normalize_with_transform(
+    raw: &str,
+    transform: NumericTransform,
+    scale: Option<i32>,
+    sign: i32,
+) -> Result<String, NumericError> {
+    let exponent = scale.unwrap_or(0);
+    if exponent.unsigned_abs() > MAX_SCALE_MAGNITUDE {
+        return Err(NumericError::Malformed(format!(
+            "unsupported scale {exponent}"
+        )));
+    }
+    if matches!(transform, NumericTransform::FixedZero) {
+        return Ok("0".to_string());
+    }
     let mut text = raw.trim().replace('\u{a0}', " ");
     if text.is_empty() {
         return Err(NumericError::Empty);
     }
-    let format = format.unwrap_or_default().to_ascii_lowercase();
-
-    if format.contains("fixed-zero") {
-        return Ok("0".to_string());
+    if matches!(transform, NumericTransform::SecNumberWords) {
+        let value =
+            number_words(&text).ok_or_else(|| NumericError::Malformed(raw.trim().to_string()))?;
+        return Ok(scaled_decimal(&value.to_string(), exponent, sign < 0));
     }
-    if (format.contains("numword") || format.contains("num-word"))
-        && let Some(value) = number_words(&text)
-    {
-        let scaled = match scale {
-            Some(s) if s >= 0 => value * 10_i128.pow(u32::try_from(s).unwrap_or(0)),
-            Some(s) => value / 10_i128.pow(s.unsigned_abs()),
-            None => value,
-        };
-        let final_value = if sign < 0 && scaled != 0 {
-            -scaled
+    if matches!(transform, NumericTransform::ZeroDash) {
+        return if matches!(text.as_str(), "-" | "\u{2013}" | "\u{2014}") {
+            Ok("0".to_string())
         } else {
-            scaled
+            Err(NumericError::Malformed(raw.trim().to_string()))
         };
-        return Ok(final_value.to_string());
-    }
-    if (format.contains("zerodash") || format.contains("zero-dash"))
-        && matches!(text.as_str(), "-" | "\u{2013}" | "\u{2014}")
-    {
-        return Ok("0".to_string());
     }
 
     let mut negative = false;
@@ -63,7 +126,7 @@ pub fn normalize_numeric(
         text = text[1..text.len() - 1].trim().to_string();
     }
 
-    if format.contains("comma-decimal") || format.contains("commadecimal") {
+    if matches!(transform, NumericTransform::CommaDecimal) {
         text = text.replace('.', "").replace(',', ".");
     } else {
         text = text.replace(',', "");
@@ -77,7 +140,7 @@ pub fn normalize_numeric(
         text = rest.to_string();
     }
 
-    if text.is_empty() {
+    if !text.bytes().any(|byte| byte.is_ascii_digit()) {
         return Err(NumericError::Malformed(raw.trim().to_string()));
     }
     let mut seen_separator = false;
@@ -94,10 +157,11 @@ pub fn normalize_numeric(
     if sign < 0 {
         negative = !negative;
     }
-    Ok(canonical_decimal(
-        &shift_decimal(&text, scale.unwrap_or(0)),
-        negative,
-    ))
+    Ok(scaled_decimal(&text, exponent, negative))
+}
+
+fn scaled_decimal(digits: &str, exponent: i32, negative: bool) -> String {
+    canonical_decimal(&shift_decimal(digits, exponent), negative)
 }
 
 /// Parses English number words used by `ixt-sec:numwordsen`.
@@ -106,9 +170,8 @@ pub fn normalize_numeric(
 /// billion scale words, so `twenty-one` and `one hundred` normalize the same
 /// way as their digit forms.
 fn number_words(text: &str) -> Option<i128> {
-    const UNITS: [(&str, i128); 21] = [
+    const UNITS: [(&str, i128); 20] = [
         ("zero", 0),
-        ("no", 0),
         ("one", 1),
         ("two", 2),
         ("three", 3),
@@ -140,6 +203,10 @@ fn number_words(text: &str) -> Option<i128> {
         ("ninety", 90),
     ];
 
+    if text.eq_ignore_ascii_case("no") || text.eq_ignore_ascii_case("none") {
+        return Some(0);
+    }
+
     let mut total = 0_i128;
     let mut current = 0_i128;
     let mut saw_word = false;
@@ -148,17 +215,21 @@ fn number_words(text: &str) -> Option<i128> {
         .split(|ch: char| ch.is_whitespace() || ch == '-')
         .filter(|word| !word.is_empty())
     {
-        saw_word = true;
         if word == "and" {
             continue;
         }
         if let Some((_, value)) = UNITS.iter().find(|(name, _)| *name == word) {
+            saw_word = true;
             current = current.checked_add(*value)?;
             continue;
         }
         if let Some((_, value)) = TENS.iter().find(|(name, _)| *name == word) {
+            saw_word = true;
             current = current.checked_add(*value)?;
             continue;
+        }
+        if !saw_word {
+            return None;
         }
         match word {
             "hundred" => current = current.checked_mul(100)?,
@@ -300,5 +371,7 @@ mod tests {
             Err(NumericError::Empty)
         );
         assert!(normalize_numeric("1.2.3", None, None, 1).is_err());
+        assert!(normalize_numeric(".", None, None, 1).is_err());
+        assert!(normalize_numeric("2", Some("ixt:unknown"), None, 1).is_err());
     }
 }

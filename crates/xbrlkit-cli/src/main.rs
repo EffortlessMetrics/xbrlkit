@@ -51,7 +51,7 @@ enum Command {
         #[arg(long, default_value = "sec/efm-77/opco")]
         profile: String,
         /// Directory holding the pinned, SHA-256 keyed taxonomy cache. Without
-        /// it dimensional checks are skipped and reported as unresolved.
+        /// it dimensional checks are skipped and validation reports an error.
         #[arg(long, value_name = "DIR")]
         taxonomy_cache: Option<PathBuf>,
         /// Allow fetching taxonomy documents that are missing from the cache.
@@ -450,7 +450,7 @@ fn validate_filing_command(
 /// throwaway directory so the relative references inside the extension schema
 /// resolve, while the pinned cache stays read-only: an acceptance run must be
 /// able to validate against a corpus it cannot write to. Any failure is
-/// recorded on the report as a warning instead of silently validating against
+/// recorded on the report as an error instead of silently validating against
 /// an empty taxonomy.
 fn resolve_filing_taxonomy(
     assembly: &xbrlkit_rs::SubmissionAssembly,
@@ -458,13 +458,15 @@ fn resolve_filing_taxonomy(
     allow_network: bool,
     report: &mut xbrlkit_report_types::CanonicalReport,
 ) -> xbrlkit_taxonomy_types::DimensionTaxonomy {
+    use std::io::Write as _;
+
     fn unresolved(
         report: &mut xbrlkit_report_types::CanonicalReport,
         message: String,
     ) -> xbrlkit_taxonomy_types::DimensionTaxonomy {
         report.findings.push(ValidationFinding::new(
             "XBRL.TAXONOMY.UNRESOLVED",
-            "warning",
+            "error",
             message,
         ));
         xbrlkit_taxonomy_types::DimensionTaxonomy::new()
@@ -476,9 +478,11 @@ fn resolve_filing_taxonomy(
             "No --taxonomy-cache supplied; dimensional checks were skipped".to_string(),
         );
     };
-    let staged = StagedTaxonomy::create();
-    let entry_dir = match staged.as_ref() {
-        Ok(staged) => staged.path.clone(),
+    let staged = match tempfile::Builder::new()
+        .prefix("xbrlkit-taxonomy-")
+        .tempdir()
+    {
+        Ok(staged) => staged,
         Err(error) => {
             return unresolved(
                 report,
@@ -486,38 +490,48 @@ fn resolve_filing_taxonomy(
             );
         }
     };
+    let entry_dir = staged.path();
     for document in assembly.taxonomy_documents() {
         let Some(text) = document.content() else {
             continue;
         };
-        let path = entry_dir.join(&document.filename);
-        if let Err(error) = std::fs::write(&path, text) {
+        if !is_taxonomy_basename(&document.filename) {
             return unresolved(
                 report,
-                format!("could not stage {}: {error}", path.display()),
+                format!("Unsupported taxonomy document name {:?}", document.filename),
+            );
+        }
+        let path = entry_dir.join(&document.filename);
+        if let Err(error) =
+            std::fs::File::create_new(path).and_then(|mut file| file.write_all(text.as_bytes()))
+        {
+            return unresolved(
+                report,
+                format!("could not stage {:?}: {error}", document.filename),
             );
         }
     }
-    let entrypoint = assembly
-        .schema_refs()
-        .iter()
-        .find_map(|href| {
-            let name = href.rsplit(['/', '\\']).next()?;
-            let candidate = entry_dir.join(name);
-            candidate.is_file().then_some(candidate)
-        })
-        .or_else(|| {
-            assembly
-                .taxonomy_documents()
-                .find(|document| document.filename.to_ascii_lowercase().ends_with(".xsd"))
-                .map(|document| entry_dir.join(&document.filename))
-        });
-    let Some(entrypoint) = entrypoint else {
+    let [href] = assembly.schema_refs() else {
         return unresolved(
             report,
-            "Primary member declares no schema that the submission provides".to_string(),
+            "Primary member must declare exactly one taxonomy schema".to_string(),
         );
     };
+    // Match the declared document, never a different schema from the submission.
+    // Both pinned filings declare a submission-relative, single-file entrypoint.
+    if !is_taxonomy_basename(href)
+        || !assembly
+            .taxonomy_documents()
+            .any(|document| &document.filename == href)
+    {
+        return unresolved(
+            report,
+            format!(
+                "Primary member declares schema {href:?}, but the submission does not provide it"
+            ),
+        );
+    }
+    let entrypoint = entry_dir.join(href);
     let loader = if allow_network {
         taxonomy_loader::TaxonomyLoader::with_cache_dir(cache_dir)
     } else {
@@ -527,39 +541,20 @@ fn resolve_filing_taxonomy(
         Ok(taxonomy) => taxonomy,
         Err(error) => unresolved(
             report,
-            format!(
-                "Taxonomy {} could not be resolved: {error}",
-                entrypoint.display()
-            ),
+            format!("Taxonomy {href} could not be resolved: {error}"),
         ),
     }
 }
 
-/// A temporary directory holding one filing's staged taxonomy documents.
-///
-/// Dropping it removes the tree, so a validation run leaves no residue next to
-/// the corpus or in the working directory.
-struct StagedTaxonomy {
-    path: PathBuf,
-}
-
-impl StagedTaxonomy {
-    fn create() -> std::io::Result<Self> {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |duration| duration.as_nanos());
-        let path =
-            std::env::temp_dir().join(format!("xbrlkit-taxonomy-{}-{nanos}", std::process::id()));
-        std::fs::create_dir_all(&path)?;
-        Ok(Self { path })
-    }
-}
-
-impl Drop for StagedTaxonomy {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
-    }
+/// This filing lane stages flat EDGAR attachment names, not filesystem paths.
+fn is_taxonomy_basename(name: &str) -> bool {
+    name.as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphanumeric)
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
+        && !name.ends_with('.')
 }
 
 fn exit_code_from_result(result: xbrlkit_rs::RunResult) -> i32 {

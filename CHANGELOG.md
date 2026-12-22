@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 0.1.0-alpha.5 (unreleased)
+
+- Add an offline SEC submission-to-verdict CLI path with namespace-aware facts, pinned taxonomy inputs, and a profile-bound receipt. The pinned Apple and Boot Barn filings exercise selected rules; this is not a full EFM conformance claim.
+
 ### 0.1.0-alpha.4 - 2026-12-14 (published)
 
 - Expanded-name identity: `ExpandedName` in `xbrlkit-report-types`; schema, definition-linkbase locators (resolved against actual element IDs) and instance context dimension/member QNames share canonical `{uri}local` identity. Dimensional names in taxonomy/contexts are canonical keys; unresolved prefixes stay `?prefix:local`.

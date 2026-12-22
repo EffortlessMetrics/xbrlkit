@@ -54,7 +54,7 @@ pub fn strip_xbrl_transport_wrapper(input: &str) -> &str {
     let rest = rest.trim_start();
     let end = rest.trim_end();
     end.strip_suffix("</XBRL>")
-        .map_or(rest, |inner| inner.trim_end())
+        .map_or(body, |inner| inner.trim_end())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -73,7 +73,8 @@ impl FilingManifest {
         self.primary_document.as_deref().and_then(|name| {
             self.documents
                 .iter()
-                .find(|document| document.filename == name)
+                .find(|document| document.is_primary && document.filename == name)
+                .or_else(|| self.document(name))
         })
     }
 
@@ -122,13 +123,19 @@ fn header_value(input: &str, keys: &[&str]) -> Option<String> {
 }
 
 pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
-    let accession = header_value(input, &["ACCESSION NUMBER:"])
+    // The filing identity belongs to the header, not to document content.
+    let before_documents = find_ci(input, "<DOCUMENT>").map_or(input, |end| &input[..end]);
+    let header = find_ci(before_documents, "<SEC-HEADER>").map_or(before_documents, |start| {
+        let header = &before_documents[start..];
+        find_ci(header, "</SEC-HEADER>").map_or(header, |end| &header[..end])
+    });
+    let accession = header_value(header, &["ACCESSION NUMBER:"])
         .ok_or_else(|| FilingLoadError::Missing("accession number".to_string()))?;
-    let cik = header_value(input, &["CENTRAL INDEX KEY:"]);
-    let company_name = header_value(input, &["COMPANY CONFORMED NAME:"]);
-    let form = header_value(input, &["CONFORMED SUBMISSION TYPE:", "FORM TYPE:"]);
-    let period_of_report = header_value(input, &["CONFORMED PERIOD OF REPORT:"]);
-    let public_document_count = header_value(input, &["PUBLIC DOCUMENT COUNT:"])
+    let cik = header_value(header, &["CENTRAL INDEX KEY:"]);
+    let company_name = header_value(header, &["COMPANY CONFORMED NAME:"]);
+    let form = header_value(header, &["CONFORMED SUBMISSION TYPE:", "FORM TYPE:"]);
+    let period_of_report = header_value(header, &["CONFORMED PERIOD OF REPORT:"]);
+    let public_document_count = header_value(header, &["PUBLIC DOCUMENT COUNT:"])
         .and_then(|value| value.parse::<u32>().ok());
 
     Ok(FilingIdentity {
@@ -159,26 +166,37 @@ fn strip_leading_line_break(value: &str) -> &str {
 /// Field tags are read only from the block header (before `<TEXT>`) so
 /// document bodies that happen to contain `<TYPE>` or `<FILENAME>` text do not
 /// corrupt the index. The `<TEXT>` payload is retained on the document.
-#[must_use]
-pub fn parse_documents(input: &str) -> Vec<Document> {
+fn parse_documents(input: &str) -> Result<Vec<Document>, FilingLoadError> {
+    let malformed = |message: &str| FilingLoadError::Malformed(message.to_string());
     let mut documents = Vec::new();
     let mut rest = input;
     while let Some(start) = find_ci(rest, "<DOCUMENT>") {
         let after = &rest[start + "<DOCUMENT>".len()..];
         let Some(end) = find_ci(after, "</DOCUMENT>") else {
-            break;
+            return Err(malformed("missing closing </DOCUMENT>"));
         };
         let block = &after[..end];
+        if block
+            .lines()
+            .any(|line| line.trim().eq_ignore_ascii_case("<DOCUMENT>"))
+        {
+            return Err(malformed(
+                "a <DOCUMENT> opened before the previous document closed",
+            ));
+        }
         rest = &after[end + "</DOCUMENT>".len()..];
 
         let (meta, text) = if let Some(text_start) = find_ci(block, "<TEXT>") {
             let payload_start = text_start + "<TEXT>".len();
-            let payload_end = find_ci(&block[payload_start..], "</TEXT>")
-                .map_or(block.len(), |offset| payload_start + offset);
-            (
-                &block[..text_start],
-                Some(strip_leading_line_break(&block[payload_start..payload_end]).to_string()),
-            )
+            let Some(offset) = find_ci(&block[payload_start..], "</TEXT>") else {
+                return Err(malformed("missing closing </TEXT>"));
+            };
+            let payload = strip_leading_line_break(&block[payload_start..payload_start + offset]);
+            let body = payload.trim_start_matches('\u{feff}').trim();
+            if body.starts_with("<XBRL>") && !body.ends_with("</XBRL>") {
+                return Err(malformed("missing closing </XBRL> transport tag"));
+            }
+            (&block[..text_start], Some(payload.to_string()))
         } else {
             (block, None)
         };
@@ -215,15 +233,15 @@ pub fn parse_documents(input: &str) -> Vec<Document> {
             documents.push(document);
         }
     }
-    documents
+    Ok(documents)
 }
 
 /// Loads a filing manifest from a complete SGML submission.
 ///
 /// # Errors
 /// Returns an error when the header cannot be parsed, when no documents are
-/// present, or when the declared `PUBLIC DOCUMENT COUNT` disagrees with the
-/// documents actually loaded.
+/// present, when a document or payload is incomplete, or when the declared
+/// `PUBLIC DOCUMENT COUNT` disagrees with the documents actually loaded.
 pub fn load_from_submission(
     input: &str,
 ) -> Result<(FilingManifest, xbrlkit_receipts::Receipt), FilingLoadError> {
@@ -234,7 +252,7 @@ pub fn load_from_submission(
         ));
     }
     let filing = parse_identity(input)?;
-    let mut documents = parse_documents(input);
+    let mut documents = parse_documents(input)?;
     if documents.is_empty() {
         return Err(FilingLoadError::Malformed(
             "no complete <DOCUMENT> entries".to_string(),
@@ -248,26 +266,24 @@ pub fn load_from_submission(
             )));
         }
     }
-    let form = filing.form.clone();
-    for document in &mut documents {
-        document.is_primary = match (document.sequence, form.as_deref()) {
-            (Some(1), _) => true,
-            (_, Some(form)) if document.kind.eq_ignore_ascii_case(form) => true,
-            _ => false,
-        };
-    }
-    let _attachments: Vec<Attachment> = documents
+    let by_form = |document: &Document| {
+        filing
+            .form
+            .as_deref()
+            .is_some_and(|form| document.kind.eq_ignore_ascii_case(form))
+    };
+    let primary_index = documents
         .iter()
-        .map(|document| Attachment {
-            name: document.filename.clone(),
-            kind: document.kind.clone(),
+        .position(|document| by_form(document) && document.sequence == Some(1))
+        .or_else(|| documents.iter().position(by_form))
+        .or_else(|| {
+            documents
+                .iter()
+                .position(|document| document.sequence == Some(1))
         })
-        .collect();
-    let primary_document = documents
-        .iter()
-        .find(|document| document.is_primary)
-        .map(|document| document.filename.clone())
-        .or_else(|| documents.first().map(|document| document.filename.clone()));
+        .unwrap_or(0);
+    documents[primary_index].is_primary = true;
+    let primary_document = Some(documents[primary_index].filename.clone());
     let manifest = FilingManifest {
         filing,
         documents,
@@ -330,7 +346,7 @@ FILER:\n\
 
     #[test]
     fn retains_text_payloads_and_ignores_tags_inside_bodies() {
-        let documents = parse_documents(TABBED);
+        let documents = parse_documents(TABBED).expect("complete documents");
         assert_eq!(documents.len(), 2);
         assert_eq!(documents[0].filename, "aapl.htm");
         assert_eq!(documents[0].kind, "10-K");
@@ -359,13 +375,69 @@ FILER:\n\
     }
 
     #[test]
-    fn selects_the_primary_document_by_form() {
-        let (manifest, _) = load_from_submission(TABBED).expect("manifest");
-        assert_eq!(manifest.primary_document.as_deref(), Some("aapl.htm"));
-        assert_eq!(
-            manifest.primary().map(|document| document.kind.as_str()),
-            Some("10-K")
+    fn identity_ignores_metadata_from_document_bodies() {
+        let without_count = TABBED.replace("PUBLIC DOCUMENT COUNT:\t\t2\n", "");
+        let submission = without_count.replace(
+            "<table></table>",
+            "<table>\nPUBLIC DOCUMENT COUNT: 9\n</table>",
         );
-        assert!(manifest.document("ex21.htm").is_some());
+        let (manifest, _) = load_from_submission(&submission).expect("count is optional");
+        assert_eq!(manifest.filing.public_document_count, None);
+
+        let without_accession = TABBED
+            .replace("ACCESSION NUMBER:\t\t0000320193-26-000026\n", "")
+            .replace(
+                "<table></table>",
+                "<table>\nACCESSION NUMBER: example\n</table>",
+            );
+        assert!(matches!(
+            parse_identity(&without_accession),
+            Err(FilingLoadError::Missing(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_incomplete_document_or_payload() {
+        for (submission, missing_tag) in [
+            (format!("{TABBED}<DOCUMENT>\n"), "</DOCUMENT>"),
+            (TABBED.replacen("</TEXT>", "", 1), "</TEXT>"),
+            (
+                TABBED.replacen("<TEXT>\n<html>", "<TEXT>\n<XBRL>\n<html>", 1),
+                "</XBRL>",
+            ),
+        ] {
+            let error = load_from_submission(&submission).expect_err("submission is incomplete");
+            assert!(
+                matches!(error, FilingLoadError::Malformed(ref message) if message.contains(missing_tag)),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn selects_the_primary_document_by_form() {
+        let submission = TABBED
+            .replace(
+                "<TYPE>10-K\n<SEQUENCE>1\n<FILENAME>aapl.htm",
+                "<TYPE>EX-21.1\n<SEQUENCE>1\n<FILENAME>primary.htm",
+            )
+            .replace(
+                "<TYPE>EX-21.1\n<SEQUENCE>2\n<FILENAME>ex21.htm",
+                "<TYPE>10-K\n<SEQUENCE>2\n<FILENAME>primary.htm",
+            );
+        let (manifest, _) = load_from_submission(&submission).expect("manifest");
+        assert_eq!(manifest.primary_document.as_deref(), Some("primary.htm"));
+        let primary = manifest.primary().expect("primary document");
+        assert_eq!(primary.kind, "10-K");
+        assert_eq!(primary.sequence, Some(2));
+        assert_eq!(primary.content(), Some("<table></table>\n"));
+        assert_eq!(
+            manifest
+                .documents
+                .iter()
+                .filter(|doc| doc.is_primary)
+                .count(),
+            1
+        );
     }
 }
