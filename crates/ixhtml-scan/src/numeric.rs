@@ -40,7 +40,7 @@ pub fn normalize_numeric(
         && let Some(value) = number_words(&text)
     {
         let scaled = match scale {
-            Some(s) if s >= 0 => value * 10_i128.pow(s as u32),
+            Some(s) if s >= 0 => value * 10_i128.pow(u32::try_from(s).unwrap_or(0)),
             Some(s) => value / 10_i128.pow(s.unsigned_abs()),
             None => value,
         };

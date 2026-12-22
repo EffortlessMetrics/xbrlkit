@@ -45,10 +45,11 @@ pub fn classify(report: &CanonicalReport) -> DuplicateDisposition {
             .iter()
             .map(|fact| fact.decimals.as_deref().and_then(parse_precision))
             .fold(None, |acc, p| match (acc, p) {
-                (None, other) => other,
-                (other, None) => other,
-                (Some(Precision::Exact), Some(Precision::Places(n))) => Some(Precision::Places(n)),
-                (Some(Precision::Places(n)), Some(Precision::Exact)) => Some(Precision::Places(n)),
+                (None, other) | (other, None) => other,
+                (Some(Precision::Exact), Some(Precision::Places(n)))
+                | (Some(Precision::Places(n)), Some(Precision::Exact)) => {
+                    Some(Precision::Places(n))
+                }
                 (Some(Precision::Places(a)), Some(Precision::Places(b))) => {
                     Some(Precision::Places(a.min(b)))
                 }

@@ -388,6 +388,7 @@ struct FactAttributes {
 
 /// Reads a fact's attributes and reports the structural problems that still
 /// leave a usable fact (an unbound prefix, a missing `contextRef`).
+#[allow(clippy::too_many_lines)]
 fn read_fact_attributes(
     node: &roxmltree::Node<'_, '_>,
     local: &str,
@@ -429,6 +430,7 @@ fn read_fact_attributes(
     let context_ref = node.attribute("contextRef").map(str::to_string);
     let format = node.attribute("format").map(str::to_string);
     let sign_attr = node.attribute("sign");
+    #[allow(clippy::match_same_arms)]
     let (sign, sign_malformed) = match sign_attr {
         None | Some("") => (1, false),
         Some("-") => (-1, false),
@@ -445,20 +447,26 @@ fn read_fact_attributes(
     };
 
     if sign_malformed {
-        diagnostics.findings.push(finding(
-            "XBRL.INLINE.INVALID_SIGN",
-            "error",
-            diagnostics.member,
-            format!("Fact '{}' has an invalid sign attribute", name),
-        ).with_subject(concept.clone()));
+        diagnostics.findings.push(
+            finding(
+                "XBRL.INLINE.INVALID_SIGN",
+                "error",
+                diagnostics.member,
+                format!("Fact '{name}' has an invalid sign attribute"),
+            )
+            .with_subject(concept.clone()),
+        );
     }
     if scale_malformed {
-        diagnostics.findings.push(finding(
-            "XBRL.INLINE.INVALID_SCALE",
-            "error",
-            diagnostics.member,
-            format!("Fact '{}' has an invalid scale attribute", name),
-        ).with_subject(concept.clone()));
+        diagnostics.findings.push(
+            finding(
+                "XBRL.INLINE.INVALID_SCALE",
+                "error",
+                diagnostics.member,
+                format!("Fact '{name}' has an invalid scale attribute"),
+            )
+            .with_subject(concept.clone()),
+        );
     }
 
     let mut report = |rule: &str, message: String| {
