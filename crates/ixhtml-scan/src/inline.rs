@@ -428,14 +428,38 @@ fn read_fact_attributes(
     let unit_ref = node.attribute("unitRef").map(str::to_string);
     let context_ref = node.attribute("contextRef").map(str::to_string);
     let format = node.attribute("format").map(str::to_string);
-    let sign = if node.attribute("sign") == Some("-") {
-        -1
-    } else {
-        1
+    let sign_attr = node.attribute("sign");
+    let (sign, sign_malformed) = match sign_attr {
+        None | Some("") => (1, false),
+        Some("-") => (-1, false),
+        Some("+") => (1, false),
+        Some(_) => (1, true),
     };
-    let scale = node
-        .attribute("scale")
-        .and_then(|value| value.trim().parse::<i32>().ok());
+    let scale_attr = node.attribute("scale");
+    let (scale, scale_malformed) = match scale_attr {
+        None | Some("") => (None, false),
+        Some(value) => match value.trim().parse::<i32>() {
+            Ok(parsed) => (Some(parsed), false),
+            Err(_) => (None, true),
+        },
+    };
+
+    if sign_malformed {
+        diagnostics.findings.push(finding(
+            "XBRL.INLINE.INVALID_SIGN",
+            "error",
+            diagnostics.member,
+            format!("Fact '{}' has an invalid sign attribute", name),
+        ).with_subject(concept.clone()));
+    }
+    if scale_malformed {
+        diagnostics.findings.push(finding(
+            "XBRL.INLINE.INVALID_SCALE",
+            "error",
+            diagnostics.member,
+            format!("Fact '{}' has an invalid scale attribute", name),
+        ).with_subject(concept.clone()));
+    }
 
     let mut report = |rule: &str, message: String| {
         diagnostics

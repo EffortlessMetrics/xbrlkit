@@ -37,12 +37,40 @@ pub fn classify(report: &CanonicalReport) -> DuplicateDisposition {
             continue;
         }
         saw_duplicate = true;
-        let first = facts[0];
-        if facts
+        // The group is consistent iff every fact's value, rounded to the
+        // coarsest precision declared anywhere in the group, agrees. This is
+        // order-independent: the coarsest precision is a property of the whole
+        // group, not of whichever fact happened to come first.
+        let group_precision = facts
             .iter()
-            .skip(1)
-            .any(|other| !values_agree_at_declared_precision(first, other))
-        {
+            .map(|fact| fact.decimals.as_deref().and_then(parse_precision))
+            .fold(None, |acc, p| match (acc, p) {
+                (None, other) => other,
+                (other, None) => other,
+                (Some(Precision::Exact), Some(Precision::Places(n))) => Some(Precision::Places(n)),
+                (Some(Precision::Places(n)), Some(Precision::Exact)) => Some(Precision::Places(n)),
+                (Some(Precision::Places(a)), Some(Precision::Places(b))) => {
+                    Some(Precision::Places(a.min(b)))
+                }
+                (Some(Precision::Exact), Some(Precision::Exact)) => Some(Precision::Exact),
+            });
+        let Precision::Places(places) = group_precision.unwrap_or(Precision::Exact) else {
+            // All facts exact: they must be lexically identical.
+            let first = facts[0].value.as_str();
+            if facts.iter().any(|f| f.value != first) {
+                return DuplicateDisposition::Inconsistent;
+            }
+            continue;
+        };
+        let mut scaled: Vec<i128> = Vec::with_capacity(facts.len());
+        for fact in facts {
+            match scaled_integer(&fact.value, places) {
+                Some(v) => scaled.push(v),
+                None => return DuplicateDisposition::Inconsistent,
+            }
+        }
+        let first = scaled[0];
+        if scaled.iter().any(|v| *v != first) {
             return DuplicateDisposition::Inconsistent;
         }
     }

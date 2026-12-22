@@ -39,11 +39,17 @@ pub fn normalize_numeric(
     if (format.contains("numword") || format.contains("num-word"))
         && let Some(value) = number_words(&text)
     {
-        return Ok(if sign < 0 && value != 0 {
-            format!("-{value}")
+        let scaled = match scale {
+            Some(s) if s >= 0 => value * 10_i128.pow(s as u32),
+            Some(s) => value / 10_i128.pow(s.unsigned_abs()),
+            None => value,
+        };
+        let final_value = if sign < 0 && scaled != 0 {
+            -scaled
         } else {
-            value.to_string()
-        });
+            scaled
+        };
+        return Ok(final_value.to_string());
     }
     if (format.contains("zerodash") || format.contains("zero-dash"))
         && matches!(text.as_str(), "-" | "\u{2013}" | "\u{2014}")
