@@ -1,0 +1,678 @@
+//! Installed-binary acceptance for the pinned SEC filing corpus.
+//!
+//! These tests accept the artifact a user actually gets: the compiled binary,
+//! a copy of the pinned corpus, no checkout paths and no network. Every
+//! expectation comes from the pinned filing manifests and profile, so the
+//! evidence a reviewer reads and the assertions the build enforces cannot
+//! drift apart.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+const APPLE: &str = include_str!("../../../corpus/manifests/sec-aapl-10-k-2026.yaml");
+const BOOT_BARN: &str = include_str!("../../../corpus/manifests/sec-boot-barn-10-k-2026.yaml");
+const REQUIRED_FACTS: &str = include_str!("../../../profiles/sec/efm-77/opco/required_facts.yaml");
+
+/// The pinned corpus manifest.
+#[derive(Debug, Deserialize)]
+struct Manifest {
+    pack: String,
+    dei_year: u16,
+    accession: String,
+    form: String,
+    fiscal_year_end: String,
+    submission: SubmissionPin,
+    primary: PrimaryPin,
+    expected: Expected,
+    facts: Vec<ExpectedFact>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SubmissionPin {
+    path: String,
+    bytes: u64,
+    sha256: String,
+    documents: usize,
+}
+
+#[derive(Debug, Deserialize)]
+struct PrimaryPin {
+    filename: String,
+    payload_bytes: usize,
+    payload_sha256: String,
+    contexts: usize,
+    units: usize,
+    hidden_facts: usize,
+}
+
+#[derive(Debug, Deserialize)]
+struct Expected {
+    fact_count: usize,
+    receipt_result: String,
+    exit_code: i32,
+    findings: Vec<ExpectedFinding>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ExpectedFinding {
+    rule: String,
+    severity: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ExpectedFact {
+    concept: String,
+    context_ref: String,
+    unit_ref: Option<String>,
+    value: String,
+}
+
+fn manifest(source: &str) -> Manifest {
+    serde_yaml::from_str(source).expect("corpus manifest parses")
+}
+
+#[derive(Deserialize)]
+struct CorpusLock {
+    packs: Vec<Pack>,
+}
+
+#[derive(Deserialize)]
+struct Pack {
+    id: String,
+    artifacts: Vec<Artifact>,
+}
+
+#[derive(Deserialize)]
+struct Artifact {
+    path: String,
+    files: Option<usize>,
+    bytes: Option<u64>,
+    manifest_sha256: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RequiredFacts {
+    required_facts: Vec<String>,
+}
+
+/// A throwaway directory holding one copy of the pinned corpus.
+///
+/// The binary runs with this directory as its working directory and only
+/// relative paths, so nothing can reach back into the checkout.
+struct StagedCorpus {
+    dir: tempfile::TempDir,
+}
+
+impl StagedCorpus {
+    fn stage(manifest: &Manifest) -> Self {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let submission_name = submission_file_name(&manifest.submission.path);
+        let source = repo_root().join(&manifest.submission.path);
+        fs::copy(&source, dir.path().join(&submission_name)).expect("copy submission");
+        let pack_root = source.parent().expect("pack root");
+        copy_tree(
+            &pack_root.join("taxonomy-cache"),
+            &dir.path().join("taxonomy-cache"),
+        );
+        Self { dir }
+    }
+
+    fn path(&self) -> &Path {
+        self.dir.path()
+    }
+
+    fn submission(&self, manifest: &Manifest) -> PathBuf {
+        self.path()
+            .join(submission_file_name(&manifest.submission.path))
+    }
+}
+
+fn submission_file_name(path: &str) -> String {
+    Path::new(path)
+        .file_name()
+        .expect("submission file name")
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .canonicalize()
+        .expect("repository root")
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).expect("create directory");
+    for entry in fs::read_dir(from).expect("read directory") {
+        let entry = entry.expect("directory entry");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("file type").is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), &target).expect("copy file");
+        }
+    }
+}
+
+fn hex(digest: impl AsRef<[u8]>) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for byte in digest.as_ref() {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+/// Runs the installed binary against a staged submission.
+fn run_filing(corpus: &StagedCorpus, submission: &Path, json: bool) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_xbrlkit-cli"));
+    command
+        .current_dir(corpus.path())
+        .arg("validate-filing")
+        .arg(submission)
+        .arg("--taxonomy-cache")
+        .arg("taxonomy-cache");
+    if json {
+        command.arg("--json");
+    }
+    command.output().expect("running xbrlkit-cli")
+}
+
+fn cache_manifest_digest(root: &Path) -> String {
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for entry in fs::read_dir(root).expect("read cache") {
+        let entry = entry.expect("entry");
+        if !entry.file_type().expect("type").is_file() {
+            continue;
+        }
+        let bytes = fs::read(entry.path()).expect("read cache file");
+        entries.push((
+            entry.file_name().to_string_lossy().into_owned(),
+            hex(Sha256::digest(&bytes)),
+        ));
+    }
+    entries.sort();
+    let mut listing = String::new();
+    for (name, digest) in &entries {
+        listing.push_str(name);
+        listing.push(' ');
+        listing.push_str(digest);
+        listing.push('\n');
+    }
+    hex(Sha256::digest(listing.as_bytes()))
+}
+fn parse_json(output: &Output) -> serde_json::Value {
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!(
+            "stdout is not JSON ({error}); stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+    })
+}
+
+fn findings_of(report: &serde_json::Value) -> Vec<(String, String)> {
+    report["findings"]
+        .as_array()
+        .expect("findings array")
+        .iter()
+        .map(|finding| {
+            (
+                finding["rule_id"].as_str().expect("rule_id").to_string(),
+                finding["severity"].as_str().expect("severity").to_string(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn pinned_v78_apple_filing_validates_from_a_copied_corpus() {
+    assert_pinned_filing(&manifest(APPLE));
+}
+
+#[test]
+fn pinned_v77_boot_barn_filing_validates_from_a_copied_corpus() {
+    assert_pinned_filing(&manifest(BOOT_BARN));
+}
+
+fn assert_pinned_filing(manifest: &Manifest) {
+    let corpus = StagedCorpus::stage(manifest);
+    let bytes = fs::read(corpus.submission(manifest)).expect("read submission");
+    assert_eq!(bytes.len() as u64, manifest.submission.bytes);
+    assert_eq!(hex(Sha256::digest(&bytes)), manifest.submission.sha256);
+
+    let lock: CorpusLock = serde_yaml::from_str(include_str!("../../../corpus/corpus.lock"))
+        .expect("corpus.lock parses");
+    let (submission_root, _) = manifest
+        .submission
+        .path
+        .rsplit_once('/')
+        .expect("submission root");
+    let pin_path = format!("{submission_root}/taxonomy-cache");
+    let pin = lock
+        .packs
+        .iter()
+        .find(|pack| pack.id == manifest.pack)
+        .expect("locked corpus pack")
+        .artifacts
+        .iter()
+        .find(|artifact| artifact.path == pin_path)
+        .expect("locked taxonomy cache");
+    let cache = corpus.path().join("taxonomy-cache");
+    assert_eq!(
+        cache_manifest_digest(&cache),
+        pin.manifest_sha256.as_deref().expect("cache SHA-256")
+    );
+    let entries: Vec<_> = fs::read_dir(&cache)
+        .expect("read cache")
+        .collect::<Result<_, _>>()
+        .expect("cache entries");
+    assert_eq!(entries.len(), pin.files.expect("cache file count"));
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry.file_type().expect("entry type").is_file())
+    );
+    let bytes: u64 = entries
+        .iter()
+        .map(|entry| entry.metadata().expect("cache entry metadata").len())
+        .sum();
+    assert_eq!(bytes, pin.bytes.expect("cache byte count"));
+
+    let output = run_filing(
+        &corpus,
+        Path::new(&submission_file_name(&manifest.submission.path)),
+        true,
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(manifest.expected.exit_code),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let json = parse_json(&output);
+
+    assert_identity(&json, manifest);
+    assert_expected_facts(&json, manifest);
+    assert_required_facts(&json, manifest);
+    assert_verdict(&json, manifest);
+}
+
+/// Filing identity, the primary member and its payload digest.
+fn assert_identity(json: &serde_json::Value, manifest: &Manifest) {
+    assert_eq!(
+        json["manifest"]["filing"]["accession"].as_str(),
+        Some(manifest.accession.as_str())
+    );
+    assert_eq!(
+        json["manifest"]["filing"]["form"].as_str(),
+        Some(manifest.form.as_str())
+    );
+    let period = manifest.fiscal_year_end.replace('-', "");
+    assert_eq!(
+        json["manifest"]["filing"]["period_of_report"].as_str(),
+        Some(period.as_str())
+    );
+    assert_eq!(
+        json["manifest"]["documents"]
+            .as_array()
+            .expect("documents")
+            .len(),
+        manifest.submission.documents
+    );
+    assert_eq!(
+        json["inline"]["primary"].as_str(),
+        Some(manifest.primary.filename.as_str())
+    );
+    assert_eq!(
+        json["inline"]["payload_bytes"].as_u64(),
+        Some(manifest.primary.payload_bytes as u64)
+    );
+    assert_eq!(
+        json["inline"]["payload_sha256"].as_str(),
+        Some(manifest.primary.payload_sha256.as_str())
+    );
+    assert_eq!(
+        json["inline"]["contexts"].as_u64(),
+        Some(manifest.primary.contexts as u64)
+    );
+    assert_eq!(
+        json["inline"]["units"].as_u64(),
+        Some(manifest.primary.units as u64)
+    );
+    assert_eq!(
+        json["inline"]["hidden_facts"].as_u64(),
+        Some(manifest.primary.hidden_facts as u64)
+    );
+    assert_eq!(
+        json["report"]["members"],
+        serde_json::json!([manifest.primary.filename])
+    );
+}
+
+/// Representative concept/context/unit/value tuples, checked against the SEC's
+/// own rendered statements when the manifest was pinned.
+fn assert_expected_facts(json: &serde_json::Value, manifest: &Manifest) {
+    let facts = json["report"]["facts"].as_array().expect("facts");
+    for expected in &manifest.facts {
+        let matching: Vec<&serde_json::Value> = facts
+            .iter()
+            .filter(|fact| {
+                fact["concept"].as_str() == Some(expected.concept.as_str())
+                    && fact["context_ref"].as_str() == Some(expected.context_ref.as_str())
+                    && fact["unit_ref"].as_str() == expected.unit_ref.as_deref()
+            })
+            .collect();
+        assert!(
+            !matching.is_empty(),
+            "no fact for {} in {}",
+            expected.concept,
+            expected.context_ref
+        );
+        for fact in matching {
+            assert_eq!(
+                fact["value"].as_str(),
+                Some(expected.value.as_str()),
+                "value of {} in {}",
+                expected.concept,
+                expected.context_ref
+            );
+        }
+    }
+}
+
+/// Every profile-required fact resolved through the instance prefix map.
+fn assert_required_facts(json: &serde_json::Value, manifest: &Manifest) {
+    for finding in findings_of(&json["report"]) {
+        assert!(
+            !finding.0.starts_with("SEC.REQUIRED_FACT."),
+            "required fact missing: {finding:?}"
+        );
+    }
+    let facts = json["report"]["facts"].as_array().expect("facts");
+    let present: Vec<&str> = facts
+        .iter()
+        .filter_map(|fact| fact["concept"].as_str())
+        .collect();
+    let required: RequiredFacts =
+        serde_yaml::from_str(REQUIRED_FACTS).expect("required facts profile parses");
+    assert_eq!(required.required_facts.len(), 14);
+    for fact in required.required_facts {
+        let local = fact.strip_prefix("dei:").expect("SEC DEI fact");
+        let expanded = format!("{{http://xbrl.sec.gov/dei/{}}}{local}", manifest.dei_year);
+        assert!(
+            present.contains(&expanded.as_str()),
+            "required fact {expanded} is not in the report"
+        );
+    }
+}
+
+/// Findings, receipt and exit status agree with the pinned expectation.
+fn assert_verdict(json: &serde_json::Value, manifest: &Manifest) {
+    let expected: Vec<(String, String)> = manifest
+        .expected
+        .findings
+        .iter()
+        .map(|finding| (finding.rule.clone(), finding.severity.clone()))
+        .collect();
+    assert_eq!(findings_of(&json["report"]), expected);
+    assert_eq!(
+        json["receipt"]["result"].as_str(),
+        Some(manifest.expected.receipt_result.as_str())
+    );
+    assert_eq!(json["receipt"]["kind"].as_str(), Some("validation.report"));
+    let notes = json["receipt"]["notes"].as_array().expect("notes");
+    assert!(
+        notes.iter().any(|note| {
+            note.as_str()
+                .is_some_and(|text| text == "profile: sec/efm-77/opco be4493c6f0cf42ee3be7f3f7a55438cac20f8f686a063c5039a0f1ee281a227a")
+        }),
+        "receipt is not bound to the exact profile digest: {notes:?}"
+    );
+    let facts = json["report"]["facts"].as_array().expect("facts");
+    assert_eq!(facts.len(), manifest.expected.fact_count);
+    let subject = format!("{} facts in 1 member(s)", facts.len());
+    assert_eq!(json["receipt"]["subject"].as_str(), Some(subject.as_str()));
+}
+
+#[test]
+fn truncated_submission_is_rejected_without_a_report() {
+    let manifest = manifest(APPLE);
+    let corpus = StagedCorpus::stage(&manifest);
+
+    let bytes = fs::read(corpus.submission(&manifest)).expect("read submission");
+    fs::write(corpus.submission(&manifest), &bytes[..1_000_000])
+        .expect("write truncated submission");
+
+    let output = run_filing(
+        &corpus,
+        Path::new(&submission_file_name(&manifest.submission.path)),
+        true,
+    );
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        output.stdout.is_empty(),
+        "a rejected submission must not produce a report: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("malformed submission"),
+        "unexpected error: {stderr}"
+    );
+}
+#[test]
+fn missing_required_dei_fact_is_reported_as_an_error() {
+    let manifest = manifest(APPLE);
+    let corpus = StagedCorpus::stage(&manifest);
+
+    let submission = corpus.submission(&manifest);
+    let text = fs::read_to_string(&submission).expect("read submission");
+    let (start, end) = primary_payload_range(&text, &manifest.primary.filename);
+    let mut payload = text[start..end].to_string();
+    assert_eq!(payload.matches("name=\"dei:DocumentType\"").count(), 1);
+    payload = payload.replace(
+        "name=\"dei:DocumentType\"",
+        "name=\"dei:DocumentTypeRemoved\"",
+    );
+    let mutated = format!("{}{}{}", &text[..start], payload, &text[end..]);
+    fs::write(&submission, mutated).expect("write mutated submission");
+
+    let output = run_filing(
+        &corpus,
+        Path::new(&submission_file_name(&manifest.submission.path)),
+        true,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let json = parse_json(&output);
+
+    let findings = findings_of(&json["report"]);
+    assert!(
+        findings.contains(&(
+            "SEC.REQUIRED_FACT.DEI_DOCUMENTTYPE".to_string(),
+            "error".to_string()
+        )),
+        "missing required fact was not reported: {findings:?}"
+    );
+    assert!(
+        !findings.contains(&("SEC.INLINE.NO_IX_FRACTION".to_string(), "error".to_string())),
+        "banned element must not be reported here: {findings:?}"
+    );
+    assert_eq!(
+        json["report"]["facts"].as_array().expect("facts").len(),
+        1242
+    );
+    assert_eq!(json["receipt"]["result"].as_str(), Some("error"));
+    let notes = json["receipt"]["notes"].as_array().expect("notes");
+    assert!(
+        notes.iter().any(|note| {
+            note.as_str()
+                .is_some_and(|text| text == "profile: sec/efm-77/opco be4493c6f0cf42ee3be7f3f7a55438cac20f8f686a063c5039a0f1ee281a227a")
+        }),
+        "receipt is not bound to the exact profile digest: {notes:?}"
+    );
+}
+
+#[test]
+fn banned_ix_fraction_is_reported_as_an_error() {
+    let manifest = manifest(APPLE);
+    let corpus = StagedCorpus::stage(&manifest);
+
+    let submission = corpus.submission(&manifest);
+    let text = fs::read_to_string(&submission).expect("read submission");
+    let (start, end) = primary_payload_range(&text, &manifest.primary.filename);
+    let mut payload = text[start..end].to_string();
+    assert_eq!(payload.matches("</body>").count(), 1);
+    payload = payload.replace(
+        "</body>",
+        "<ix:fraction name=\"us-gaap:Assets\" contextRef=\"c-1\" unitRef=\"usd\" \
+         numerator=\"1\" denominator=\"2\"></ix:fraction></body>",
+    );
+    let mutated = format!("{}{}{}", &text[..start], payload, &text[end..]);
+    fs::write(&submission, mutated).expect("write mutated submission");
+
+    let output = run_filing(
+        &corpus,
+        Path::new(&submission_file_name(&manifest.submission.path)),
+        true,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let json = parse_json(&output);
+
+    let findings = findings_of(&json["report"]);
+    assert!(
+        findings.contains(&("SEC.INLINE.NO_IX_FRACTION".to_string(), "error".to_string())),
+        "banned element was not reported: {findings:?}"
+    );
+    assert!(
+        !findings.contains(&(
+            "SEC.REQUIRED_FACT.DEI_DOCUMENTTYPE".to_string(),
+            "error".to_string()
+        )),
+        "required fact must not be reported here: {findings:?}"
+    );
+    assert_eq!(
+        json["report"]["facts"].as_array().expect("facts").len(),
+        1242
+    );
+    assert_eq!(json["receipt"]["result"].as_str(), Some("error"));
+}
+
+fn required_dei_cache(corpus: &StagedCorpus, manifest: &Manifest) -> PathBuf {
+    let url = format!(
+        "https://xbrl.sec.gov/dei/{0}/dei-{0}.xsd",
+        manifest.dei_year
+    );
+    let cache = corpus
+        .path()
+        .join("taxonomy-cache")
+        .join(format!("{}.taxonomy", hex(Sha256::digest(url))));
+    assert!(
+        cache.is_file(),
+        "pinned DEI import missing from staged corpus"
+    );
+    cache
+}
+
+fn assert_taxonomy_rejected(corpus: &StagedCorpus, manifest: &Manifest, detail: &str) {
+    let output = run_filing(
+        corpus,
+        Path::new(&submission_file_name(&manifest.submission.path)),
+        true,
+    );
+    let json = parse_json(&output);
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "{:?}",
+        json["report"]["findings"]
+    );
+    assert_eq!(json["receipt"]["result"].as_str(), Some("error"));
+    let taxonomy_findings: Vec<_> = json["report"]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|finding| finding["rule_id"] == "XBRL.TAXONOMY.UNRESOLVED")
+        .collect();
+    assert_eq!(taxonomy_findings.len(), 1);
+    let finding = taxonomy_findings[0];
+    assert_eq!(finding["severity"], "error");
+    let message = finding["message"].as_str().expect("message");
+    assert!(
+        message.contains(detail),
+        "{message:?} does not mention {detail:?}"
+    );
+}
+
+#[test]
+fn missing_required_taxonomy_cache_entry_fails_validation() {
+    for source in [APPLE, BOOT_BARN] {
+        let manifest = manifest(source);
+        let corpus = StagedCorpus::stage(&manifest);
+        fs::remove_file(required_dei_cache(&corpus, &manifest)).expect("remove DEI schema");
+        let url = format!(
+            "https://xbrl.sec.gov/dei/{0}/dei-{0}.xsd",
+            manifest.dei_year
+        );
+        assert_taxonomy_rejected(&corpus, &manifest, &url);
+    }
+}
+
+#[test]
+fn malformed_required_taxonomy_cache_entry_fails_validation() {
+    let manifest = manifest(APPLE);
+    let corpus = StagedCorpus::stage(&manifest);
+    fs::write(required_dei_cache(&corpus, &manifest), b"<xs:schema")
+        .expect("replace DEI schema with malformed XML");
+    assert_taxonomy_rejected(&corpus, &manifest, "xml parse error");
+}
+
+#[test]
+fn unrelated_schema_cannot_satisfy_required_taxonomy_import() {
+    let manifest = manifest(APPLE);
+    let corpus = StagedCorpus::stage(&manifest);
+    fs::write(required_dei_cache(&corpus, &manifest),
+        br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:unrelated"/>"#)
+        .expect("replace with a valid but unrelated schema");
+    assert_taxonomy_rejected(&corpus, &manifest, "expected imported namespace");
+}
+
+#[test]
+fn missing_declared_schema_does_not_fall_back_to_another_submission_schema() {
+    let manifest = manifest(APPLE);
+    let corpus = StagedCorpus::stage(&manifest);
+    let submission = corpus.submission(&manifest);
+    let text = fs::read_to_string(&submission).expect("read submission");
+    let (start, end) = primary_payload_range(&text, &manifest.primary.filename);
+    let payload = &text[start..end];
+    let declared = "xlink:href=\"aapl-20260926.xsd\"";
+    assert_eq!(payload.matches(declared).count(), 1);
+    let mutated = payload.replace(declared, "xlink:href=\"not-in-submission.xsd\"");
+    fs::write(
+        submission,
+        format!("{}{}{}", &text[..start], mutated, &text[end..]),
+    )
+    .expect("write mutated submission");
+    assert_taxonomy_rejected(&corpus, &manifest, "not-in-submission.xsd");
+}
+
+/// Byte range of the primary member's `<TEXT>` payload inside the submission.
+fn primary_payload_range(submission: &str, filename: &str) -> (usize, usize) {
+    let document = submission
+        .find(&format!("<FILENAME>{filename}"))
+        .expect("primary document block");
+    let start = submission[document..]
+        .find("<TEXT>")
+        .map(|offset| document + offset + "<TEXT>".len())
+        .expect("primary <TEXT> start");
+    let end = submission[start..]
+        .find("</TEXT>")
+        .map(|offset| start + offset)
+        .expect("primary <TEXT> end");
+    (start, end)
+}

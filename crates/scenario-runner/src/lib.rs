@@ -223,6 +223,15 @@ pub fn assert_scenario_outcome(
             check_validation_no_rule(execution, "XBRL.DUPLICATE_FACT.INCONSISTENT")
         }
 
+        Some("AC-XK-DUPLICATES-002") => {
+            check_validation_rule(execution, "XBRL.DUPLICATE_FACT.CONSISTENT")?;
+            check_validation_no_rule(execution, "XBRL.DUPLICATE_FACT.INCONSISTENT")
+        }
+        Some("AC-XK-DUPLICATES-003") => {
+            check_validation_rule(execution, "XBRL.DUPLICATE_FACT.INCONSISTENT")?;
+            check_validation_no_rule(execution, "XBRL.DUPLICATE_FACT.CONSISTENT")
+        }
+
         // IXDS Assembly
         Some("AC-XK-IXDS-001") => check_ixds_assembly(execution, 1),
         Some("AC-XK-IXDS-002") => check_ixds_assembly(execution, 2),
@@ -263,6 +272,8 @@ pub fn direct_assertion_supported(ac_id: &str) -> bool {
             | "AC-XK-TAXONOMY-001"
             | "AC-XK-TAXONOMY-002"
             | "AC-XK-DUPLICATES-001"
+            | "AC-XK-DUPLICATES-002"
+            | "AC-XK-DUPLICATES-003"
             | "AC-XK-IXDS-001"
             | "AC-XK-IXDS-002"
             | "AC-XK-EXPORT-001"

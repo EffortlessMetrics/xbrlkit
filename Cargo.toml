@@ -23,7 +23,7 @@ default-members = ["crates/xbrlkit-cli", "xtask"]
 
 [workspace.package]
 edition = "2024"
-version = "0.1.0-alpha.4"
+version = "0.1.0-alpha.5"
 license = "AGPL-3.0-or-later"
 rust-version = "1.100.1"
 authors = ["EffortlessMetrics"]
@@ -39,22 +39,22 @@ serde_yaml = { package = "serde_yaml_ng", version = "0.10" }
 thiserror = "2.0.12"
 tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "sync"] }
 walkdir = "2.5.0"
-xbrlkit-inline = { version = "0.1.0-alpha.4", path = "crates/ixhtml-scan" }
-xbrlkit-receipts = { version = "0.1.0-alpha.4", path = "crates/receipt-types" }
-scenario-contract = { package = "xbrlkit-scenario-contract", version = "0.1.0-alpha.4", path = "crates/scenario-contract" }
-scenario-runner = { package = "xbrlkit-scenario-runner", version = "0.1.0-alpha.4", path = "crates/scenario-runner" }
-xbrlkit-profiles = { version = "0.1.0-alpha.4", path = "crates/sec-profile-types" }
-xbrlkit-taxonomy-types = { version = "0.1.0-alpha.4", path = "crates/taxonomy-dimensions" }
-taxonomy-loader = { package = "xbrlkit-taxonomy-loader", version = "0.1.0-alpha.4", path = "crates/taxonomy-loader" }
-xbrlkit-validation = { version = "0.1.0-alpha.4", path = "crates/validation-run" }
-xbrlkit-contexts = { version = "0.1.0-alpha.4", path = "crates/xbrl-contexts" }
-xbrlkit-report-types = { version = "0.1.0-alpha.4", path = "crates/xbrl-report-types" }
-xbrlkit-stream = { version = "0.1.0-alpha.4", path = "crates/xbrl-stream" }
-xbrlkit-bdd = { version = "0.1.0-alpha.4", path = "crates/xbrlkit-bdd" }
-xbrlkit-bdd-steps = { version = "0.1.0-alpha.4", path = "crates/xbrlkit-bdd-steps" }
-xbrlkit-cli = { version = "0.1.0-alpha.4", path = "crates/xbrlkit-cli" }
-xbrlkit-rs = { version = "0.1.0-alpha.4", path = "crates/xbrlkit-core" }
-xbrlkit-feature-grid = { version = "0.1.0-alpha.4", path = "crates/xbrlkit-feature-grid" }
+xbrlkit-inline = { version = "0.1.0-alpha.5", path = "crates/ixhtml-scan" }
+xbrlkit-receipts = { version = "0.1.0-alpha.5", path = "crates/receipt-types" }
+scenario-contract = { package = "xbrlkit-scenario-contract", version = "0.1.0-alpha.5", path = "crates/scenario-contract" }
+scenario-runner = { package = "xbrlkit-scenario-runner", version = "0.1.0-alpha.5", path = "crates/scenario-runner" }
+xbrlkit-profiles = { version = "0.1.0-alpha.5", path = "crates/sec-profile-types" }
+xbrlkit-taxonomy-types = { version = "0.1.0-alpha.5", path = "crates/taxonomy-dimensions" }
+taxonomy-loader = { package = "xbrlkit-taxonomy-loader", version = "0.1.0-alpha.5", path = "crates/taxonomy-loader" }
+xbrlkit-validation = { version = "0.1.0-alpha.5", path = "crates/validation-run" }
+xbrlkit-contexts = { version = "0.1.0-alpha.5", path = "crates/xbrl-contexts" }
+xbrlkit-report-types = { version = "0.1.0-alpha.5", path = "crates/xbrl-report-types" }
+xbrlkit-stream = { version = "0.1.0-alpha.5", path = "crates/xbrl-stream" }
+xbrlkit-bdd = { version = "0.1.0-alpha.5", path = "crates/xbrlkit-bdd" }
+xbrlkit-bdd-steps = { version = "0.1.0-alpha.5", path = "crates/xbrlkit-bdd-steps" }
+xbrlkit-cli = { version = "0.1.0-alpha.5", path = "crates/xbrlkit-cli" }
+xbrlkit-rs = { version = "0.1.0-alpha.5", path = "crates/xbrlkit-core" }
+xbrlkit-feature-grid = { version = "0.1.0-alpha.5", path = "crates/xbrlkit-feature-grid" }
 
 [workspace.lints.rust]
 rust_2018_idioms = { level = "warn", priority = -1 }

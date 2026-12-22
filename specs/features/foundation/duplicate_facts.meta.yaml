@@ -20,3 +20,39 @@ scenarios:
       - crates/xbrlkit-bdd-steps
       - specs/features/foundation
       - fixtures/synthetic/facts
+  SCN-XK-DUPLICATES-002:
+    ac_id: AC-XK-DUPLICATES-002
+    req_id: REQ-XK-DUPLICATES
+    crates: [xbrlkit-validation, xbrlkit-validation, xbrlkit-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps]
+    fixtures: [synthetic/facts/precision-overlap-01]
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/validation-run
+      - crates/xbrl-report-types
+      - crates/scenario-runner
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - specs/features/foundation
+      - fixtures/synthetic/facts
+  SCN-XK-DUPLICATES-003:
+    ac_id: AC-XK-DUPLICATES-003
+    req_id: REQ-XK-DUPLICATES
+    crates: [xbrlkit-validation, xbrlkit-validation, xbrlkit-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps]
+    fixtures: [synthetic/facts/precision-conflict-01]
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/validation-run
+      - crates/xbrl-report-types
+      - crates/scenario-runner
+      - crates/xbrlkit-bdd
+      - crates/xbrlkit-bdd-steps
+      - specs/features/foundation
+      - fixtures/synthetic/facts

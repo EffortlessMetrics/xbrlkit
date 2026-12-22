@@ -49,17 +49,19 @@ pub fn validate_fact_dimensions(
     dim_taxonomy: &DimensionTaxonomy,
 ) -> Vec<DimensionalValidationResult> {
     let mut results = Vec::new();
-    let mut validated_contexts: BTreeSet<String> = BTreeSet::new();
+    // Required dimensions are a property of the concept, not of the context:
+    // one context is routinely shared by many concepts, so the pair is the
+    // unit of validation. Keyed on the context alone the report would check a
+    // shared context against whichever concept appeared first and silently
+    // skip the rest.
+    let mut validated_pairs: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut missing_contexts: BTreeSet<String> = BTreeSet::new();
 
     for fact in facts {
-        // Skip if we've already validated this context
-        if validated_contexts.contains(&fact.context_ref) {
-            continue;
-        }
-        validated_contexts.insert(fact.context_ref.clone());
-
-        // Get the context
         let Some(context) = context_set.get(&fact.context_ref) else {
+            if !missing_contexts.insert(fact.context_ref.clone()) {
+                continue;
+            }
             results.push(DimensionalValidationResult {
                 context_id: fact.context_ref.clone(),
                 findings: vec![findings::missing_context(&fact.context_ref, &fact.concept)],
@@ -68,6 +70,10 @@ pub fn validate_fact_dimensions(
             });
             continue;
         };
+
+        if !validated_pairs.insert((fact.context_ref.clone(), fact.concept.clone())) {
+            continue;
+        }
 
         // Validate this context's dimensions for this fact's concept
         let result = validate_context_dimensions(context, &fact.concept, dim_taxonomy);

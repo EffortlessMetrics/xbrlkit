@@ -27,6 +27,11 @@ xbrlkit-report-types.workspace = true
 xbrlkit-contexts.workspace = true
 taxonomy-loader = { workspace = true, features = ["http"] }
 xbrlkit-taxonomy-types.workspace = true
+sha2 = "0.10"
+tempfile = "3"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+serde.workspace = true

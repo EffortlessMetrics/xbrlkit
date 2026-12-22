@@ -42,10 +42,21 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Run the integrated filing-validation pipeline on one report.
+    /// Run the integrated filing-validation pipeline on one complete SEC submission.
     ValidateFiling {
         #[arg(required = true)]
-        report: PathBuf,
+        submission: PathBuf,
+        /// Profile pack id. The packaged snapshot is used unless
+        /// `--profile-root` is also given.
+        #[arg(long, default_value = "sec/efm-77/opco")]
+        profile: String,
+        /// Directory holding the pinned, SHA-256 keyed taxonomy cache. Without
+        /// it dimensional checks are skipped and validation reports an error.
+        #[arg(long, value_name = "DIR")]
+        taxonomy_cache: Option<PathBuf>,
+        /// Allow fetching taxonomy documents that are missing from the cache.
+        #[arg(long)]
+        allow_network: bool,
         #[arg(long)]
         json: bool,
     },
@@ -73,6 +84,11 @@ enum Command {
         /// inspection is offline: local paths, cache and packaged content only.
         #[arg(long)]
         allow_network: bool,
+        /// Cache directory for remote taxonomy documents. With
+        /// `--allow-network` this pins what the loader fetches; without it the
+        /// loader resolves only documents already in the cache.
+        #[arg(long, value_name = "DIR")]
+        cache: Option<PathBuf>,
     },
 }
 
@@ -125,23 +141,20 @@ fn main() -> anyhow::Result<()> {
             }
             0
         }
-        Command::ValidateFiling { report, json } => {
-            let report_text = xbrlkit_cli::corpus::read_to_string(&report)?;
-            let report: xbrlkit_report_types::CanonicalReport =
-                serde_json::from_str(&report_text).context("parsing canonical report JSON")?;
-            let contexts = xbrlkit_contexts::ContextSet::new();
-            let taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
-            let profile = load_profile("sec/efm-77/opco", profile_root)?;
-            let run = xbrlkit_rs::validate_filing(&report, &contexts, &taxonomy, &profile);
-            if json {
-                let json =
-                    serde_json::to_string_pretty(&run.report).context("serializing report")?;
-                write_stdout(&json)?;
-            } else {
-                println!("findings: {}", run.report.findings.len());
-            }
-            i32::from(run.report.findings.iter().any(|f| f.severity == "error"))
-        }
+        Command::ValidateFiling {
+            submission,
+            profile,
+            taxonomy_cache,
+            allow_network,
+            json,
+        } => validate_filing_command(
+            &submission,
+            &profile,
+            profile_root,
+            taxonomy_cache.as_deref(),
+            allow_network,
+            json,
+        )?,
         Command::InspectSubmission { file, json } => {
             let input = xbrlkit_cli::corpus::read_to_string(&file)?;
             match xbrlkit_rs::load_from_submission(&input) {
@@ -231,11 +244,13 @@ fn main() -> anyhow::Result<()> {
             entrypoint,
             json,
             allow_network,
+            cache,
         } => {
-            let loader = if allow_network {
-                taxonomy_loader::TaxonomyLoader::new()
-            } else {
-                taxonomy_loader::TaxonomyLoader::offline()
+            let loader = match (allow_network, cache) {
+                (true, Some(dir)) => taxonomy_loader::TaxonomyLoader::with_cache_dir(dir),
+                (true, None) => taxonomy_loader::TaxonomyLoader::new(),
+                (false, Some(dir)) => taxonomy_loader::TaxonomyLoader::offline_with_cache_dir(dir),
+                (false, None) => taxonomy_loader::TaxonomyLoader::offline(),
             };
             match loader.load(&entrypoint) {
                 Ok(taxonomy) => {
@@ -314,6 +329,239 @@ fn write_stdout(text: &str) -> anyhow::Result<()> {
         .write_all(text.as_bytes())
         .context("writing output to stdout")?;
     stdout.write_all(b"\n").context("writing output to stdout")
+}
+
+/// Validates one complete SEC submission end to end.
+///
+/// The submission is the input contract: header identity, the primary inline
+/// member and its `<TEXT>` payload. A prebuilt report JSON is rejected as
+/// unsupported because contexts, units and the inline source cannot be
+/// reconstructed from it.
+fn validate_filing_command(
+    submission: &Path,
+    profile_id: &str,
+    profile_root: Option<&Path>,
+    taxonomy_cache: Option<&Path>,
+    allow_network: bool,
+    json: bool,
+) -> anyhow::Result<i32> {
+    let input = xbrlkit_cli::corpus::read_to_string(submission)?;
+    let profile = load_profile(profile_id, profile_root)?;
+    let assembly = match xbrlkit_rs::assemble_submission(&input) {
+        Ok(assembly) => assembly,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return Ok(2);
+        }
+    };
+    let mut report = assembly.report();
+    let taxonomy = resolve_filing_taxonomy(&assembly, taxonomy_cache, allow_network, &mut report);
+    let members = [(assembly.primary_member(), assembly.source.as_str())];
+    let run = xbrlkit_validation::validate_filing(&xbrlkit_validation::FilingRunInput {
+        report: &report,
+        contexts: &assembly.inline.contexts,
+        units: &assembly.inline.units,
+        taxonomy: &taxonomy,
+        profile: &profile,
+        members: &members,
+    });
+
+    let payload_sha256 = {
+        use sha2::Digest as _;
+        format!("{:x}", sha2::Sha256::digest(assembly.source.as_bytes()))
+    };
+
+    if json {
+        let output = serde_json::json!({
+            "manifest": &assembly.manifest,
+            "report": &run.report,
+            "receipt": &run.receipt,
+            "inline": {
+                "primary": assembly.primary_member(),
+                "payload_bytes": assembly.source.len(),
+                "payload_sha256": payload_sha256,
+                "contexts": assembly.inline.contexts.len(),
+                "units": assembly.inline.units.len(),
+                "hidden_facts": assembly.inline.facts.iter().filter(|fact| fact.hidden).count(),
+                "element_counts": &assembly.inline.element_counts,
+            },
+        });
+        write_stdout(&serde_json::to_string_pretty(&output).context("serializing filing run")?)?;
+    } else {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        let errors = run
+            .report
+            .findings
+            .iter()
+            .filter(|finding| finding.severity == "error")
+            .count();
+        let warnings = run
+            .report
+            .findings
+            .iter()
+            .filter(|finding| finding.severity == "warning")
+            .count();
+        let _ = writeln!(out, "profile: {}", profile.id);
+        let _ = writeln!(out, "accession: {}", assembly.manifest.filing.accession);
+        if let Some(form) = &assembly.manifest.filing.form {
+            let _ = writeln!(out, "form: {form}");
+        }
+        if let Some(period) = &assembly.manifest.filing.period_of_report {
+            let _ = writeln!(out, "period: {period}");
+        }
+        let _ = writeln!(out, "primary: {}", assembly.primary_member());
+        let _ = writeln!(
+            out,
+            "payload: {} bytes sha256:{}",
+            assembly.source.len(),
+            payload_sha256
+        );
+        let _ = writeln!(out, "documents: {}", assembly.manifest.documents.len());
+        let _ = writeln!(out, "facts: {}", run.report.facts.len());
+        let _ = writeln!(out, "contexts: {}", assembly.inline.contexts.len());
+        let _ = writeln!(out, "units: {}", assembly.inline.units.len());
+        let _ = writeln!(
+            out,
+            "findings: {} (errors: {errors}, warnings: {warnings})",
+            run.report.findings.len()
+        );
+        for finding in &run.report.findings {
+            let _ = writeln!(
+                out,
+                "{} {} {}",
+                finding.severity, finding.rule_id, finding.message
+            );
+        }
+        let _ = writeln!(
+            out,
+            "receipt: {} / {:?}",
+            run.receipt.kind, run.receipt.result
+        );
+        write_stdout(out.trim_end())?;
+    }
+
+    Ok(exit_code_from_result(run.receipt.result))
+}
+
+/// Resolves the filing's taxonomy from the pinned cache.
+///
+/// The submission's own schema and linkbase documents are staged into a
+/// throwaway directory so the relative references inside the extension schema
+/// resolve, while the pinned cache stays read-only: an acceptance run must be
+/// able to validate against a corpus it cannot write to. Any failure is
+/// recorded on the report as an error instead of silently validating against
+/// an empty taxonomy.
+fn resolve_filing_taxonomy(
+    assembly: &xbrlkit_rs::SubmissionAssembly,
+    cache: Option<&Path>,
+    allow_network: bool,
+    report: &mut xbrlkit_report_types::CanonicalReport,
+) -> xbrlkit_taxonomy_types::DimensionTaxonomy {
+    use std::io::Write as _;
+
+    fn unresolved(
+        report: &mut xbrlkit_report_types::CanonicalReport,
+        message: String,
+    ) -> xbrlkit_taxonomy_types::DimensionTaxonomy {
+        report.findings.push(ValidationFinding::new(
+            "XBRL.TAXONOMY.UNRESOLVED",
+            "error",
+            message,
+        ));
+        xbrlkit_taxonomy_types::DimensionTaxonomy::new()
+    }
+
+    let Some(cache_dir) = cache else {
+        return unresolved(
+            report,
+            "No --taxonomy-cache supplied; dimensional checks were skipped".to_string(),
+        );
+    };
+    let staged = match tempfile::Builder::new()
+        .prefix("xbrlkit-taxonomy-")
+        .tempdir()
+    {
+        Ok(staged) => staged,
+        Err(error) => {
+            return unresolved(
+                report,
+                format!("could not create a staging directory: {error}"),
+            );
+        }
+    };
+    let entry_dir = staged.path();
+    for document in assembly.taxonomy_documents() {
+        let Some(text) = document.content() else {
+            continue;
+        };
+        if !is_taxonomy_basename(&document.filename) {
+            return unresolved(
+                report,
+                format!("Unsupported taxonomy document name {:?}", document.filename),
+            );
+        }
+        let path = entry_dir.join(&document.filename);
+        if let Err(error) =
+            std::fs::File::create_new(path).and_then(|mut file| file.write_all(text.as_bytes()))
+        {
+            return unresolved(
+                report,
+                format!("could not stage {:?}: {error}", document.filename),
+            );
+        }
+    }
+    let [href] = assembly.schema_refs() else {
+        return unresolved(
+            report,
+            "Primary member must declare exactly one taxonomy schema".to_string(),
+        );
+    };
+    // Match the declared document, never a different schema from the submission.
+    // Both pinned filings declare a submission-relative, single-file entrypoint.
+    if !is_taxonomy_basename(href)
+        || !assembly
+            .taxonomy_documents()
+            .any(|document| &document.filename == href)
+    {
+        return unresolved(
+            report,
+            format!(
+                "Primary member declares schema {href:?}, but the submission does not provide it"
+            ),
+        );
+    }
+    let entrypoint = entry_dir.join(href);
+    let loader = if allow_network {
+        taxonomy_loader::TaxonomyLoader::with_cache_dir(cache_dir)
+    } else {
+        taxonomy_loader::TaxonomyLoader::offline_with_cache_dir(cache_dir)
+    };
+    match loader.load(&entrypoint.to_string_lossy()) {
+        Ok(taxonomy) => taxonomy,
+        Err(error) => unresolved(
+            report,
+            format!("Taxonomy {href} could not be resolved: {error}"),
+        ),
+    }
+}
+
+/// This filing lane stages flat EDGAR attachment names, not filesystem paths.
+fn is_taxonomy_basename(name: &str) -> bool {
+    name.as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphanumeric)
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
+        && !name.ends_with('.')
+}
+
+fn exit_code_from_result(result: xbrlkit_rs::RunResult) -> i32 {
+    match result {
+        xbrlkit_rs::RunResult::Error => 1,
+        xbrlkit_rs::RunResult::Success | xbrlkit_rs::RunResult::Warning => 0,
+    }
 }
 
 fn print_validation_summary(profile: &ProfilePack, run: &xbrlkit_validation::ValidationRun) {

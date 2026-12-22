@@ -1,0 +1,16 @@
+facts:
+  - concept: us-gaap:Assets
+    context: c1
+    unit_ref: usd
+    decimals: "-2"
+    value: "500"
+  - concept: us-gaap:Assets
+    context: c1
+    unit_ref: usd
+    decimals: "-1"
+    value: "470"
+  - concept: us-gaap:Assets
+    context: c1
+    unit_ref: usd
+    decimals: "0"
+    value: "540"

@@ -66,6 +66,18 @@ stories:
               - type: bdd
                 tag: "@AC-XK-DUPLICATES-001"
                 file: "specs/features/foundation/duplicate_facts.feature"
+          - id: AC-XK-DUPLICATES-002
+            title: Accept overlapping precision intervals
+            tests:
+              - type: bdd
+                tag: "@AC-XK-DUPLICATES-002"
+                file: "specs/features/foundation/duplicate_facts.feature"
+          - id: AC-XK-DUPLICATES-003
+            title: Reject a duplicate group with no common value
+            tests:
+              - type: bdd
+                tag: "@AC-XK-DUPLICATES-003"
+                file: "specs/features/foundation/duplicate_facts.feature"
       - id: REQ-XK-WORKFLOW
         title: Package scenario-bounded work for agents
         acceptance_criteria:
