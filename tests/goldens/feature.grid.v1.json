@@ -1218,10 +1218,9 @@
       "layer": "standard",
       "module": "FEAT-XK-MANIFEST:filing-manifest",
       "crates": [
-        "xbrlkit-edgar",
-        "xbrlkit-edgar",
-        "xbrlkit-edgar",
-        "xbrlkit-edgar"
+        "xbrlkit-rs",
+        "xbrlkit-bdd-steps",
+        "xbrlkit-cli"
       ],
       "fixtures": [
         "synthetic/filing/minimal-container-01"
@@ -1232,10 +1231,10 @@
         "scenario.run.v1"
       ],
       "allowed_edit_roots": [
-        "crates/edgar-identity",
-        "crates/edgar-identity",
-        "crates/edgar-identity",
-        "crates/edgar-identity",
+        "crates/xbrlkit-core",
+        "crates/xbrlkit-bdd-steps",
+        "crates/xbrlkit-cli",
+        "contracts/schemas",
         "specs/features/foundation",
         "fixtures/synthetic/filing"
       ],
@@ -1248,6 +1247,48 @@
         "@suite.synthetic",
         "@AC-XK-MANIFEST-001",
         "@SCN-XK-MANIFEST-001",
+        "@speed.fast",
+        "@alpha-active"
+      ]
+    },
+    {
+      "scenario_id": "SCN-XK-MANIFEST-002",
+      "ac_id": "AC-XK-MANIFEST-002",
+      "req_id": "REQ-XK-MANIFEST",
+      "feature_file": "specs/features/foundation/filing_manifest.feature",
+      "sidecar_file": "specs/features/foundation/filing_manifest.meta.yaml",
+      "layer": "standard",
+      "module": "FEAT-XK-MANIFEST:filing-manifest",
+      "crates": [
+        "xbrlkit-rs",
+        "xbrlkit-bdd-steps",
+        "xbrlkit-cli"
+      ],
+      "fixtures": [
+        "synthetic/filing/co-registrants-01"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "filing.manifest.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/xbrlkit-core",
+        "crates/xbrlkit-bdd-steps",
+        "crates/xbrlkit-cli",
+        "contracts/schemas",
+        "specs/features/foundation",
+        "fixtures/synthetic/filing"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-MANIFEST",
+        "@layer.standard",
+        "@suite.synthetic",
+        "@AC-XK-MANIFEST-002",
+        "@SCN-XK-MANIFEST-002",
         "@speed.fast",
         "@alpha-active"
       ]

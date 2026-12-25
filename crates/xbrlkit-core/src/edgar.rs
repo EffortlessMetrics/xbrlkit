@@ -228,15 +228,14 @@ fn parse_registrants(header: &str) -> Vec<Registrant> {
 
 pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
     // The filing identity belongs to the header, not to document content.
-    let before_documents = find_tag(input, "<DOCUMENT>").map_or(input, |end| &input[..end]);
-    let header = before_documents
-        .find("<SEC-HEADER>")
-        .map_or(before_documents, |start| {
-            let header = &before_documents[start..];
-            header
-                .find("</SEC-HEADER>")
-                .map_or(header, |end| &header[..end])
-        });
+    let before_documents = split_tag(input, "<DOCUMENT>").map_or(input, |(before, _)| before);
+    let header =
+        before_documents
+            .split_once("<SEC-HEADER>")
+            .map_or(before_documents, |(_, body)| {
+                body.split_once("</SEC-HEADER>")
+                    .map_or(body, |(header, _)| header)
+            });
     let accession = header_value(header, &["ACCESSION NUMBER:"])
         .ok_or_else(|| FilingLoadError::Missing("accession number".to_string()))?;
     let company_name = header_value(header, &["COMPANY CONFORMED NAME:"]);
@@ -263,15 +262,17 @@ pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
     })
 }
 
-/// The offset of the first SGML transport `tag` in `input`.
-///
-/// EDGAR writes these tags in upper case at the start of a line. Anything else,
-/// such as `</text>` in an SVG, belongs to a document body.
-fn find_tag(input: &str, tag: &str) -> Option<usize> {
-    input
-        .match_indices(tag)
-        .map(|(at, _)| at)
-        .find(|&at| at == 0 || input.as_bytes()[at - 1] == b'\n')
+/// Split at the first SGML transport tag at the start of a line.
+/// EDGAR writes these tags in upper case. A lowercase end tag in an SVG or
+/// a marker within a line belongs to the document itself.
+fn split_tag<'a>(input: &'a str, tag: &str) -> Option<(&'a str, &'a str)> {
+    input.match_indices(tag).find_map(|(at, _)| {
+        let (before, rest) = input.split_at_checked(at)?;
+        if !before.is_empty() && !before.ends_with('\n') {
+            return None;
+        }
+        Some((before, rest.strip_prefix(tag)?))
+    })
 }
 
 /// Whether a line of `input` is one of `tags` in any case or indentation.
@@ -302,47 +303,39 @@ fn parse_documents(input: &str) -> Result<(Vec<Document>, bool), FilingLoadError
     let mut documents = Vec::new();
     let mut rest = input;
     loop {
-        let start = find_tag(rest, "<DOCUMENT>");
-        if has_stray_tag(
-            &rest[..start.unwrap_or(rest.len())],
-            &["<DOCUMENT>", "</DOCUMENT>"],
-        ) {
+        let next = split_tag(rest, "<DOCUMENT>");
+        let between = next.map_or(rest, |(before, _)| before);
+        if has_stray_tag(between, &["<DOCUMENT>", "</DOCUMENT>"]) {
             return Err(malformed(
                 "a <DOCUMENT> or </DOCUMENT> tag does not delimit a document",
             ));
         }
-        let Some(start) = start else {
+        let Some((_, after)) = next else {
             break;
         };
-        let after = &rest[start + "<DOCUMENT>".len()..];
-        let Some(end) = find_tag(after, "</DOCUMENT>") else {
-            return Err(malformed("missing closing </DOCUMENT>"));
-        };
-        let block = &after[..end];
-        if find_tag(block, "<DOCUMENT>").is_some() {
+        let (block, remaining) = split_tag(after, "</DOCUMENT>")
+            .ok_or_else(|| malformed("missing closing </DOCUMENT>"))?;
+        if split_tag(block, "<DOCUMENT>").is_some() {
             return Err(malformed(
                 "a <DOCUMENT> opened before the previous document closed",
             ));
         }
-        rest = &after[end + "</DOCUMENT>".len()..];
+        rest = remaining;
 
-        let (meta, text) = if let Some(text_start) = find_tag(block, "<TEXT>") {
-            let payload_start = text_start + "<TEXT>".len();
-            let Some(offset) = find_tag(&block[payload_start..], "</TEXT>") else {
-                return Err(malformed("missing closing </TEXT>"));
-            };
-            let after_text = &block[payload_start + offset + "</TEXT>".len()..];
+        let (meta, text) = if let Some((meta, payload)) = split_tag(block, "<TEXT>") {
+            let (payload, after_text) = split_tag(payload, "</TEXT>")
+                .ok_or_else(|| malformed("missing closing </TEXT>"))?;
             if !after_text.trim().is_empty() {
                 return Err(malformed("content between </TEXT> and </DOCUMENT>"));
             }
-            let payload = strip_leading_line_break(&block[payload_start..payload_start + offset]);
+            let payload = strip_leading_line_break(payload);
             let body = payload.trim_start_matches('\u{feff}').trim();
             for (open, close) in TRANSPORT_WRAPPERS {
                 if body.starts_with(open) && !body.ends_with(close) {
                     return Err(malformed(&format!("missing closing {close} transport tag")));
                 }
             }
-            (&block[..text_start], Some(payload.to_string()))
+            (meta, Some(payload.to_string()))
         } else {
             (block, None)
         };
@@ -383,7 +376,7 @@ fn parse_documents(input: &str) -> Result<(Vec<Document>, bool), FilingLoadError
         if document.filename.is_empty() {
             return Err(FilingLoadError::Malformed(format!(
                 "document {} has no <FILENAME>",
-                documents.len() + 1
+                documents.len().saturating_add(1)
             )));
         }
         documents.push(document);
@@ -449,8 +442,11 @@ pub fn load_from_submission(
                 .position(|document| document.sequence == Some(1))
         })
         .unwrap_or(0);
-    documents[primary_index].is_primary = true;
-    let primary_document = Some(documents[primary_index].filename.clone());
+    let primary = documents
+        .get_mut(primary_index)
+        .ok_or_else(|| FilingLoadError::Missing("primary document".to_string()))?;
+    primary.is_primary = true;
+    let primary_document = Some(primary.filename.clone());
     let manifest = FilingManifest {
         filing,
         documents,
@@ -471,6 +467,8 @@ pub fn load_from_submission(
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context as _;
+
     use super::{
         FilingLoadError, Registrant, load_from_submission, parse_documents, parse_identity,
     };
@@ -519,12 +517,11 @@ FILER:\n\
     }
 
     #[test]
-    fn records_every_party_in_the_header_with_its_role() {
-        let single = parse_identity(TABBED).expect("identity");
-        assert_eq!(single.header().ciks, ["0000320193"]);
-        assert_eq!(
-            single.registrants,
-            [registrant(Some("FILER"), "0000320193", "Apple Inc.")]
+    fn records_every_party_in_the_header_with_its_role() -> anyhow::Result<()> {
+        let single = parse_identity(TABBED).context("identity")?;
+        anyhow::ensure!(single.header().ciks == ["0000320193"]);
+        anyhow::ensure!(
+            single.registrants == [registrant(Some("FILER"), "0000320193", "Apple Inc.")]
         );
 
         let block = |heading: &str, cik: &str, name: &str| {
@@ -544,22 +541,21 @@ FILER:\n\
                 block("", "0000000001", "Subsidiary One"),
             ),
         );
-        let identity = parse_identity(&combined).expect("identity");
-        assert_eq!(identity.cik.as_deref(), Some("0000320193"));
-        assert_eq!(identity.company_name.as_deref(), Some("Apple Inc."));
-        assert_eq!(
-            identity.registrants,
-            [
-                registrant(Some("FILER"), "0000320193", "Apple Inc."),
-                registrant(Some("FILER"), "0000000002", "Subsidiary Two"),
-                registrant(Some("SUBJECT COMPANY"), "0000320193", "Apple Inc."),
-                registrant(Some("SUBJECT COMPANY"), "0000000001", "Subsidiary One"),
-            ]
+        let identity = parse_identity(&combined).context("identity")?;
+        anyhow::ensure!(identity.cik.as_deref() == Some("0000320193"));
+        anyhow::ensure!(identity.company_name.as_deref() == Some("Apple Inc."));
+        anyhow::ensure!(
+            identity.registrants
+                == [
+                    registrant(Some("FILER"), "0000320193", "Apple Inc."),
+                    registrant(Some("FILER"), "0000000002", "Subsidiary Two"),
+                    registrant(Some("SUBJECT COMPANY"), "0000320193", "Apple Inc."),
+                    registrant(Some("SUBJECT COMPANY"), "0000000001", "Subsidiary One"),
+                ]
         );
-        assert_eq!(
-            identity.header().ciks,
-            ["0000320193", "0000000002", "0000000001"]
-        );
+        anyhow::ensure!(identity.header().ciks == ["0000320193", "0000000002", "0000000001"]);
+
+        Ok(())
     }
 
     fn registrant(role: Option<&str>, cik: &str, name: &str) -> Registrant {
@@ -571,19 +567,23 @@ FILER:\n\
     }
 
     #[test]
-    fn retains_text_payloads_and_ignores_tags_inside_bodies() {
-        let (documents, _) = parse_documents(TABBED).expect("complete documents");
-        assert_eq!(documents.len(), 2);
-        assert_eq!(documents[0].filename, "aapl.htm");
-        assert_eq!(documents[0].kind, "10-K");
-        assert!(
-            documents[0]
+    fn retains_text_payloads_and_ignores_tags_inside_bodies() -> anyhow::Result<()> {
+        let (documents, _) = parse_documents(TABBED).context("complete documents")?;
+        let [primary, exhibit] = documents.as_slice() else {
+            anyhow::bail!("expected two documents, got {}", documents.len());
+        };
+        anyhow::ensure!(primary.filename == "aapl.htm");
+        anyhow::ensure!(primary.kind == "10-K");
+        anyhow::ensure!(
+            primary
                 .text
                 .as_deref()
                 .is_some_and(|text| text.contains("not-a-document-tag"))
         );
-        assert_eq!(documents[1].description.as_deref(), Some("Subsidiaries"));
-        assert_eq!(documents[1].text.as_deref(), Some("<table></table>\n"));
+        anyhow::ensure!(exhibit.description.as_deref() == Some("Subsidiaries"));
+        anyhow::ensure!(exhibit.text.as_deref() == Some("<table></table>\n"));
+
+        Ok(())
     }
 
     #[test]
@@ -595,26 +595,33 @@ FILER:\n\
     }
 
     #[test]
-    fn a_complete_submission_may_declare_more_documents_than_it_contains() {
+    fn a_complete_submission_may_declare_more_documents_than_it_contains() -> anyhow::Result<()> {
         // EDGAR's published files skip the SEQUENCE of the absent document.
         let short = TABBED
             .replace("PUBLIC DOCUMENT COUNT:\t\t2", "PUBLIC DOCUMENT COUNT:\t\t3")
             .replace("<SEQUENCE>2", "<SEQUENCE>3")
             + "</SEC-DOCUMENT>\n";
-        let (manifest, receipt) = load_from_submission(&short).expect("complete submission");
-        assert_eq!(manifest.documents.len(), 2);
-        assert_eq!(manifest.documents[1].sequence, Some(3));
-        let warning = manifest.document_count_warning().expect("warning");
-        assert_eq!(warning.rule_id, "SEC.SUBMISSION.DOCUMENT_COUNT");
-        assert_eq!(warning.severity, "warning");
-        assert_eq!(receipt.notes, [warning.message]);
+        let (manifest, receipt) = load_from_submission(&short).context("complete submission")?;
+        anyhow::ensure!(manifest.documents.len() == 2);
+        anyhow::ensure!(
+            manifest
+                .documents
+                .get(1)
+                .context("second document")?
+                .sequence
+                == Some(3)
+        );
+        let warning = manifest.document_count_warning().context("warning")?;
+        anyhow::ensure!(warning.rule_id == "SEC.SUBMISSION.DOCUMENT_COUNT");
+        anyhow::ensure!(warning.severity == "warning");
+        anyhow::ensure!(receipt.notes == [warning.message]);
 
         let inline = short.replace(
             "<html>",
             "<html xmlns:ix=\"http://www.xbrl.org/2013/inlineXBRL\"><ix:header/>",
         );
-        let assembly = crate::assemble_submission(&inline).expect("assembly");
-        assert!(
+        let assembly = crate::assemble_submission(&inline).context("assembly")?;
+        anyhow::ensure!(
             assembly
                 .report()
                 .findings
@@ -622,20 +629,22 @@ FILER:\n\
                 .any(|finding| finding.rule_id == "SEC.SUBMISSION.DOCUMENT_COUNT")
         );
 
-        let (manifest, receipt) = load_from_submission(TABBED).expect("matching count");
-        assert_eq!(manifest.document_count_warning(), None);
-        assert_eq!(receipt.notes, Vec::<String>::new());
+        let (manifest, receipt) = load_from_submission(TABBED).context("matching count")?;
+        anyhow::ensure!(manifest.document_count_warning() == None);
+        anyhow::ensure!(receipt.notes == Vec::<String>::new());
 
         // More documents than declared is still an error.
         let extra = short.replace("PUBLIC DOCUMENT COUNT:\t\t3", "PUBLIC DOCUMENT COUNT:\t\t1");
-        assert!(matches!(
+        anyhow::ensure!(matches!(
             load_from_submission(&extra),
             Err(FilingLoadError::Malformed(_))
         ));
+
+        Ok(())
     }
 
     #[test]
-    fn never_drops_a_document_silently() {
+    fn never_drops_a_document_silently() -> anyhow::Result<()> {
         for count in ["PUBLIC DOCUMENT COUNT:\t\t2\n", ""] {
             let submission = TABBED.replace("PUBLIC DOCUMENT COUNT:\t\t2\n", count);
             for (from, to, expected) in [
@@ -648,44 +657,62 @@ FILER:\n\
                 ),
                 ("<TEXT>\n<table>", "<table>", "</TEXT> tag"),
             ] {
-                assert!(submission.contains(from), "{from}");
+                anyhow::ensure!(submission.contains(from), "{from}");
                 let tampered = submission.replace(from, to) + "</SEC-DOCUMENT>\n";
-                let error = load_from_submission(&tampered).expect_err(expected);
-                assert!(
+                let error = load_from_submission(&tampered).err().context(expected)?;
+                anyhow::ensure!(
                     matches!(error, FilingLoadError::Malformed(ref message) if message.contains(expected)),
                     "{error}"
                 );
             }
         }
+
+        Ok(())
     }
 
     #[test]
-    fn rejects_an_unreadable_document_count() {
+    fn rejects_an_unreadable_document_count() -> anyhow::Result<()> {
         let submission = TABBED.replace("COUNT:\t\t2", "COUNT:\t\ttwo");
-        let error = load_from_submission(&submission).expect_err("not a number");
-        assert!(
+        let error = load_from_submission(&submission)
+            .err()
+            .context("not a number")?;
+        anyhow::ensure!(
             matches!(error, FilingLoadError::Malformed(ref message) if message.contains("\"two\"")),
             "{error}"
         );
+
+        Ok(())
     }
 
     #[test]
-    fn transport_tags_are_upper_case_at_the_start_of_a_line() {
+    fn transport_tags_are_upper_case_at_the_start_of_a_line() -> anyhow::Result<()> {
         let body = "<svg>\n<text>a\n</text>\n</svg>\n<!-- </TEXT> -->\n<document>\n</document>\n";
         let submission = TABBED.replace("<table></table>\n", body);
-        let (manifest, _) = load_from_submission(&submission).expect("manifest");
-        assert_eq!(manifest.documents[1].text.as_deref(), Some(body));
+        let (manifest, _) = load_from_submission(&submission).context("manifest")?;
+        anyhow::ensure!(
+            manifest
+                .documents
+                .get(1)
+                .context("second document")?
+                .text
+                .as_deref()
+                == Some(body)
+        );
 
         let trailing = TABBED.replace("<table></table>\n", "<table>\n</TEXT>\n</table>\n");
-        let error = load_from_submission(&trailing).expect_err("content after </TEXT>");
-        assert!(
+        let error = load_from_submission(&trailing)
+            .err()
+            .context("content after </TEXT>")?;
+        anyhow::ensure!(
             matches!(error, FilingLoadError::Malformed(ref message) if message.contains("content between")),
             "{error}"
         );
+
+        Ok(())
     }
 
     #[test]
-    fn splitting_does_not_rescan_the_remaining_submission_per_document() {
+    fn splitting_does_not_rescan_the_remaining_submission_per_document() -> anyhow::Result<()> {
         // Passes over the rest of the submission for every document would read
         // about 3 GB here, so this generous limit still fails a quadratic splitter.
         let count = 2_000;
@@ -697,9 +724,11 @@ FILER:\n\
             submission.push_str("\n</TEXT>\n</DOCUMENT>\n");
         }
         let started = std::time::Instant::now();
-        let (documents, _) = parse_documents(&submission).expect("documents");
-        assert_eq!(documents.len(), count);
-        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        let (documents, _) = parse_documents(&submission).context("documents")?;
+        anyhow::ensure!(documents.len() == count);
+        anyhow::ensure!(started.elapsed() < std::time::Duration::from_secs(5));
+
+        Ok(())
     }
 
     #[test]

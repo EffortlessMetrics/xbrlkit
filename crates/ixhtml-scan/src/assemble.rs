@@ -52,7 +52,7 @@ mod tests {
     use super::assemble;
 
     #[test]
-    fn scanned_facts_carry_nil() {
+    fn scanned_facts_carry_nil() -> anyhow::Result<()> {
         let html = r#"<ix:nonNumeric name="a" contextRef="c" xsi:nil="true"/>
             <ix:nonNumeric name="b" contextRef="c" xsi:nil="1"></ix:nonNumeric>
             <ix:nonNumeric name="c" contextRef="c" xsi:nil="false">text</ix:nonNumeric>
@@ -62,6 +62,8 @@ mod tests {
             .iter()
             .map(|fact| (fact.concept.as_str(), fact.nil))
             .collect();
-        assert_eq!(nil, [("a", true), ("b", true), ("c", false), ("d", false)]);
+        anyhow::ensure!(nil == [("a", true), ("b", true), ("c", false), ("d", false)]);
+
+        Ok(())
     }
 }

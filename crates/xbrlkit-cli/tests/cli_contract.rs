@@ -1,29 +1,30 @@
 //! Process-level contract of the CLI: exit codes, stdout failures and the
 //! diagnostics for unusable input.
 
+use anyhow::Context as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 const PROFILE: &str = "sec/efm-77/opco";
 
-fn cli(args: &[&str]) -> Output {
+fn cli(args: &[&str]) -> anyhow::Result<Output> {
     Command::new(env!("CARGO_BIN_EXE_xbrlkit-cli"))
         .args(args)
         .output()
-        .expect("running xbrlkit-cli")
+        .context("running xbrlkit-cli")
 }
 
 /// Runs with a stdout whose reader is already gone.
-fn cli_with_closed_stdout(args: &[&str]) -> Output {
-    let (reader, writer) = std::io::pipe().expect("pipe");
+fn cli_with_closed_stdout(args: &[&str]) -> anyhow::Result<Output> {
+    let (reader, writer) = std::io::pipe().context("pipe")?;
     drop(reader);
     Command::new(env!("CARGO_BIN_EXE_xbrlkit-cli"))
         .args(args)
         .stdout(writer)
         .stderr(Stdio::piped())
         .output()
-        .expect("running xbrlkit-cli")
+        .context("running xbrlkit-cli")
 }
 
 fn stderr(output: &Output) -> String {
@@ -38,10 +39,10 @@ fn fixture(path: &str) -> String {
         .into_owned()
 }
 
-fn write(dir: &tempfile::TempDir, name: &str, content: impl AsRef<[u8]>) -> String {
+fn write(dir: &tempfile::TempDir, name: &str, content: impl AsRef<[u8]>) -> anyhow::Result<String> {
     let path: PathBuf = dir.path().join(name);
-    fs::write(&path, content).expect("write input");
-    path.to_string_lossy().into_owned()
+    fs::write(&path, content).context("write input")?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 /// A complete submission whose extension schema has the given body.
@@ -80,14 +81,14 @@ const SCHEMA: &str =
     r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:example"/>"#;
 
 #[test]
-fn a_run_without_a_result_exits_2_and_an_error_verdict_exits_1() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let valid = write(&dir, "valid.txt", submission(""));
-    let not_utf8 = write(&dir, "latin1.txt", b"caf\xe9");
-    let junk = write(&dir, "junk.txt", "not a filing");
+fn a_run_without_a_result_exits_2_and_an_error_verdict_exits_1() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir().context("temp dir")?;
+    let valid = write(&dir, "valid.txt", submission(""))?;
+    let not_utf8 = write(&dir, "latin1.txt", b"caf\xe9")?;
+    let junk = write(&dir, "junk.txt", "not a filing")?;
     let missing = dir.path().join("missing.txt");
-    let missing = missing.to_str().expect("UTF-8 path");
-    let empty_root = dir.path().to_str().expect("UTF-8 path");
+    let missing = missing.to_str().context("UTF-8 path")?;
+    let empty_root = dir.path().to_str().context("UTF-8 path")?;
     let member = fixture("inline/ixds-single-file-01/member-a.html");
     let fraction = fixture("sec/inline/ix-fraction-01/member-a.html");
 
@@ -115,39 +116,42 @@ fn a_run_without_a_result_exits_2_and_an_error_verdict_exits_1() {
         (&["inspect-taxonomy", missing], 2),
     ];
     for (args, expected) in cases {
-        let output = cli(args);
+        let output = cli(args)?;
         let stderr = stderr(&output);
-        assert_eq!(
-            output.status.code(),
-            Some(*expected),
+        anyhow::ensure!(
+            output.status.code() == Some(*expected),
             "{args:?}; stderr: {stderr}"
         );
         if *expected == 2 {
-            assert!(output.stdout.is_empty(), "{args:?} wrote a result");
-            assert!(!stderr.is_empty(), "{args:?} gave no reason");
+            anyhow::ensure!(output.stdout.is_empty(), "{args:?} wrote a result");
+            anyhow::ensure!(!stderr.is_empty(), "{args:?} gave no reason");
         }
     }
+
+    Ok(())
 }
 
 #[test]
-fn exit_codes_are_documented_in_help() {
+fn exit_codes_are_documented_in_help() -> anyhow::Result<()> {
     for args in [
         &["--help"][..],
         &["validate-filing", "--help"],
         &["validate-fixture", "--help"],
     ] {
-        let output = cli(args);
+        let output = cli(args)?;
         let help = String::from_utf8_lossy(&output.stdout);
-        assert!(help.contains("Exit codes:"), "{args:?}: {help}");
+        anyhow::ensure!(help.contains("Exit codes:"), "{args:?}: {help}");
     }
+
+    Ok(())
 }
 
 #[test]
-fn a_closed_stdout_keeps_the_exit_code_and_is_quiet() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let filing = write(&dir, "filing.txt", submission(""));
-    let instance = write(&dir, "instance.xml", INSTANCE);
-    let schema = write(&dir, "schema.xsd", SCHEMA);
+fn a_closed_stdout_keeps_the_exit_code_and_is_quiet() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir().context("temp dir")?;
+    let filing = write(&dir, "filing.txt", submission(""))?;
+    let instance = write(&dir, "instance.xml", INSTANCE)?;
+    let schema = write(&dir, "schema.xsd", SCHEMA)?;
     let member = fixture("inline/ixds-single-file-01/member-a.html");
     let fraction = fixture("sec/inline/ix-fraction-01/member-a.html");
 
@@ -163,69 +167,78 @@ fn a_closed_stdout_keeps_the_exit_code_and_is_quiet() {
         (&["validate-filing", &filing], 1),
     ];
     for (args, expected) in cases {
-        let output = cli_with_closed_stdout(args);
-        assert_eq!(stderr(&output), "", "{args:?}");
-        assert_eq!(output.status.code(), Some(*expected), "{args:?}");
+        let output = cli_with_closed_stdout(args)?;
+        anyhow::ensure!(output.stderr.is_empty(), "{args:?}");
+        anyhow::ensure!(output.status.code() == Some(*expected), "{args:?}");
     }
+
+    Ok(())
 }
 
 #[test]
-fn unresolved_taxonomy_findings_name_submission_documents_only() {
-    let dir = tempfile::tempdir().expect("temp dir");
+fn unresolved_taxonomy_findings_name_submission_documents_only() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir().context("temp dir")?;
     let filing = write(
         &dir,
         "filing.txt",
         submission(r#"<xs:import namespace="urn:absent" schemaLocation="absent.xsd"/>"#),
-    );
+    )?;
     let cache = dir.path().join("cache");
-    fs::create_dir(&cache).expect("create cache");
+    fs::create_dir(&cache).context("create cache")?;
     let args = [
         "validate-filing",
         &filing,
         "--taxonomy-cache",
-        cache.to_str().expect("UTF-8 path"),
+        cache.to_str().context("UTF-8 path")?,
         "--json",
     ];
 
-    let first = cli(&args);
-    assert_eq!(first.status.code(), Some(1), "{}", stderr(&first));
-    let message = taxonomy_error(&first);
-    assert!(
+    let first = cli(&args)?;
+    anyhow::ensure!(first.status.code() == Some(1), "{}", stderr(&first));
+    let message = taxonomy_error(&first)?;
+    anyhow::ensure!(
         message.contains("io error reading absent.xsd:"),
         "{message}"
     );
-    assert!(!message.contains("xbrlkit-taxonomy-"), "{message}");
-    assert_eq!(first.stdout, cli(&args).stdout, "output is not repeatable");
+    anyhow::ensure!(!message.contains("xbrlkit-taxonomy-"), "{message}");
+    anyhow::ensure!(
+        first.stdout == cli(&args)?.stdout,
+        "output is not repeatable"
+    );
+
+    Ok(())
 }
 
 /// The message of the only taxonomy finding, which must fail the receipt.
-fn taxonomy_error(output: &Output) -> String {
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(output));
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON output");
-    assert_eq!(json["receipt"]["result"], "error");
+fn taxonomy_error(output: &Output) -> anyhow::Result<String> {
+    anyhow::ensure!(output.status.code() == Some(1), "{}", stderr(output));
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).context("JSON output")?;
+    anyhow::ensure!(json["receipt"]["result"] == "error");
     let findings: Vec<&serde_json::Value> = json["report"]["findings"]
         .as_array()
-        .expect("findings")
+        .context("findings")?
         .iter()
         .filter(|finding| finding["rule_id"] == "XBRL.TAXONOMY.UNRESOLVED")
         .collect();
-    let [finding] = findings[..] else {
-        panic!("expected one taxonomy finding: {findings:?}");
+    let [finding] = findings.as_slice() else {
+        anyhow::bail!("expected one taxonomy finding: {findings:?}");
     };
-    assert_eq!(finding["severity"], "error");
-    finding["message"].as_str().expect("message").to_string()
+    anyhow::ensure!(finding["severity"] == "error");
+    Ok(finding["message"].as_str().context("message")?.to_string())
 }
 
 #[test]
-fn validate_filing_without_a_taxonomy_cache_is_an_error() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let filing = write(&dir, "filing.txt", submission(""));
-    let message = taxonomy_error(&cli(&["validate-filing", &filing, "--json"]));
-    assert!(message.contains("--taxonomy-cache"), "{message}");
+fn validate_filing_without_a_taxonomy_cache_is_an_error() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir().context("temp dir")?;
+    let filing = write(&dir, "filing.txt", submission(""))?;
+    let message = taxonomy_error(&cli(&["validate-filing", &filing, "--json"])?)?;
+    anyhow::ensure!(message.contains("--taxonomy-cache"), "{message}");
+
+    Ok(())
 }
 
 #[test]
-fn taxonomy_document_names_cannot_leave_the_staging_directory() {
+fn taxonomy_document_names_cannot_leave_the_staging_directory() -> anyhow::Result<()> {
     for name in [
         "../escaped.xsd",
         "..\\escaped.xsd",
@@ -233,43 +246,46 @@ fn taxonomy_document_names_cannot_leave_the_staging_directory() {
         "C:escaped.xsd",
         ".escaped.xsd",
     ] {
-        let dir = tempfile::tempdir().expect("temp dir");
+        let dir = tempfile::tempdir().context("temp dir")?;
         let filing = write(
             &dir,
             "filing.txt",
             submission("").replace("example.xsd", name),
-        );
+        )?;
         // Staging happens in a subdirectory of `temp`, so `..` would land in it.
         let temp = dir.path().join("temp");
-        fs::create_dir(&temp).expect("create temp");
+        fs::create_dir(&temp).context("create temp")?;
         let output = Command::new(env!("CARGO_BIN_EXE_xbrlkit-cli"))
             .args(["validate-filing", &filing, "--json", "--taxonomy-cache"])
             .arg(dir.path())
             .current_dir(&temp)
             .envs([("TMP", &temp), ("TEMP", &temp), ("TMPDIR", &temp)])
             .output()
-            .expect("running xbrlkit-cli");
+            .context("running xbrlkit-cli")?;
 
-        let message = taxonomy_error(&output);
-        assert!(
+        let message = taxonomy_error(&output)?;
+        anyhow::ensure!(
             message.contains("Unsupported taxonomy document name"),
             "{name}: {message}"
         );
-        let left: Vec<_> = fs::read_dir(&temp).expect("read temp").collect();
-        assert!(left.is_empty(), "{name} left {left:?}");
+        let left: Vec<_> = fs::read_dir(&temp).context("read temp")?.collect();
+        anyhow::ensure!(left.is_empty(), "{name} left {left:?}");
     }
+
+    Ok(())
 }
 
 #[test]
-fn members_sharing_a_file_name_are_reported_by_path() {
-    let dir = tempfile::tempdir().expect("temp dir");
+fn members_sharing_a_file_name_are_reported_by_path() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir().context("temp dir")?;
     for sub in ["a", "b"] {
-        fs::create_dir(dir.path().join(sub)).expect("create directory");
+        fs::create_dir(dir.path().join(sub)).context("create directory")?;
     }
-    let fraction = fs::read(fixture("sec/inline/ix-fraction-01/member-a.html")).expect("fixture");
-    let first = write(&dir, "a/member.html", &fraction);
-    let second = write(&dir, "b/member.html", &fraction);
-    let unique = write(&dir, "b/unique.html", &fraction);
+    let fraction =
+        fs::read(fixture("sec/inline/ix-fraction-01/member-a.html")).context("fixture")?;
+    let first = write(&dir, "a/member.html", &fraction)?;
+    let second = write(&dir, "b/member.html", &fraction)?;
+    let unique = write(&dir, "b/unique.html", &fraction)?;
 
     let output = cli(&[
         "validate-fixture",
@@ -279,24 +295,26 @@ fn members_sharing_a_file_name_are_reported_by_path() {
         &first,
         &second,
         &unique,
-    ]);
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON output");
+    ])?;
+    anyhow::ensure!(output.status.code() == Some(1), "{}", stderr(&output));
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).context("JSON output")?;
     let expected = [first.as_str(), second.as_str(), "unique.html"];
-    assert_eq!(json["members"], serde_json::json!(expected));
+    anyhow::ensure!(json["members"] == serde_json::json!(expected));
     let banned: Vec<&str> = json["findings"]
         .as_array()
-        .expect("findings")
+        .context("findings")?
         .iter()
         .filter(|finding| finding["rule_id"] == "SEC.INLINE.NO_IX_FRACTION")
         .filter_map(|finding| finding["member"].as_str())
         .collect();
-    assert_eq!(banned, expected);
+    anyhow::ensure!(banned == expected);
+
+    Ok(())
 }
 
 #[test]
-fn inspect_contexts_rejects_documents_that_are_not_xbrl() {
-    let dir = tempfile::tempdir().expect("temp dir");
+fn inspect_contexts_rejects_documents_that_are_not_xbrl() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir().context("temp dir")?;
     for (name, content) in [
         ("empty.xml", ""),
         ("blank.xml", " \n"),
@@ -306,33 +324,37 @@ fn inspect_contexts_rejects_documents_that_are_not_xbrl() {
         ),
         ("schema.xsd", SCHEMA),
     ] {
-        let output = cli(&["inspect-contexts", &write(&dir, name, content)]);
-        assert_eq!(output.status.code(), Some(2), "{name}");
-        assert!(output.stdout.is_empty(), "{name}");
-        assert!(stderr(&output).contains("unsupported input"), "{name}");
+        let output = cli(&["inspect-contexts", &write(&dir, name, content)?])?;
+        anyhow::ensure!(output.status.code() == Some(2), "{name}");
+        anyhow::ensure!(output.stdout.is_empty(), "{name}");
+        anyhow::ensure!(stderr(&output).contains("unsupported input"), "{name}");
     }
+
+    Ok(())
 }
 
 #[test]
-fn inspect_contexts_accepts_xbrl_documents_without_contexts() {
-    let dir = tempfile::tempdir().expect("temp dir");
+fn inspect_contexts_accepts_xbrl_documents_without_contexts() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir().context("temp dir")?;
     let instance = write(
         &dir,
         "instance.xml",
         r#"<xbrl xmlns="http://www.xbrl.org/2003/instance"/>"#,
-    );
+    )?;
     // An Inline XBRL member may keep its contexts in a sibling member.
     let member = fixture("inline/ixds-two-file-01/member-b.html");
     for file in [&instance, &member] {
-        let output = cli(&["inspect-contexts", file]);
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        assert_eq!(output.stdout, b"contexts: 0\n");
+        let output = cli(&["inspect-contexts", file])?;
+        anyhow::ensure!(output.status.code() == Some(0), "{}", stderr(&output));
+        anyhow::ensure!(output.stdout == b"contexts: 0\n");
     }
+
+    Ok(())
 }
 
 #[test]
-fn inspect_submission_text_reports_a_count_mismatch_and_every_registrant() {
-    let dir = tempfile::tempdir().expect("tempdir");
+fn inspect_submission_text_reports_a_count_mismatch_and_every_registrant() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir().context("tempdir")?;
     let header = "PUBLIC DOCUMENT COUNT: 3\n\
 FILER:\n\tCOMPANY DATA:\n\
 \t\tCOMPANY CONFORMED NAME:\tParent Corp\n\t\tCENTRAL INDEX KEY:\t0000000001\n\
@@ -342,14 +364,16 @@ FILER:\n\tCOMPANY DATA:\n\
     let text = submission("")
         .replace("CENTRAL INDEX KEY: 0000000001\n", "")
         .replace("</SEC-HEADER>", header);
-    let output = cli(&["inspect-submission", &write(&dir, "filing.txt", text)]);
+    let output = cli(&["inspect-submission", &write(&dir, "filing.txt", text)?])?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    anyhow::ensure!(output.status.code() == Some(0), "{}", stderr(&output));
     for expected in [
         "declares 3 public document(s) but the submission contains 2",
         "0000000001 Parent Corp (FILER)",
         "0000000002 Subsidiary LLC (FILER)",
     ] {
-        assert!(stdout.contains(expected), "missing {expected:?}: {stdout}");
+        anyhow::ensure!(stdout.contains(expected), "missing {expected:?}: {stdout}");
     }
+
+    Ok(())
 }

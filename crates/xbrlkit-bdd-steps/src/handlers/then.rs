@@ -306,6 +306,36 @@ pub(crate) fn handle_then(
             }
             Ok(())
         }
+        "the receipt flags the document count shortfall and the manifest retains both filers" => {
+            let manifest = world
+                .filing_manifest
+                .as_ref()
+                .context("no filing manifest")?;
+            let receipt = world
+                .filing_receipt
+                .as_ref()
+                .context("no manifest receipt")?;
+            let ciks = manifest
+                .filing
+                .registrants
+                .iter()
+                .map(|party| party.cik.as_deref())
+                .collect::<Vec<_>>();
+            anyhow::ensure!(
+                ciks == [Some("0000000001"), Some("0000000002")],
+                "filers: {ciks:?}"
+            );
+            anyhow::ensure!(
+                manifest.documents.len() == 1 && manifest.filing.public_document_count == Some(2)
+            );
+            anyhow::ensure!(
+                receipt.notes.iter().any(|note| note
+                    .contains("declares 2 public document(s) but the submission contains 1")),
+                "expected document count warning, got {:?}",
+                receipt.notes
+            );
+            Ok(())
+        }
         "the filing manifest receipt is emitted" => {
             let receipt = world
                 .filing_receipt

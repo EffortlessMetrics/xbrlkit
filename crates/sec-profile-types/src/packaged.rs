@@ -31,35 +31,41 @@ pub fn load_packaged_profile(profile_id: &str) -> anyhow::Result<ProfilePack> {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context as _;
+
     use super::load_packaged_profile;
     use std::path::Path;
 
     const OPCO_ID: &str = "sec/efm-77/opco";
 
     #[test]
-    fn only_packaged_ids_load() {
-        let profile = load_packaged_profile(OPCO_ID).expect("packaged profile loads");
-        assert_eq!(profile.id, OPCO_ID);
+    fn only_packaged_ids_load() -> anyhow::Result<()> {
+        let profile = load_packaged_profile(OPCO_ID).context("packaged profile loads")?;
+        anyhow::ensure!(profile.id == OPCO_ID);
         for list in [
             &profile.required_facts,
             &profile.inline_rules.banned_elements,
             &profile.standard_taxonomy_uris,
         ] {
-            assert_ne!(list.len(), 0, "{profile:?}");
+            anyhow::ensure!(!list.is_empty(), "{profile:?}");
         }
 
-        let error = load_packaged_profile("sec/efm-77/other").expect_err("not packaged");
-        assert!(error.to_string().contains("sec/efm-77/other"), "{error}");
+        let error = load_packaged_profile("sec/efm-77/other")
+            .err()
+            .context("not packaged")?;
+        anyhow::ensure!(error.to_string().contains("sec/efm-77/other"), "{error}");
+
+        Ok(())
     }
 
     /// The packaged copies must match the workspace sources. In a published
     /// crate there are none, and the packaged copy is authoritative.
     #[test]
-    fn packaged_profile_matches_workspace() {
+    fn packaged_profile_matches_workspace() -> anyhow::Result<()> {
         let package = Path::new(env!("CARGO_MANIFEST_DIR"));
         let workspace = package.join("../..");
         if !workspace.join("profiles").exists() {
-            return;
+            return Ok(());
         }
         for name in [
             "profile.yaml",
@@ -70,17 +76,18 @@ mod tests {
         ] {
             let read = |root: &Path| {
                 std::fs::read(root.join("profiles").join(OPCO_ID).join(name))
-                    .unwrap_or_else(|error| panic!("{} {name}: {error}", root.display()))
+                    .with_context(|| format!("reading {} {name}", root.display()))
             };
-            assert_eq!(
-                read(&workspace),
-                read(package),
+            anyhow::ensure!(
+                read(&workspace)? == read(package)?,
                 "packaged {name} drifted from the workspace source"
             );
         }
-        assert_eq!(
-            crate::load_profile_from_workspace(&workspace, OPCO_ID).expect("workspace profile"),
-            load_packaged_profile(OPCO_ID).expect("packaged profile")
+        anyhow::ensure!(
+            crate::load_profile_from_workspace(&workspace, OPCO_ID).context("workspace profile")?
+                == load_packaged_profile(OPCO_ID).context("packaged profile")?
         );
+
+        Ok(())
     }
 }

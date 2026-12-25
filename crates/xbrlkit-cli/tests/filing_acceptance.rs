@@ -6,6 +6,7 @@
 //! evidence a reviewer reads and the assertions the build enforces cannot
 //! drift apart.
 
+use anyhow::Context as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -233,67 +234,71 @@ fn findings_of(report: &serde_json::Value) -> Vec<(String, String)> {
 }
 
 #[test]
-fn pinned_v78_apple_filing_validates_from_a_copied_corpus() {
-    assert_pinned_filing(&manifest(APPLE));
+fn pinned_v78_apple_filing_validates_from_a_copied_corpus() -> anyhow::Result<()> {
+    assert_pinned_filing(&manifest(APPLE))?;
+
+    Ok(())
 }
 
 #[test]
-fn pinned_v77_boot_barn_filing_validates_from_a_copied_corpus() {
-    assert_pinned_filing(&manifest(BOOT_BARN));
+fn pinned_v77_boot_barn_filing_validates_from_a_copied_corpus() -> anyhow::Result<()> {
+    assert_pinned_filing(&manifest(BOOT_BARN))?;
+
+    Ok(())
 }
 
-fn assert_pinned_filing(manifest: &Manifest) {
+fn assert_pinned_filing(manifest: &Manifest) -> anyhow::Result<()> {
     let corpus = StagedCorpus::stage(manifest);
-    let bytes = fs::read(corpus.submission(manifest)).expect("read submission");
-    assert_eq!(bytes.len() as u64, manifest.submission.bytes);
-    assert_eq!(hex(Sha256::digest(&bytes)), manifest.submission.sha256);
+    let bytes = fs::read(corpus.submission(manifest)).context("read submission")?;
+    anyhow::ensure!(bytes.len() as u64 == manifest.submission.bytes);
+    anyhow::ensure!(hex(Sha256::digest(&bytes)) == manifest.submission.sha256);
 
     let lock: CorpusLock = serde_yaml::from_str(include_str!("../../../corpus/corpus.lock"))
-        .expect("corpus.lock parses");
+        .context("corpus.lock parses")?;
     let (submission_root, _) = manifest
         .submission
         .path
         .rsplit_once('/')
-        .expect("submission root");
+        .context("submission root")?;
     let pin_path = format!("{submission_root}/taxonomy-cache");
     let pin = lock
         .packs
         .iter()
         .find(|pack| pack.id == manifest.pack)
-        .expect("locked corpus pack")
+        .context("locked corpus pack")?
         .artifacts
         .iter()
         .find(|artifact| artifact.path == pin_path)
-        .expect("locked taxonomy cache");
+        .context("locked taxonomy cache")?;
     let cache = corpus.path().join("taxonomy-cache");
-    assert_eq!(
-        cache_manifest_digest(&cache),
-        pin.manifest_sha256.as_deref().expect("cache SHA-256")
+    anyhow::ensure!(
+        cache_manifest_digest(&cache) == pin.manifest_sha256.as_deref().context("cache SHA-256")?
     );
     let entries: Vec<_> = fs::read_dir(&cache)
-        .expect("read cache")
+        .context("read cache")?
         .collect::<Result<_, _>>()
-        .expect("cache entries");
-    assert_eq!(entries.len(), pin.files.expect("cache file count"));
-    assert!(
-        entries
-            .iter()
-            .all(|entry| entry.file_type().expect("entry type").is_file())
-    );
-    let bytes: u64 = entries
-        .iter()
-        .map(|entry| entry.metadata().expect("cache entry metadata").len())
-        .sum();
-    assert_eq!(bytes, pin.bytes.expect("cache byte count"));
+        .context("cache entries")?;
+    anyhow::ensure!(entries.len() == pin.files.context("cache file count")?);
+    let mut bytes = 0_u64;
+    for entry in entries {
+        anyhow::ensure!(
+            entry.file_type()?.is_file(),
+            "not a file: {}",
+            entry.path().display()
+        );
+        bytes = bytes
+            .checked_add(entry.metadata()?.len())
+            .context("cache size overflow")?;
+    }
+    anyhow::ensure!(bytes == pin.bytes.context("cache byte count")?);
 
     let output = run_filing(
         &corpus,
         Path::new(&submission_file_name(&manifest.submission.path)),
         true,
     );
-    assert_eq!(
-        output.status.code(),
-        Some(manifest.expected.exit_code),
+    anyhow::ensure!(
+        output.status.code() == Some(manifest.expected.exit_code),
         "stderr: {}",
         String::from_utf8_lossy(&output.stderr)
     );
@@ -302,7 +307,9 @@ fn assert_pinned_filing(manifest: &Manifest) {
     assert_identity(&json, manifest);
     assert_expected_facts(&json, manifest);
     assert_required_facts(&json, manifest);
-    assert_verdict(&json, manifest);
+    assert_verdict(&json, manifest)?;
+
+    Ok(())
 }
 
 /// Filing identity, the primary member and its payload digest.
@@ -415,37 +422,38 @@ fn assert_required_facts(json: &serde_json::Value, manifest: &Manifest) {
 }
 
 /// Findings, receipt and exit status agree with the pinned expectation.
-fn assert_verdict(json: &serde_json::Value, manifest: &Manifest) {
+fn assert_verdict(json: &serde_json::Value, manifest: &Manifest) -> anyhow::Result<()> {
     let expected: Vec<(String, String)> = manifest
         .expected
         .findings
         .iter()
         .map(|finding| (finding.rule.clone(), finding.severity.clone()))
         .collect();
-    assert_eq!(findings_of(&json["report"]), expected);
-    let findings = json["report"]["findings"].as_array().expect("findings");
+    anyhow::ensure!(findings_of(&json["report"]) == expected);
+    let findings = json["report"]["findings"].as_array().context("findings")?;
     for (finding, expected) in findings.iter().zip(&manifest.expected.findings) {
         if let Some(message) = &expected.message {
-            assert_eq!(finding["message"].as_str(), Some(message.as_str()));
+            anyhow::ensure!(finding["message"].as_str() == Some(message.as_str()));
         }
     }
-    assert_eq!(
-        json["receipt"]["result"].as_str(),
-        Some(manifest.expected.receipt_result.as_str())
+    anyhow::ensure!(
+        json["receipt"]["result"].as_str() == Some(manifest.expected.receipt_result.as_str())
     );
-    assert_eq!(json["receipt"]["kind"].as_str(), Some("validation.report"));
-    let notes = json["receipt"]["notes"].as_array().expect("notes");
-    assert!(
+    anyhow::ensure!(json["receipt"]["kind"].as_str() == Some("validation.report"));
+    let notes = json["receipt"]["notes"].as_array().context("notes")?;
+    anyhow::ensure!(
         notes.iter().any(|note| {
             note.as_str()
                 .is_some_and(|text| text == "profile: sec/efm-77/opco be4493c6f0cf42ee3be7f3f7a55438cac20f8f686a063c5039a0f1ee281a227a")
         }),
         "receipt is not bound to the exact profile digest: {notes:?}"
     );
-    let facts = json["report"]["facts"].as_array().expect("facts");
-    assert_eq!(facts.len(), manifest.expected.fact_count);
+    let facts = json["report"]["facts"].as_array().context("facts")?;
+    anyhow::ensure!(facts.len() == manifest.expected.fact_count);
     let subject = format!("{} facts in 1 member(s)", facts.len());
-    assert_eq!(json["receipt"]["subject"].as_str(), Some(subject.as_str()));
+    anyhow::ensure!(json["receipt"]["subject"].as_str() == Some(subject.as_str()));
+
+    Ok(())
 }
 
 #[test]

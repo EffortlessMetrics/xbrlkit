@@ -118,28 +118,33 @@ mod tests {
     }
 
     #[test]
-    fn export_json_to_propagates_writer_failure() {
+    fn export_json_to_propagates_writer_failure() -> anyhow::Result<()> {
         let error = export_json_to(&report(), FailingWriter { budget: 4 })
-            .expect_err("a failing writer must fail the export");
-        assert!(
+            .err()
+            .context("a failing writer must fail the export")?;
+        anyhow::ensure!(
             error
                 .to_string()
                 .contains("writing canonical report projection"),
             "unexpected error: {error}"
         );
-        assert_writer_error(&error);
+        assert_writer_error(&error)?;
+
+        Ok(())
     }
 
-    fn assert_writer_error(error: &anyhow::Error) {
+    fn assert_writer_error(error: &anyhow::Error) -> anyhow::Result<()> {
         let cause = error
             .downcast_ref::<std::io::Error>()
-            .expect("the io::Error is the cause");
-        assert_eq!(cause.kind(), std::io::ErrorKind::BrokenPipe);
-        assert_eq!(cause.to_string(), "destination closed");
+            .context("the io::Error is the cause")?;
+        anyhow::ensure!(cause.kind() == std::io::ErrorKind::BrokenPipe);
+        anyhow::ensure!(cause.to_string() == "destination closed");
+
+        Ok(())
     }
 
     #[test]
-    fn export_json_to_propagates_flush_failure() {
+    fn export_json_to_propagates_flush_failure() -> anyhow::Result<()> {
         struct FailingFlush;
         impl Write for FailingFlush {
             fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
@@ -149,9 +154,13 @@ mod tests {
                 FailingWriter { budget: 0 }.write(b"x").map(|_| ())
             }
         }
-        let error = export_json_to(&report(), FailingFlush).expect_err("flush fails");
-        assert!(error.to_string().contains("flushing"), "{error}");
-        assert_writer_error(&error);
+        let error = export_json_to(&report(), FailingFlush)
+            .err()
+            .context("flush fails")?;
+        anyhow::ensure!(error.to_string().contains("flushing"), "{error}");
+        assert_writer_error(&error)?;
+
+        Ok(())
     }
 
     #[test]

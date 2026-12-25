@@ -17,5 +17,8 @@ serde = { workspace = true }
 thiserror = { workspace = true }
 xbrlkit-report-types.workspace = true
 
+[dev-dependencies]
+anyhow.workspace = true
+
 [lints]
 workspace = true

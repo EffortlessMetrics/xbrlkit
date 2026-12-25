@@ -1,6 +1,7 @@
 //! What a consumer that depends only on the facade can do. Everything here is
 //! named through `xbrlkit_rs`.
 
+use anyhow::Context as _;
 use xbrlkit_rs::{
     ContextError, FilingRunInput, NumericError, RunResult, TaxonomyLoader, TaxonomyLoaderError,
     TransformError, assemble_submission, export_json, get_dimensional_members,
@@ -48,19 +49,25 @@ FILER:
 "#;
 
 #[test]
-fn the_facade_alone_validates_a_submission() {
-    let assembly = assemble_submission(SUBMISSION).expect("submission assembles");
-    let profile = load_packaged_profile("sec/efm-77/opco").expect("the library ships the profile");
+fn the_facade_alone_validates_a_submission() -> anyhow::Result<()> {
+    let assembly = assemble_submission(SUBMISSION).context("submission assembles")?;
+    let profile =
+        load_packaged_profile("sec/efm-77/opco").context("the library ships the profile")?;
 
-    let staged = tempfile::tempdir().expect("staging directory");
+    let staged = tempfile::tempdir().context("staging directory")?;
     for document in assembly.taxonomy_documents() {
-        let content = document.content().expect("schema payload");
-        std::fs::write(staged.path().join(&document.filename), content).expect("staged");
+        let content = document.content().context("schema payload")?;
+        std::fs::write(staged.path().join(&document.filename), content).context("staged")?;
     }
-    let entrypoint = staged.path().join(&assembly.schema_refs()[0]);
+    let entrypoint = staged.path().join(
+        assembly
+            .schema_refs()
+            .first()
+            .context("schema entry point")?,
+    );
     let taxonomy = TaxonomyLoader::offline()
         .load(&entrypoint.to_string_lossy())
-        .expect("filed schema loads");
+        .context("filed schema loads")?;
 
     let report = assembly.report();
     let header = assembly.manifest.filing.header();
@@ -77,8 +84,8 @@ fn the_facade_alone_validates_a_submission() {
     );
 
     // The packaged profile is in force: the filing omits most cover page facts.
-    assert_eq!(run.receipt.result, RunResult::Error);
-    assert!(
+    anyhow::ensure!(run.receipt.result == RunResult::Error);
+    anyhow::ensure!(
         run.report
             .findings
             .iter()
@@ -86,24 +93,28 @@ fn the_facade_alone_validates_a_submission() {
         "{:?}",
         run.report.findings
     );
-    let (json, _) = export_json(&run.report).expect("export succeeds");
-    assert!(json.contains("dei:DocumentType"), "{json}");
+    let (json, _) = export_json(&run.report).context("export succeeds")?;
+    anyhow::ensure!(json.contains("dei:DocumentType"), "{json}");
+
+    Ok(())
 }
 
 #[test]
-fn error_types_of_re_exported_functions_can_be_matched() {
+fn error_types_of_re_exported_functions_can_be_matched() -> anyhow::Result<()> {
     let number: Result<_, NumericError> = normalize_numeric("abc", None, None, 1);
-    assert!(number.is_err());
+    anyhow::ensure!(number.is_err());
     let text: Result<_, TransformError> = transform_by_name("http://example.com", "x", "a");
-    assert!(text.is_err());
-    assert_eq!(transform_non_numeric("a", Some("ixt:unknown")), None);
+    anyhow::ensure!(text.is_err());
+    anyhow::ensure!(transform_non_numeric("a", Some("ixt:unknown")) == None);
     let contexts: Result<_, ContextError> = parse_contexts("<unclosed");
-    assert!(contexts.is_err());
+    anyhow::ensure!(contexts.is_err());
     let taxonomy: Result<_, TaxonomyLoaderError> =
         TaxonomyLoader::offline().load("http://example.com/a.xsd");
-    assert!(taxonomy.is_err());
+    anyhow::ensure!(taxonomy.is_err());
 
-    let assembly = assemble_submission(SUBMISSION).expect("submission assembles");
-    let context = assembly.inline.contexts.get("c1").expect("context c1");
-    assert_eq!(get_dimensional_members(context).len(), 0);
+    let assembly = assemble_submission(SUBMISSION).context("submission assembles")?;
+    let context = assembly.inline.contexts.get("c1").context("context c1")?;
+    anyhow::ensure!(get_dimensional_members(context).is_empty());
+
+    Ok(())
 }

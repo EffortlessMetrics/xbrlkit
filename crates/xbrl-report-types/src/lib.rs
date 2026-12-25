@@ -231,6 +231,8 @@ impl ValidationFinding {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context as _;
+
     use super::*;
 
     #[test]
@@ -266,32 +268,27 @@ mod tests {
     }
 
     #[test]
-    fn nil_and_language_are_absent_from_json_unless_set() {
+    fn nil_and_language_are_absent_from_json_unless_set() -> anyhow::Result<()> {
         let plain = Fact {
             concept: "c".to_string(),
             ..Fact::default()
         };
-        let json = serde_json::to_string(&plain).expect("serialize");
-        assert_eq!(
-            json,
-            r#"{"concept":"c","context_ref":"","unit_ref":null,"decimals":null,"value":"","member":""}"#
+        let json = serde_json::to_string(&plain).context("serialize")?;
+        anyhow::ensure!(
+            json == r#"{"concept":"c","context_ref":"","unit_ref":null,"decimals":null,"value":"","member":""}"#
         );
-        assert_eq!(
-            serde_json::from_str::<Fact>(&json).expect("deserialize"),
-            plain
-        );
+        anyhow::ensure!(serde_json::from_str::<Fact>(&json).context("deserialize")? == plain);
 
         let marked = Fact {
             nil: true,
             language: Some("fr".to_string()),
             ..plain
         };
-        let json = serde_json::to_string(&marked).expect("serialize");
-        assert!(json.ends_with(r#""nil":true,"language":"fr"}"#), "{json}");
-        assert_eq!(
-            serde_json::from_str::<Fact>(&json).expect("deserialize"),
-            marked
-        );
+        let json = serde_json::to_string(&marked).context("serialize")?;
+        anyhow::ensure!(json.ends_with(r#""nil":true,"language":"fr"}"#), "{json}");
+        anyhow::ensure!(serde_json::from_str::<Fact>(&json).context("deserialize")? == marked);
+
+        Ok(())
     }
 
     #[test]

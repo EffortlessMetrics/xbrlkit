@@ -63,12 +63,17 @@ const INLINE_NAMESPACES: [&str; 2] = [
 fn has_inline_start_tag(source: &str) -> bool {
     INLINE_NAMESPACES.iter().any(|namespace| {
         source.match_indices(namespace).any(|(start, _)| {
-            let after = &source[start + namespace.len()..];
+            let Some((before, after)) = source.split_at_checked(start) else {
+                return false;
+            };
+            let Some(after) = after.strip_prefix(namespace) else {
+                return false;
+            };
             let Some(before) = ['"', '\'']
                 .into_iter()
                 .find_map(|quote| {
                     after.strip_prefix(quote)?;
-                    source[..start].strip_suffix(quote)
+                    before.strip_suffix(quote)
                 })
                 .and_then(|before| before.trim_end().strip_suffix('='))
             else {
@@ -212,6 +217,8 @@ pub fn assemble_submission(input: &str) -> Result<SubmissionAssembly, FilingLoad
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context as _;
+
     use super::{SubmissionAssembly, assemble_submission};
     use crate::{FilingLoadError, ValidationFinding};
 
@@ -223,13 +230,13 @@ mod tests {
 
     /// Not well-formed XML either, and with no inline XBRL although they name
     /// its namespace.
-    const LOOSE_MENTIONS: [&str; 2] = [
-        "<html xmlns:ix=\"http://www.xbrl.org/2013/inlineXBRL\"><body>x&nbsp;y<br></body></html>",
-        "<HTML><BODY>We file in http://www.xbrl.org/2013/inlineXBRL format<BR></BODY></HTML>",
-    ];
+    const LOOSE_UNUSED_PREFIX: &str =
+        "<html xmlns:ix=\"http://www.xbrl.org/2013/inlineXBRL\"><body>x&nbsp;y<br></body></html>";
+    const LOOSE_TEXT: &str =
+        "<HTML><BODY>We file in http://www.xbrl.org/2013/inlineXBRL format<BR></BODY></HTML>";
 
     /// Builds a submission from (type, filename, payload) documents.
-    fn submission(form: &str, documents: &[(&str, &str, &str)]) -> String {
+    fn submission(form: &str, documents: &[(&str, &str, &str)]) -> anyhow::Result<String> {
         use std::fmt::Write as _;
         let mut out = format!(
             "<SEC-DOCUMENT>\n<SEC-HEADER>\nACCESSION NUMBER: 1\nCONFORMED SUBMISSION TYPE: {form}\n</SEC-HEADER>\n"
@@ -240,16 +247,16 @@ mod tests {
                 out,
                 "<DOCUMENT>\n<TYPE>{kind}\n<SEQUENCE>{sequence}\n<FILENAME>{filename}\n<TEXT>\n{text}\n</TEXT>\n</DOCUMENT>"
             )
-            .expect("write to string");
+            .context("write to string")?;
         }
-        out + "</SEC-DOCUMENT>\n"
+        Ok(out + "</SEC-DOCUMENT>\n")
     }
 
-    fn unsupported(submission: &str) -> String {
-        match assemble_submission(submission) {
+    fn unsupported(submission: &str) -> anyhow::Result<String> {
+        Ok(match assemble_submission(submission) {
             Err(FilingLoadError::Unsupported(message)) => message,
-            other => panic!("expected an unsupported submission, got {other:?}"),
-        }
+            other => anyhow::bail!("expected an unsupported submission, got {other:?}"),
+        })
     }
 
     fn not_validated(assembly: &SubmissionAssembly) -> Vec<ValidationFinding> {
@@ -259,22 +266,24 @@ mod tests {
     }
 
     #[test]
-    fn inline_xbrl_only_in_an_exhibit_is_unsupported_and_names_it() {
-        for cover in [PLAIN, LOOSE, LOOSE_MENTIONS[0], LOOSE_MENTIONS[1]] {
+    fn inline_xbrl_only_in_an_exhibit_is_unsupported_and_names_it() -> anyhow::Result<()> {
+        for cover in [PLAIN, LOOSE, LOOSE_UNUSED_PREFIX, LOOSE_TEXT] {
             let message = unsupported(&submission(
                 "6-K",
                 &[("6-K", "cover.htm", cover), ("EX-99.1", "ex99.htm", INLINE)],
-            ));
-            assert!(
+            )?)?;
+            anyhow::ensure!(
                 message.contains("'cover.htm' has no inline XBRL")
                     && message.contains("'ex99.htm' (EX-99.1)"),
                 "{message}"
             );
         }
+
+        Ok(())
     }
 
     #[test]
-    fn inline_xbrl_in_further_documents_is_unsupported() {
+    fn inline_xbrl_in_further_documents_is_unsupported() -> anyhow::Result<()> {
         // The second member reuses the primary's name; the third cannot be
         // parsed, which must not hide it.
         let broken = INLINE.replace("</html>", "<br></html>");
@@ -286,15 +295,18 @@ mod tests {
                 ("EX-99.1", "EX99.HTM", &broken),
                 ("EX-21", "ex21.htm", PLAIN),
             ],
-        ));
-        assert!(
+        )?)?;
+        anyhow::ensure!(
             message.contains("'main.htm' (EX-13), 'EX99.HTM' (EX-99.1), and"),
             "{message}"
         );
+
+        Ok(())
     }
 
     #[test]
-    fn unparsable_inline_exhibits_are_found_however_they_bind_the_namespace() {
+    fn unparsable_inline_exhibits_are_found_however_they_bind_the_namespace() -> anyhow::Result<()>
+    {
         for text in [
             "<html xmlns:i = 'http://www.xbrl.org/2008/inlineXBRL'><i:header/><br></html>",
             "<html><br><header xmlns=\"http://www.xbrl.org/2013/inlineXBRL\"/></html>",
@@ -302,13 +314,15 @@ mod tests {
             let message = unsupported(&submission(
                 "10-K",
                 &[("10-K", "main.htm", INLINE), ("EX-13", "ex13.htm", text)],
-            ));
-            assert!(message.contains("'ex13.htm' (EX-13)"), "{message}");
+            )?)?;
+            anyhow::ensure!(message.contains("'ex13.htm' (EX-13)"), "{message}");
         }
+
+        Ok(())
     }
 
     #[test]
-    fn exhibits_without_inline_markup_do_not_matter() {
+    fn exhibits_without_inline_markup_do_not_matter() -> anyhow::Result<()> {
         let mention = INLINE.replace("<ix:header/>", "");
         let assembly = assemble_submission(&submission(
             "10-K",
@@ -317,60 +331,71 @@ mod tests {
                 ("EX-21", "ex21.htm", PLAIN),
                 ("EX-31", "ex31.htm", LOOSE),
                 ("EX-99.1", "ex99.htm", &mention),
-                ("EX-99.2", "ex99-2.htm", LOOSE_MENTIONS[0]),
-                ("EX-99.3", "ex99-3.htm", LOOSE_MENTIONS[1]),
+                ("EX-99.2", "ex99-2.htm", LOOSE_UNUSED_PREFIX),
+                ("EX-99.3", "ex99-3.htm", LOOSE_TEXT),
                 ("JSON", "MetaLinks.json", INLINE),
             ],
-        ))
-        .expect("assembly");
-        assert_eq!(assembly.primary_member(), "main.htm");
-        assert_eq!(not_validated(&assembly), []);
+        )?)
+        .context("assembly")?;
+        anyhow::ensure!(assembly.primary_member() == "main.htm");
+        anyhow::ensure!(not_validated(&assembly) == []);
+
+        Ok(())
     }
 
     #[test]
-    fn a_filing_fee_exhibit_is_a_warning() {
+    fn a_filing_fee_exhibit_is_a_warning() -> anyhow::Result<()> {
         let assembly = assemble_submission(&submission(
             "8-K",
             &[
                 ("8-K", "main.htm", INLINE),
                 ("EX-FILING FEES", "ffd.htm", INLINE),
             ],
-        ))
-        .expect("assembly");
+        )?)
+        .context("assembly")?;
         let findings = not_validated(&assembly);
-        assert_eq!(findings.len(), 1, "{findings:?}");
-        assert_eq!(findings[0].severity, "warning");
-        assert_eq!(findings[0].member.as_deref(), Some("ffd.htm"));
+        let [finding] = findings.as_slice() else {
+            anyhow::bail!("expected one filing fee warning, got {findings:?}");
+        };
+        anyhow::ensure!(finding.severity == "warning");
+        anyhow::ensure!(finding.member.as_deref() == Some("ffd.htm"));
+
+        Ok(())
     }
 
     #[test]
-    fn a_submission_without_inline_xbrl_is_unsupported_not_malformed() {
+    fn a_submission_without_inline_xbrl_is_unsupported_not_malformed() -> anyhow::Result<()> {
         let ownership = "<XML>\n<?xml version=\"1.0\"?>\n<ownershipDocument/>\n</XML>";
         for (form, filename, text) in [
             ("4", "form4.xml", ownership),
             ("8-K", "form8k.htm", LOOSE),
             ("8-K", "form8k.htm", PLAIN),
-            ("8-K", "form8k.htm", LOOSE_MENTIONS[0]),
-            ("8-K", "form8k.htm", LOOSE_MENTIONS[1]),
+            ("8-K", "form8k.htm", LOOSE_UNUSED_PREFIX),
+            ("8-K", "form8k.htm", LOOSE_TEXT),
             ("8-K", "form8k.txt", "Plain text & nothing else"),
         ] {
-            let message = unsupported(&submission(form, &[(form, filename, text)]));
-            assert_eq!(message, "the submission contains no inline XBRL");
+            let message = unsupported(&submission(form, &[(form, filename, text)])?)?;
+            anyhow::ensure!(message == "the submission contains no inline XBRL");
         }
         let (manifest, _) =
-            crate::load_from_submission(&submission("4", &[("4", "form4.xml", ownership)]))
-                .expect("manifest");
-        assert_eq!(
-            manifest.documents[0].content(),
-            Some("<?xml version=\"1.0\"?>\n<ownershipDocument/>")
+            crate::load_from_submission(&submission("4", &[("4", "form4.xml", ownership)])?)
+                .context("manifest")?;
+        anyhow::ensure!(
+            manifest.primary().context("ownership document")?.content()
+                == Some("<?xml version=\"1.0\"?>\n<ownershipDocument/>")
         );
+
+        Ok(())
     }
 
     #[test]
-    fn a_malformed_inline_primary_is_still_malformed() {
+    fn a_malformed_inline_primary_is_still_malformed() -> anyhow::Result<()> {
         let broken = INLINE.replace("</html>", "<br></html>");
-        let error = assemble_submission(&submission("10-K", &[("10-K", "main.htm", &broken)]))
-            .expect_err("malformed");
-        assert!(matches!(error, FilingLoadError::Malformed(_)), "{error}");
+        let error = assemble_submission(&submission("10-K", &[("10-K", "main.htm", &broken)])?)
+            .err()
+            .context("malformed")?;
+        anyhow::ensure!(matches!(error, FilingLoadError::Malformed(_)), "{error}");
+
+        Ok(())
     }
 }

@@ -110,18 +110,18 @@ mod tests {
         }
     }
 
-    fn diff(left: Vec<Fact>, right: Vec<Fact>) -> (Vec<String>, RunResult) {
+    fn diff(left: Vec<Fact>, right: Vec<Fact>) -> anyhow::Result<(Vec<String>, RunResult)> {
         let report = |facts| CanonicalReport {
             facts,
             ..CanonicalReport::default()
         };
         let (changes, receipt) = diff_reports(&report(left), &report(right));
-        assert_eq!(receipt.notes.len(), 1);
-        (changes, receipt.result)
+        anyhow::ensure!(receipt.notes.len() == 1);
+        Ok((changes, receipt.result))
     }
 
     #[test]
-    fn a_change_in_any_part_of_a_fact_is_reported_with_its_side() {
+    fn a_change_in_any_part_of_a_fact_is_reported_with_its_side() -> anyhow::Result<()> {
         let old = r#"- us-gaap:Revenues context="c1" unit="usd" decimals="-6" value="1000""#;
         for (changed, new) in [
             (
@@ -161,38 +161,43 @@ mod tests {
                 r#"+ us-gaap:Revenues context="c1" unit="usd" lang="fr" decimals="-6" value="1000""#,
             ),
         ] {
-            let (mut changes, result) = diff(vec![fact()], vec![changed]);
+            let (mut changes, result) = diff(vec![fact()], vec![changed])?;
             changes.sort_by_key(|line| line.starts_with('+'));
-            assert_eq!(changes, [old, new]);
-            assert_eq!(result, RunResult::Warning);
+            anyhow::ensure!(changes == [old, new]);
+            anyhow::ensure!(result == RunResult::Warning);
         }
+
+        Ok(())
     }
 
     #[test]
-    fn separators_inside_values_do_not_make_different_facts_equal() {
+    fn separators_inside_values_do_not_make_different_facts_equal() -> anyhow::Result<()> {
         let text = |context: &str, value: &str| Fact {
             concept: "c".to_string(),
             context_ref: context.to_string(),
             value: value.to_string(),
             ..Fact::default()
         };
-        let (changes, _) = diff(vec![text("a", "b:c")], vec![text("a:b", "c")]);
-        assert_eq!(changes.len(), 2);
+        let (changes, _) = diff(vec![text("a", "b:c")], vec![text("a:b", "c")])?;
+        anyhow::ensure!(changes.len() == 2);
+
+        Ok(())
     }
 
     #[test]
-    fn repeated_facts_other_members_and_language_case_are_no_change() {
+    fn repeated_facts_other_members_and_language_case_are_no_change() -> anyhow::Result<()> {
         let french = |language: &str, member: &str| Fact {
             language: Some(language.to_string()),
             member: member.to_string(),
             ..fact()
         };
-        assert_eq!(
+        anyhow::ensure!(
             diff(
                 vec![french("fr-CA", "a.htm"), french("fr-CA", "a.htm")],
                 vec![french("fr-ca", "b.htm")]
-            ),
-            (Vec::new(), RunResult::Success)
+            )? == (Vec::new(), RunResult::Success)
         );
+
+        Ok(())
     }
 }

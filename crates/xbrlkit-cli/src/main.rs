@@ -441,6 +441,8 @@ fn validate_filing_command(
 
     if json {
         let output = serde_json::json!({
+            "kind": "filing.run",
+            "version": "v1",
             "manifest": &assembly.manifest,
             "report": &run.report,
             "receipt": &run.receipt,

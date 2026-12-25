@@ -1838,6 +1838,7 @@ dependencies = [
 name = "xbrlkit-contexts"
 version = "0.1.0-alpha.5"
 dependencies = [
+ "anyhow",
  "roxmltree",
  "serde",
  "thiserror",
@@ -1861,6 +1862,7 @@ dependencies = [
 name = "xbrlkit-inline"
 version = "0.1.0-alpha.5"
 dependencies = [
+ "anyhow",
  "roxmltree",
  "serde",
  "thiserror",
@@ -1890,6 +1892,7 @@ dependencies = [
 name = "xbrlkit-report-types"
 version = "0.1.0-alpha.5"
 dependencies = [
+ "anyhow",
  "serde",
  "serde_json",
 ]

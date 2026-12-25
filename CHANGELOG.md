@@ -6,6 +6,8 @@
 
 - Add an offline SEC submission-to-verdict CLI path with namespace-aware facts, pinned taxonomy inputs, and a profile-bound receipt. The pinned Apple and Boot Barn filings exercise selected rules; this is not a full EFM conformance claim.
 - `validate-filing` validates only the primary document. A submission with inline XBRL in any other document, or with none at all, is refused as unsupported (exit code 2) and the documents are named. An inline filing fee exhibit only adds an `XBRL.INLINE.MEMBER_NOT_VALIDATED` warning.
+- A complete EDGAR submission with fewer documents than its header declares now carries a count warning. An unterminated shortfall or extra documents still fail. The CLI displays co-registrants and receipt notes in text mode.
+- CLI exits with 0 for a completed run without errors, 1 for an error verdict and 2 when no result can be produced. Filing JSON identifies its schema as `filing.run` version `v1`.
 - `FilingIdentity::registrants` lists every party in the submission header with its role, CIK and name.
 - `load_packaged_profile` gives library users the `sec/efm-77/opco` profile. The packaged copy moved from `xbrlkit-cli` to `xbrlkit-profiles`.
 - The facade re-exports `TaxonomyLoader`, `parse_contexts`, the text transforms and the error types of the functions it exports. Its new `http` feature, off by default, allows taxonomy downloads.

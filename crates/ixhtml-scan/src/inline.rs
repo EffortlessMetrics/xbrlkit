@@ -870,6 +870,8 @@ pub fn parse_inline_document(xml: &str, member: &str) -> Result<InlineDocument, 
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context as _;
+
     use super::{InlineParseError, InlineUsageKind, parse_inline_document};
 
     const DOC: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -1022,7 +1024,7 @@ mod tests {
     }
 
     #[test]
-    fn report_facts_carry_nil_and_the_language_in_scope() {
+    fn report_facts_carry_nil_and_the_language_in_scope() -> anyhow::Result<()> {
         let filing = r#"<html xml:lang="en-US" xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
             <ix:nonNumeric name="a" contextRef="c">inherited</ix:nonNumeric>
@@ -1032,54 +1034,58 @@ mod tests {
             <ix:nonFraction name="e" contextRef="c" unitRef="u">2</ix:nonFraction>
         </html>"#;
         let report = parse_inline_document(filing, "member.htm")
-            .expect("parse")
+            .context("parse")?
             .to_report();
         let facts: Vec<_> = report
             .facts
             .iter()
             .map(|fact| (fact.concept.as_str(), fact.nil, fact.language.as_deref()))
             .collect();
-        assert_eq!(
-            facts,
-            [
-                ("a", false, Some("en-US")),
-                ("b", false, Some("fr")),
-                ("c", true, Some("es")),
-                ("d", false, None),
-                ("e", false, None),
-            ]
+        anyhow::ensure!(
+            facts
+                == [
+                    ("a", false, Some("en-US")),
+                    ("b", false, Some("fr")),
+                    ("c", true, Some("es")),
+                    ("d", false, None),
+                    ("e", false, None),
+                ]
         );
+
+        Ok(())
     }
 
     #[test]
-    fn usages_are_canonical_and_cover_nested_and_non_inline_markup() {
+    fn usages_are_canonical_and_cover_nested_and_non_inline_markup() -> anyhow::Result<()> {
         let filing = r#"<html xml:base="https://example.com/" target="t" xmlns:i="http://www.xbrl.org/2013/inlineXBRL"
             xmlns:ix="urn:not-inline" xmlns:x="urn:x">
             <!-- <i:tuple/> --><ix:fraction/>
             <i:nonNumeric name="a" contextRef="c"><p><i:fraction target="t" x:target="u"/></p></i:nonNumeric>
         </html>"#;
-        let document = parse_inline_document(filing, "member.htm").expect("parse");
+        let document = parse_inline_document(filing, "member.htm").context("parse")?;
         let usages: Vec<_> = document
             .usages
             .iter()
             .map(|usage| (usage.kind, usage.name.as_str()))
             .collect();
-        assert_eq!(
-            usages,
-            [
-                (InlineUsageKind::Attribute, "xml:base"),
-                (InlineUsageKind::Element, "ix:nonNumeric"),
-                (InlineUsageKind::Attribute, "name"),
-                (InlineUsageKind::Attribute, "contextRef"),
-                (InlineUsageKind::Element, "ix:fraction"),
-                (InlineUsageKind::Attribute, "target"),
-                (InlineUsageKind::Attribute, "{urn:x}target"),
-            ]
+        anyhow::ensure!(
+            usages
+                == [
+                    (InlineUsageKind::Attribute, "xml:base"),
+                    (InlineUsageKind::Element, "ix:nonNumeric"),
+                    (InlineUsageKind::Attribute, "name"),
+                    (InlineUsageKind::Attribute, "contextRef"),
+                    (InlineUsageKind::Element, "ix:fraction"),
+                    (InlineUsageKind::Attribute, "target"),
+                    (InlineUsageKind::Attribute, "{urn:x}target"),
+                ]
         );
+
+        Ok(())
     }
 
     #[test]
-    fn non_numeric_formats_resolve_by_namespace_and_report_failures() {
+    fn non_numeric_formats_resolve_by_namespace_and_report_failures() -> anyhow::Result<()> {
         let filing = r#"<html xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
             xmlns:alias="http://www.xbrl.org/inlineXBRL/transformation/2020-02-12" xmlns:ixt="urn:foreign">
             <ix:nonNumeric name="a" contextRef="c" format="alias:date-monthname-day-year-en">May 1, 2026</ix:nonNumeric>
@@ -1087,9 +1093,9 @@ mod tests {
             <ix:nonNumeric name="d" contextRef="c" format="ixt:fixed-true">foreign</ix:nonNumeric>
             <ix:nonNumeric name="e" contextRef="c" format="nope:fixed-true">unbound</ix:nonNumeric>
         </html>"#;
-        let document = parse_inline_document(filing, "member.htm").expect("parse");
+        let document = parse_inline_document(filing, "member.htm").context("parse")?;
         let values: Vec<_> = document.facts.iter().map(|f| f.value.as_str()).collect();
-        assert_eq!(values, ["2026-05-01", "banana", "foreign", "unbound"]);
+        anyhow::ensure!(values == ["2026-05-01", "banana", "foreign", "unbound"]);
         let findings: Vec<_> = document
             .findings
             .iter()
@@ -1101,27 +1107,32 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(
-            findings,
-            [
-                ("XBRL.INLINE.UNRESOLVED_PREFIX", "error", Some("e")),
-                ("XBRL.INLINE.UNTRANSFORMED_FORMAT", "warning", None),
-            ]
+        anyhow::ensure!(
+            findings
+                == [
+                    ("XBRL.INLINE.UNRESOLVED_PREFIX", "error", Some("e")),
+                    ("XBRL.INLINE.UNTRANSFORMED_FORMAT", "warning", None),
+                ]
         );
-        assert!(
-            document.findings[1]
+        anyhow::ensure!(
+            document
+                .findings
+                .get(1)
+                .context("second finding")?
                 .message
                 .ends_with(": alias:date-monthname-day-year-en, ixt:fixed-true")
         );
+
+        Ok(())
     }
 
     #[test]
-    fn a_bad_context_is_reported_without_losing_the_good_ones() {
-        let (before, context) = DOC.split_once("<xbrli:context ").expect("context");
+    fn a_bad_context_is_reported_without_losing_the_good_ones() -> anyhow::Result<()> {
+        let (before, context) = DOC.split_once("<xbrli:context ").context("context")?;
         let filing =
             format!(r#"{before}<xbrli:context id="bad"/><xbrli:context/><xbrli:context {context}"#);
-        let document = parse_inline_document(&filing, "member.htm").expect("parse");
-        assert!(document.contexts.get("c-1").is_some());
+        let document = parse_inline_document(&filing, "member.htm").context("parse")?;
+        anyhow::ensure!(document.contexts.get("c-1").is_some());
         let findings: Vec<_> = document
             .findings
             .iter()
@@ -1134,13 +1145,15 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(
-            findings,
-            [
-                ("XBRL.CONTEXT.PARSE", "error", Some("bad")),
-                ("XBRL.CONTEXT.MISSING_ID", "error", None),
-            ]
+        anyhow::ensure!(
+            findings
+                == [
+                    ("XBRL.CONTEXT.PARSE", "error", Some("bad")),
+                    ("XBRL.CONTEXT.MISSING_ID", "error", None),
+                ]
         );
+
+        Ok(())
     }
 
     #[test]

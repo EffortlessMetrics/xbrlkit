@@ -6,16 +6,33 @@ scenarios:
     ac_id: AC-XK-MANIFEST-001
     req_id: REQ-XK-MANIFEST
     profile_pack: sec/efm-77/opco
-    crates: [xbrlkit-edgar, xbrlkit-edgar, xbrlkit-edgar, xbrlkit-edgar]
+    crates: [xbrlkit-rs, xbrlkit-bdd-steps, xbrlkit-cli]
     fixtures: [synthetic/filing/minimal-container-01]
     receipts: [filing.manifest.v1, scenario.run.v1]
     suite: synthetic
     speed: fast
     execution: bdd
     allowed_edit_roots:
-      - crates/edgar-identity
-      - crates/edgar-identity
-      - crates/edgar-identity
-      - crates/edgar-identity
+      - crates/xbrlkit-core
+      - crates/xbrlkit-bdd-steps
+      - crates/xbrlkit-cli
+      - contracts/schemas
+      - specs/features/foundation
+      - fixtures/synthetic/filing
+  SCN-XK-MANIFEST-002:
+    ac_id: AC-XK-MANIFEST-002
+    req_id: REQ-XK-MANIFEST
+    profile_pack: sec/efm-77/opco
+    crates: [xbrlkit-rs, xbrlkit-bdd-steps, xbrlkit-cli]
+    fixtures: [synthetic/filing/co-registrants-01]
+    receipts: [filing.manifest.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: bdd
+    allowed_edit_roots:
+      - crates/xbrlkit-core
+      - crates/xbrlkit-bdd-steps
+      - crates/xbrlkit-cli
+      - contracts/schemas
       - specs/features/foundation
       - fixtures/synthetic/filing

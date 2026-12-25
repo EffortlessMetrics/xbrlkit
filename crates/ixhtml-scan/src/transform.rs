@@ -226,31 +226,33 @@ mod tests {
     use super::{SEC_2015, TR_2020, TransformError, transform_by_name, transform_non_numeric};
 
     #[test]
-    fn unsupported_formats_and_invalid_input_are_distinct() {
-        assert_eq!(
-            transform_by_name(TR_2020, "date-monthname-day-year-en", "May 1, 2026"),
-            Ok("2026-05-01".to_string())
+    fn unsupported_formats_and_invalid_input_are_distinct() -> anyhow::Result<()> {
+        anyhow::ensure!(
+            transform_by_name(TR_2020, "date-monthname-day-year-en", "May 1, 2026")
+                == Ok("2026-05-01".to_string())
         );
-        assert_eq!(
-            transform_by_name(TR_2020, "date-monthname-day-year-en", " not a\u{a0}date "),
-            Err(TransformError::InvalidInput {
-                local: "date-monthname-day-year-en".to_string(),
-                input: "not a date".to_string(),
-            })
+        anyhow::ensure!(
+            transform_by_name(TR_2020, "date-monthname-day-year-en", " not a\u{a0}date ")
+                == Err(TransformError::InvalidInput {
+                    local: "date-monthname-day-year-en".to_string(),
+                    input: "not a date".to_string(),
+                })
         );
         for (namespace, local) in [
             (SEC_2015, "stateprovnameen"),
             (SEC_2015, "fixed-true"),
             ("urn:foreign", "fixed-true"),
         ] {
-            assert_eq!(
-                transform_by_name(namespace, local, "x"),
-                Err(TransformError::UnsupportedFormat {
-                    namespace: namespace.to_string(),
-                    local: local.to_string(),
-                })
+            anyhow::ensure!(
+                transform_by_name(namespace, local, "x")
+                    == Err(TransformError::UnsupportedFormat {
+                        namespace: namespace.to_string(),
+                        local: local.to_string(),
+                    })
             );
         }
+
+        Ok(())
     }
 
     #[test]

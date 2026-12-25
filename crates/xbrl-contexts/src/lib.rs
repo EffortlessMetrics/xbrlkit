@@ -492,6 +492,8 @@ pub fn has_dimensions(context: &Context) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context as _;
+
     use super::*;
 
     #[test]
@@ -1000,7 +1002,7 @@ mod tests {
     }
 
     #[test]
-    fn diagnostics_report_every_problem_and_keep_usable_contexts() {
+    fn diagnostics_report_every_problem_and_keep_usable_contexts() -> anyhow::Result<()> {
         let context = |attributes: &str, entity: &str, period: &str| {
             format!(
                 r#"<context {attributes}><entity><identifier scheme="s">1</identifier>{entity}</entity>
@@ -1029,31 +1031,33 @@ mod tests {
             ),
         );
 
-        let parsed = parse_contexts_with_diagnostics(&xml).expect("well-formed");
+        let parsed = parse_contexts_with_diagnostics(&xml).context("well-formed")?;
 
         let ids: Vec<_> = parsed.contexts.iter().map(|c| c.id.as_str()).collect();
-        assert_eq!(ids, ["clean", "extra", "good"]);
-        assert_eq!(
-            parsed.contexts.get("good").map(|c| &c.period),
-            Some(&Period::Instant("2025-12-31".to_string()))
+        anyhow::ensure!(ids == ["clean", "extra", "good"]);
+        anyhow::ensure!(
+            parsed.contexts.get("good").map(|c| &c.period)
+                == Some(&Period::Instant("2025-12-31".to_string()))
         );
         let found: Vec<_> = parsed
             .diagnostics
             .iter()
             .map(|d| (d.kind, d.context_id.as_deref()))
             .collect();
-        assert_eq!(
-            found,
-            [
-                (ContextDiagnosticKind::Malformed, Some("bad")),
-                (ContextDiagnosticKind::MissingId, None),
-                (ContextDiagnosticKind::DuplicateId, Some("good")),
-                (ContextDiagnosticKind::DroppedContent, Some("extra")),
-                (ContextDiagnosticKind::DroppedContent, Some("extra")),
-                (ContextDiagnosticKind::DroppedContent, Some("extra")),
-            ]
+        anyhow::ensure!(
+            found
+                == [
+                    (ContextDiagnosticKind::Malformed, Some("bad")),
+                    (ContextDiagnosticKind::MissingId, None),
+                    (ContextDiagnosticKind::DuplicateId, Some("good")),
+                    (ContextDiagnosticKind::DroppedContent, Some("extra")),
+                    (ContextDiagnosticKind::DroppedContent, Some("extra")),
+                    (ContextDiagnosticKind::DroppedContent, Some("extra")),
+                ]
         );
-        assert!(parse_contexts_with_diagnostics("<xbrl>").is_err());
+        anyhow::ensure!(parse_contexts_with_diagnostics("<xbrl>").is_err());
+
+        Ok(())
     }
 
     #[test]

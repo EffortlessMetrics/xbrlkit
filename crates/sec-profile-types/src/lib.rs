@@ -256,6 +256,8 @@ fn extract_attribute_values(xml: &str, attribute: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context as _;
+
     use super::{
         ProfileFiles, ProfilePack, extract_attribute_values, load_profile_from_strs,
         load_profile_from_workspace,
@@ -276,12 +278,12 @@ mod tests {
     }
 
     #[test]
-    fn required_facts_are_scoped_by_base_form() {
+    fn required_facts_are_scoped_by_base_form() -> anyhow::Result<()> {
         let pack = load(
             "required_facts: [dei:A, dei:B, dei:C]\n\
              required_fact_forms: {dei:B: [10-K], dei:C: [10-K, 10-Q]}",
         )
-        .expect("loads");
+        .context("loads")?;
         for (form, expected) in [
             ("10-K", &["dei:A", "dei:B", "dei:C"][..]),
             (" 10-kt/A", &["dei:A", "dei:B", "dei:C"]),
@@ -289,27 +291,27 @@ mod tests {
             ("8-K/A", &["dei:A"]),
             ("NT 10-K", &["dei:A"]),
         ] {
-            assert_eq!(
-                pack.required_facts_for(form).collect::<Vec<_>>(),
-                expected,
+            anyhow::ensure!(
+                pack.required_facts_for(form).collect::<Vec<_>>() == expected,
                 "{form}"
             );
         }
+
+        Ok(())
     }
 
     #[test]
-    fn unscoped_packs_are_unchanged_in_every_representation() {
-        let pack = load("required_facts: [dei:A]").expect("loads");
-        assert_eq!(
-            pack.required_facts_for("6-K").collect::<Vec<_>>(),
-            ["dei:A"]
-        );
-        let yaml = serde_yaml::to_string(&pack).expect("serializes");
-        assert!(!yaml.contains("required_fact_forms"), "{yaml}");
+    fn unscoped_packs_are_unchanged_in_every_representation() -> anyhow::Result<()> {
+        let pack = load("required_facts: [dei:A]").context("loads")?;
+        anyhow::ensure!(pack.required_facts_for("6-K").collect::<Vec<_>>() == ["dei:A"]);
+        let yaml = serde_yaml::to_string(&pack).context("serializes")?;
+        anyhow::ensure!(!yaml.contains("required_fact_forms"), "{yaml}");
+
+        Ok(())
     }
 
     #[test]
-    fn scopes_that_can_never_apply_are_rejected() {
+    fn scopes_that_can_never_apply_are_rejected() -> anyhow::Result<()> {
         for scope in [
             "{dei:Typo: [10-K]}",
             "{dei:A: []}",
@@ -317,8 +319,10 @@ mod tests {
             "{dei:A: [10-K/A]}",
         ] {
             let yaml = format!("required_facts: [dei:A]\nrequired_fact_forms: {scope}");
-            assert!(load(&yaml).is_err(), "{scope} must be rejected");
+            anyhow::ensure!(load(&yaml).is_err(), "{scope} must be rejected");
         }
+
+        Ok(())
     }
 
     #[test]

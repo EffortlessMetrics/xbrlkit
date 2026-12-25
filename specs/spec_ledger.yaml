@@ -12,6 +12,12 @@ stories:
               - type: bdd
                 tag: "@AC-XK-MANIFEST-001"
                 file: "specs/features/foundation/filing_manifest.feature"
+          - id: AC-XK-MANIFEST-002
+            title: Preserve all filers and disclose document count shortfalls on complete submissions
+            tests:
+              - type: bdd
+                tag: "@AC-XK-MANIFEST-002"
+                file: "specs/features/foundation/filing_manifest.feature"
       - id: REQ-XK-IXDS
         title: Assemble inline documents into an IXDS
         acceptance_criteria:
