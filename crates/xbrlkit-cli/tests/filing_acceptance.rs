@@ -421,6 +421,14 @@ fn assert_required_facts(json: &serde_json::Value, manifest: &Manifest) {
     }
 }
 
+/// The digest of the taxonomy documents recorded in the receipt.
+fn taxonomy_note(json: &serde_json::Value) -> Option<&str> {
+    json.pointer("/receipt/notes")?
+        .as_array()?
+        .iter()
+        .find_map(|note| note.as_str()?.strip_prefix("taxonomy: sha256 "))
+}
+
 /// Findings, receipt and exit status agree with the pinned expectation.
 fn assert_verdict(json: &serde_json::Value, manifest: &Manifest) -> anyhow::Result<()> {
     let expected: Vec<(String, String)> = manifest
@@ -447,6 +455,10 @@ fn assert_verdict(json: &serde_json::Value, manifest: &Manifest) -> anyhow::Resu
                 .is_some_and(|text| text == "profile: sec/efm-77/opco be4493c6f0cf42ee3be7f3f7a55438cac20f8f686a063c5039a0f1ee281a227a")
         }),
         "receipt is not bound to the exact profile digest: {notes:?}"
+    );
+    anyhow::ensure!(
+        taxonomy_note(json).is_some_and(|digest| digest.len() == 64),
+        "receipt does not identify the taxonomy content: {notes:?}"
     );
     let facts = json["report"]["facts"].as_array().context("facts")?;
     anyhow::ensure!(facts.len() == manifest.expected.fact_count);
@@ -535,6 +547,45 @@ fn missing_required_dei_fact_is_reported_as_an_error() {
 }
 
 #[test]
+fn invalid_typed_dimension_value_is_reported_as_an_error() -> anyhow::Result<()> {
+    let manifest = manifest(APPLE);
+    let corpus = StagedCorpus::stage(&manifest);
+
+    // The axis is an xbrli:stringItemType; its us-gaap domain element is a date.
+    let submission = corpus.submission(&manifest);
+    let text = fs::read_to_string(&submission).context("read submission")?;
+    let (start, end) = primary_payload_range(&text, &manifest.primary.filename);
+    let value = "<us-gaap:date.domain>2029-09-30<";
+    let original = text.get(start..end).context("primary payload")?;
+    anyhow::ensure!(original.contains(value));
+    let payload = original.replace(value, "<us-gaap:date.domain>not-a-date<");
+    let mutated = format!(
+        "{}{}{}",
+        text.get(..start).context("prefix")?,
+        payload,
+        text.get(end..).context("suffix")?
+    );
+    fs::write(&submission, mutated).context("write mutated submission")?;
+
+    let output = run_filing(
+        &corpus,
+        Path::new(&submission_file_name(&manifest.submission.path)),
+        true,
+    );
+    anyhow::ensure!(output.status.code() == Some(1));
+    let findings = findings_of(parse_json(&output).get("report").context("report")?);
+    anyhow::ensure!(
+        findings.contains(&(
+            "XBRL.DIMENSION.INVALID_TYPED_VALUE".to_string(),
+            "error".to_string()
+        )),
+        "invalid typed value was not reported: {findings:?}"
+    );
+
+    Ok(())
+}
+
+#[test]
 fn banned_ix_fraction_is_reported_as_an_error() {
     let manifest = manifest(APPLE);
     let corpus = StagedCorpus::stage(&manifest);
@@ -595,86 +646,138 @@ fn required_dei_cache(corpus: &StagedCorpus, manifest: &Manifest) -> PathBuf {
     cache
 }
 
-fn assert_taxonomy_rejected(corpus: &StagedCorpus, manifest: &Manifest, detail: &str) {
+fn assert_taxonomy_rejected(
+    corpus: &StagedCorpus,
+    manifest: &Manifest,
+    detail: &str,
+) -> anyhow::Result<()> {
     let output = run_filing(
         corpus,
         Path::new(&submission_file_name(&manifest.submission.path)),
         true,
     );
     let json = parse_json(&output);
-    assert_eq!(
-        output.status.code(),
-        Some(1),
+    anyhow::ensure!(
+        output.status.code() == Some(1),
         "{:?}",
         json["report"]["findings"]
     );
-    assert_eq!(json["receipt"]["result"].as_str(), Some("error"));
+    anyhow::ensure!(json["receipt"]["result"].as_str() == Some("error"));
+    anyhow::ensure!(taxonomy_note(&json) == None);
     let taxonomy_findings: Vec<_> = json["report"]["findings"]
         .as_array()
-        .expect("findings")
+        .context("findings")?
         .iter()
         .filter(|finding| finding["rule_id"] == "XBRL.TAXONOMY.UNRESOLVED")
         .collect();
-    assert_eq!(taxonomy_findings.len(), 1);
+    anyhow::ensure!(taxonomy_findings.len() == 1);
     let finding = taxonomy_findings[0];
-    assert_eq!(finding["severity"], "error");
-    let message = finding["message"].as_str().expect("message");
-    assert!(
+    anyhow::ensure!(finding["severity"] == "error");
+    let message = finding
+        .get("message")
+        .and_then(serde_json::Value::as_str)
+        .context("message")?;
+    anyhow::ensure!(
         message.contains(detail),
         "{message:?} does not mention {detail:?}"
     );
+
+    Ok(())
 }
 
 #[test]
-fn missing_required_taxonomy_cache_entry_fails_validation() {
+fn missing_required_taxonomy_cache_entry_fails_validation() -> anyhow::Result<()> {
     for source in [APPLE, BOOT_BARN] {
         let manifest = manifest(source);
         let corpus = StagedCorpus::stage(&manifest);
-        fs::remove_file(required_dei_cache(&corpus, &manifest)).expect("remove DEI schema");
+        fs::remove_file(required_dei_cache(&corpus, &manifest)).context("remove DEI schema")?;
         let url = format!(
             "https://xbrl.sec.gov/dei/{0}/dei-{0}.xsd",
             manifest.dei_year
         );
-        assert_taxonomy_rejected(&corpus, &manifest, &url);
+        assert_taxonomy_rejected(&corpus, &manifest, &url)?;
     }
+
+    Ok(())
 }
 
 #[test]
-fn malformed_required_taxonomy_cache_entry_fails_validation() {
+fn malformed_required_taxonomy_cache_entry_fails_validation() -> anyhow::Result<()> {
     let manifest = manifest(APPLE);
     let corpus = StagedCorpus::stage(&manifest);
     fs::write(required_dei_cache(&corpus, &manifest), b"<xs:schema")
-        .expect("replace DEI schema with malformed XML");
-    assert_taxonomy_rejected(&corpus, &manifest, "xml parse error");
+        .context("replace DEI schema with malformed XML")?;
+    assert_taxonomy_rejected(&corpus, &manifest, "xml parse error")?;
+
+    Ok(())
 }
 
 #[test]
-fn unrelated_schema_cannot_satisfy_required_taxonomy_import() {
+fn unrelated_schema_cannot_satisfy_required_taxonomy_import() -> anyhow::Result<()> {
     let manifest = manifest(APPLE);
     let corpus = StagedCorpus::stage(&manifest);
     fs::write(required_dei_cache(&corpus, &manifest),
         br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:unrelated"/>"#)
-        .expect("replace with a valid but unrelated schema");
-    assert_taxonomy_rejected(&corpus, &manifest, "expected imported namespace");
+        .context("replace with a valid but unrelated schema")?;
+    assert_taxonomy_rejected(&corpus, &manifest, "expected imported namespace")?;
+
+    Ok(())
 }
 
 #[test]
-fn missing_declared_schema_does_not_fall_back_to_another_submission_schema() {
+fn missing_declared_schema_does_not_fall_back_to_another_submission_schema() -> anyhow::Result<()> {
     let manifest = manifest(APPLE);
     let corpus = StagedCorpus::stage(&manifest);
     let submission = corpus.submission(&manifest);
-    let text = fs::read_to_string(&submission).expect("read submission");
+    let text = fs::read_to_string(&submission).context("read submission")?;
     let (start, end) = primary_payload_range(&text, &manifest.primary.filename);
     let payload = &text[start..end];
     let declared = "xlink:href=\"aapl-20260926.xsd\"";
-    assert_eq!(payload.matches(declared).count(), 1);
+    anyhow::ensure!(payload.matches(declared).count() == 1);
     let mutated = payload.replace(declared, "xlink:href=\"not-in-submission.xsd\"");
     fs::write(
         submission,
         format!("{}{}{}", &text[..start], mutated, &text[end..]),
     )
-    .expect("write mutated submission");
-    assert_taxonomy_rejected(&corpus, &manifest, "not-in-submission.xsd");
+    .context("write mutated submission")?;
+    assert_taxonomy_rejected(&corpus, &manifest, "not-in-submission.xsd")?;
+
+    Ok(())
+}
+
+#[test]
+fn filed_schema_cannot_reference_files_outside_the_submission() -> anyhow::Result<()> {
+    let manifest = manifest(APPLE);
+    let corpus = StagedCorpus::stage(&manifest);
+    // The submission is staged one level below the system temp directory, so
+    // `../<name>` from the filed schema reaches this existing file.
+    let outside = tempfile::Builder::new()
+        .suffix("_def.xml")
+        .tempfile()
+        .context("outside file")?;
+    fs::write(
+        outside.path(),
+        r#"<link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase"/>"#,
+    )
+    .context("write outside linkbase")?;
+    let name = outside
+        .path()
+        .file_name()
+        .context("name")?
+        .to_string_lossy();
+
+    let submission = corpus.submission(&manifest);
+    let text = fs::read_to_string(&submission).context("read submission")?;
+    let filed = "xlink:href=\"aapl-20260926_def.xml\"";
+    anyhow::ensure!(text.matches(filed).count() == 1);
+    fs::write(
+        submission,
+        text.replace(filed, &format!("xlink:href=\"../{name}\"")),
+    )
+    .context("write mutated submission")?;
+    assert_taxonomy_rejected(&corpus, &manifest, "outside the permitted directory")?;
+
+    Ok(())
 }
 
 /// Byte range of the primary member's `<TEXT>` payload inside the submission.

@@ -10,8 +10,8 @@ packs:
     status: pinned
     description: >-
       One complete, unmodified SEC EDGAR 10-K submission with the company
-      taxonomy and linkbases it contains, plus the offline DTS cache needed to
-      resolve the taxonomy without network access.
+      taxonomy and linkbases it contains, plus the offline cache of the
+      taxonomy documents the loader reads (corpus/README.md lists which).
     manifest: corpus/manifests/sec-aapl-10-k-2026.yaml
     root: corpus/sec/aapl-10-k-2026
     artifacts:
@@ -19,10 +19,10 @@ packs:
         bytes: 10902198
         sha256: edd39e7620e992bf51f3a8e82e383cc3d2faf931bdebf41b2d22dd50b872d380
       - path: corpus/sec/aapl-10-k-2026/taxonomy-cache
-        files: 19
-        bytes: 5694232
+        files: 20
+        bytes: 5706187
         # SHA-256 over the sorted "<file> <sha256>\n" listing of the cache.
-        manifest_sha256: 3b0a2c9381957ab16b1dff1fbfdeb573d9ae02527c70f3f173037ed8eeed6f18
+        manifest_sha256: b861f9b5ae4f329006ed790838cbe30150b55581c2efcad6ee43d70d6d380984
     acceptance: offline
 
   - id: sec-public/boot-barn-v77

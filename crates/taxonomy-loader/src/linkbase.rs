@@ -4,38 +4,297 @@
 //! - `hypercube-dimension` → Hypercube → Dimension
 //! - `dimension-domain` → Dimension → Domain
 //! - `domain-member` → Parent → Child member
-//! - `all`/`notAll` → Closed vs open hypercubes
+//! - `dimension-default` → Dimension → Default member
+//! - `all`/`notAll` → Primary item → Hypercube, positive or excluding
+//!
+//! `xbrldt:closed`, `xbrldt:contextElement` and the inheritance of hypercubes
+//! through `domain-member` arcs are not read.
 
 use crate::error::TaxonomyLoaderError;
+use crate::schema::{SchemaIndex, resolve_element_ref};
 use crate::xml_util;
 use roxmltree::{Document, Node};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use xbrlkit_report_types::ExpandedName;
-use xbrlkit_taxonomy_types::{Domain, DomainMember, Hypercube};
+use xbrlkit_taxonomy_types::{DimensionTaxonomy, Domain, DomainMember, Hypercube};
+
+const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
+const LINK_NS: &str = "http://www.xbrl.org/2003/linkbase";
+const XBRLDT_NS: &str = "http://xbrl.org/2005/xbrldt";
 
 /// Arc role URIs for dimension relationships.
 pub const ARCROLE_HYPERCUBE_DIMENSION: &str = "http://xbrl.org/int/dim/arcrole/hypercube-dimension";
 pub const ARCROLE_DIMENSION_DOMAIN: &str = "http://xbrl.org/int/dim/arcrole/dimension-domain";
 pub const ARCROLE_DOMAIN_MEMBER: &str = "http://xbrl.org/int/dim/arcrole/domain-member";
+pub const ARCROLE_DIMENSION_DEFAULT: &str = "http://xbrl.org/int/dim/arcrole/dimension-default";
 pub const ARCROLE_ALL: &str = "http://xbrl.org/int/dim/arcrole/all";
 pub const ARCROLE_NOT_ALL: &str = "http://xbrl.org/int/dim/arcrole/notAll";
 
-/// Parses a definition linkbase file.
-pub fn parse_definition_linkbase(
+/// The most relationships read from a DTS, and the most followed to build its
+/// domains.
+///
+/// Arcs between shared labels and domains that share members multiply, so a
+/// small hostile linkbase can stand for more relationships than fit in memory.
+/// The largest pinned filing has fewer than 2,000.
+const MAX_RELATIONSHIPS: usize = 1_000_000;
+
+fn too_many_relationships() -> TaxonomyLoaderError {
+    TaxonomyLoaderError::InvalidLinkbaseRef(format!(
+        "the definition linkbases hold more than {MAX_RELATIONSHIPS} dimensional relationships"
+    ))
+}
+
+/// A dimensional relationship, identified as XBRL 2.1 section 3.5.3.9.7.4
+/// identifies equivalent ones: every attribute counts except `use`, `priority`
+/// and the `XLink` ones.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Relationship {
+    role: String,
+    arcrole: String,
+    from: String,
+    /// The `order` attribute as a canonical decimal.
+    order: String,
+    to: String,
+    /// The remaining attributes; `usable` and `closed` only when they differ
+    /// from their schema default.
+    attributes: BTreeMap<(String, String), String>,
+}
+
+impl Relationship {
+    fn xbrldt_attribute(&self, name: &str) -> Option<&str> {
+        self.attributes
+            .get(&(XBRLDT_NS.to_string(), name.to_string()))
+            .map(String::as_str)
+    }
+
+    /// Whether the target may be reported as a dimension value.
+    fn is_usable(&self) -> bool {
+        self.xbrldt_attribute("usable").is_none()
+    }
+
+    /// The `order` attribute as a number, 1 if it is invalid.
+    fn position(&self) -> f64 {
+        self.order.parse().unwrap_or(1.0)
+    }
+
+    /// The role that relationships leaving the target are looked up in.
+    fn next_role(&self) -> &str {
+        self.xbrldt_attribute("targetRole").unwrap_or(&self.role)
+    }
+}
+
+/// The dimensional relationships of one load.
+///
+/// Relationships form a network per link role, their document order carries no
+/// meaning, and any linkbase can prohibit an arc of another, so the taxonomy is
+/// built only once every arc is known.
+#[derive(Default)]
+pub struct DefinitionArcs {
+    /// Each relationship with the highest `(priority, is prohibited)` among its
+    /// equivalent arcs. At equal priority the prohibiting arc wins.
+    arcs: BTreeMap<Relationship, (i64, bool)>,
+    /// The number of relationships read, equivalent ones included.
+    read: usize,
+}
+
+/// `(role, parent)` to the domain-member relationships leaving the parent.
+type MemberNetwork<'a> = HashMap<(&'a str, &'a str), Vec<&'a Relationship>>;
+
+impl DefinitionArcs {
+    /// Adds every relationship that is not prohibited to the taxonomy.
+    pub fn add_to(&self, taxonomy: &mut DimensionTaxonomy) -> Result<(), TaxonomyLoaderError> {
+        // Each domain with the roles its member networks start in, and for each
+        // the dimensions that start there.
+        let mut domains: BTreeMap<&str, BTreeMap<&str, BTreeSet<&str>>> = BTreeMap::new();
+        // Each dimension with the members that its own networks make usable.
+        let mut reportable: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        let mut members = MemberNetwork::new();
+
+        for (arc, (_, prohibited)) in &self.arcs {
+            if *prohibited {
+                continue;
+            }
+            match arc.arcrole.as_str() {
+                ARCROLE_HYPERCUBE_DIMENSION => taxonomy
+                    .hypercubes
+                    .entry(arc.from.clone())
+                    .or_insert_with(|| Hypercube::new(&arc.from))
+                    .add_dimension(&arc.to, false),
+                ARCROLE_DIMENSION_DOMAIN => {
+                    taxonomy.link_dimension_domain(&arc.from, &arc.to);
+                    domains
+                        .entry(&arc.to)
+                        .or_default()
+                        .entry(arc.next_role())
+                        .or_default()
+                        .insert(&arc.from);
+                    let members = reportable.entry(&arc.from).or_default();
+                    if arc.is_usable() {
+                        members.insert(&arc.to);
+                    }
+                }
+                ARCROLE_DOMAIN_MEMBER => {
+                    members.entry((&arc.role, &arc.from)).or_default().push(arc);
+                }
+                ARCROLE_DIMENSION_DEFAULT => {
+                    taxonomy
+                        .dimension_defaults
+                        .insert(arc.from.clone(), arc.to.clone());
+                }
+                // `all` is a positive hypercube, which the primary item must be
+                // valid against; `notAll` an excluding one.
+                _ => taxonomy.associate_concept_hypercube(
+                    &arc.from,
+                    &arc.to,
+                    arc.arcrole == ARCROLE_ALL,
+                ),
+            }
+        }
+
+        // The arcs are sorted by the text of `order`, where 10 precedes 2.
+        for arcs in members.values_mut() {
+            arcs.sort_by(|a, b| a.position().total_cmp(&b.position()));
+        }
+
+        let mut followed = 0_usize;
+        for (qname, roles) in domains {
+            let domain = taxonomy
+                .domains
+                .entry(qname.to_string())
+                .or_insert_with(|| Domain::new(qname));
+            let usable = |dimension: &&str| {
+                reportable
+                    .get(dimension)
+                    .is_some_and(|names| names.contains(qname))
+            };
+            if roles.values().flatten().any(usable) {
+                domain.add_member(DomainMember {
+                    qname: qname.to_string(),
+                    ..DomainMember::default()
+                });
+            }
+            for (role, dimensions) in roles {
+                let reached = add_reachable_members(domain, role, &members, &mut followed)?;
+                // Counted like the relationships: dimensions that share a
+                // domain multiply its members.
+                followed = followed.saturating_add(reached.len().saturating_mul(dimensions.len()));
+                if followed > MAX_RELATIONSHIPS {
+                    return Err(too_many_relationships());
+                }
+                for dimension in dimensions {
+                    reportable.entry(dimension).or_default().extend(&reached);
+                }
+            }
+        }
+
+        // A domain holds the members of every dimension that uses it. Where
+        // that is more than the dimension itself reaches, keep the difference.
+        for (dimension, members) in reportable {
+            let is_shared = taxonomy
+                .domains_for_dimension(dimension)
+                .filter_map(|name| taxonomy.domains.get(name))
+                .flat_map(|domain| domain.members.keys())
+                .any(|member| !members.contains(member.as_str()));
+            if is_shared {
+                taxonomy.dimension_members.insert(
+                    dimension.to_string(),
+                    members.into_iter().map(str::to_string).collect(),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Adds the usable members reachable from the domain in the network that starts
+/// in `role`, and returns them.
+///
+/// A member is left out when any arc of this network makes it unusable, while
+/// one that is usable in another network of the same domain stays. `followed`
+/// counts the relationships followed for all domains.
+fn add_reachable_members<'a>(
+    domain: &mut Domain,
+    role: &str,
+    members: &MemberNetwork<'a>,
+    followed: &mut usize,
+) -> Result<BTreeSet<&'a str>, TaxonomyLoaderError> {
+    let head = domain.qname.clone();
+
+    let mut reached = Vec::new();
+    let mut pending = vec![(role, head.as_str())];
+    let mut visited = HashSet::new();
+    while let Some(source) = pending.pop() {
+        if visited.insert(source) {
+            let arcs = members
+                .get(&source)
+                .map_or_else(Default::default, Vec::as_slice);
+            *followed = followed.saturating_add(arcs.len());
+            if *followed > MAX_RELATIONSHIPS {
+                return Err(too_many_relationships());
+            }
+            for arc in arcs {
+                pending.push((arc.next_role(), &arc.to));
+                reached.push(*arc);
+            }
+        }
+    }
+    let unusable: HashSet<&str> = reached
+        .iter()
+        .filter(|arc| !arc.is_usable())
+        .map(|arc| arc.to.as_str())
+        .collect();
+
+    // The second walk carries the nearest usable ancestor of each source. The
+    // shortest path to a member decides its parent, then the order of the arcs.
+    // A parent is always added before its children, which keeps the hierarchy
+    // free of cycles.
+    let mut pending = VecDeque::from([(role, head.as_str(), None)]);
+    visited.clear();
+    while let Some((role, source, parent)) = pending.pop_front() {
+        if !visited.insert((role, source)) {
+            continue;
+        }
+        for arc in members.get(&(role, source)).into_iter().flatten() {
+            let target = arc.to.as_str();
+            if target != head && !unusable.contains(target) && !domain.contains(target) {
+                domain.add_member(DomainMember {
+                    qname: target.to_string(),
+                    parent: parent.map(str::to_string),
+                    order: arc.order.parse().unwrap_or(0),
+                    label: None,
+                });
+            }
+            let below = if target != head && domain.contains(target) {
+                Some(target)
+            } else {
+                parent
+            };
+            pending.push_back((arc.next_role(), target, below));
+        }
+    }
+    Ok(reached
+        .iter()
+        .map(|arc| arc.to.as_str())
+        .filter(|target| *target != head && !unusable.contains(target))
+        .collect())
+}
+
+/// Parses the definition links in a linkbase, or in a schema with embedded
+/// linkbases, read from `path`.
+pub(crate) fn parse_definition_linkbase(
     content: &str,
-    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
-    element_index: &HashMap<String, String>,
+    path: &str,
+    definition_arcs: &mut DefinitionArcs,
+    schema_index: &SchemaIndex,
 ) -> Result<(), TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
 
     // Extract namespace prefixes
     let ns_map = xml_util::extract_namespaces(&doc);
 
-    // Find all linkbaseRef elements to locate definition links
-    // Process all link:definitionLink elements
     for node in doc.root_element().descendants() {
         if node.tag_name().name() == "definitionLink" {
-            parse_definition_link(node, &ns_map, taxonomy, element_index);
+            parse_definition_link(node, path, &ns_map, definition_arcs, schema_index)?;
         }
     }
     Ok(())
@@ -44,51 +303,46 @@ pub fn parse_definition_linkbase(
 /// Parses a single definitionLink element.
 fn parse_definition_link(
     link_node: Node<'_, '_>,
+    path: &str,
     ns_map: &HashMap<String, String>,
-    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
-    element_index: &HashMap<String, String>,
-) {
-    // Collect all locators (xlink:href -> canonical expanded-name mappings)
-    let locators = extract_locators(link_node, ns_map, element_index);
+    definition_arcs: &mut DefinitionArcs,
+    schema_index: &SchemaIndex,
+) -> Result<(), TaxonomyLoaderError> {
+    let locators = extract_locators(link_node, path, ns_map, schema_index);
+
+    let role = link_node.attribute((XLINK_NS, "role")).unwrap_or("");
 
     // Collect all arcs
     for node in link_node.children() {
         let tag_name = node.tag_name().name();
         if tag_name == "definitionArc" {
-            parse_definition_arc(node, &locators, taxonomy);
+            parse_definition_arc(node, role, &locators, definition_arcs)?;
         }
     }
+    Ok(())
 }
 
-/// Extracts locator elements mapping xlink:label to canonical expanded names.
-fn extract_locators(
-    link_node: Node<'_, '_>,
+/// Maps each `xlink:label` to the expanded names of the locators that carry it.
+///
+/// Locators can share a label; an arc then relates all of them.
+fn extract_locators<'a>(
+    link_node: Node<'a, '_>,
+    path: &str,
     ns_map: &HashMap<String, String>,
-    element_index: &HashMap<String, String>,
-) -> HashMap<String, String> {
-    let mut locators = HashMap::new();
-
+    schema_index: &SchemaIndex,
+) -> HashMap<&'a str, Vec<String>> {
+    let mut locators: HashMap<&str, Vec<String>> = HashMap::new();
     for node in link_node.children() {
-        if node.tag_name().name() == "loc" {
-            // Access attributes by iterating since namespaced attributes aren't accessible by local name only
-            let mut label = None;
-            let mut href = None;
-
-            for attr in node.attributes() {
-                if attr.name().ends_with("label") {
-                    label = Some(attr.value());
-                } else if attr.name().ends_with("href") {
-                    href = Some(attr.value());
-                }
-            }
-
-            if let (Some(label), Some(href)) = (label, href) {
-                let qname = extract_qname_from_href(href, ns_map, element_index);
-                locators.insert(label.to_string(), qname);
-            }
+        if node.tag_name().name() == "loc"
+            && let Some(label) = node.attribute((XLINK_NS, "label"))
+            && let Some(href) = node.attribute((XLINK_NS, "href"))
+        {
+            locators
+                .entry(label)
+                .or_default()
+                .push(extract_qname_from_href(href, path, ns_map, schema_index));
         }
     }
-
     locators
 }
 
@@ -96,9 +350,10 @@ fn extract_locators(
 /// `schema.xsd#us-gaap_StatementTable` or `schema.xsd#some_element_id`.
 ///
 /// Resolution order:
-/// 1. Look up the fragment as a schema element `id` (or `name`) in the index
-///    built while parsing schemas. This handles IDs that do not encode `QNames`
-///    and IDs whose encoded prefix the linkbase does not declare.
+/// 1. Look up the fragment as an element `id` (or `name`) of the schema that the
+///    href names, relative to the linkbase at `path`. This handles IDs that do
+///    not encode `QNames`, IDs whose encoded prefix the linkbase does not
+///    declare, and IDs that several schemas use.
 /// 2. Otherwise fall back to the `prefix_local` convention: resolve the
 ///    fragment prefix against the linkbase document's in-scope prefixes and
 ///    build the canonical expanded name from the resolved namespace URI.
@@ -109,12 +364,13 @@ fn extract_locators(
 /// unqualified local name.
 fn extract_qname_from_href(
     href: &str,
+    path: &str,
     ns_map: &HashMap<String, String>,
-    element_index: &HashMap<String, String>,
+    schema_index: &SchemaIndex,
 ) -> String {
-    if let Some((_schema, fragment)) = href.split_once('#') {
-        if let Some(expanded) = element_index.get(fragment) {
-            return expanded.clone();
+    if let Some((schema, fragment)) = resolve_element_ref(path, href) {
+        if let Some(expanded) = schema_index.element(&schema, &fragment) {
+            return expanded.to_string();
         }
         if let Some((prefix, local)) = fragment.split_once('_') {
             if let Some(ns) = ns_map.get(prefix) {
@@ -122,262 +378,278 @@ fn extract_qname_from_href(
             }
             return format!("?{prefix}:{local}");
         }
-        return ExpandedName::unqualified(fragment).key();
+        return ExpandedName::unqualified(&fragment).key();
     }
 
     href.to_string()
 }
 
-/// Parses a definitionArc element.
+/// Adds the relationships of a definitionArc element: one from each locator
+/// labelled `xlink:from` to each labelled `xlink:to` (XBRL 2.1 section
+/// 3.5.3.9).
 fn parse_definition_arc(
     arc_node: Node<'_, '_>,
-    locators: &HashMap<String, String>,
-    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
-) {
-    // Try to get arcrole with namespace first, then without
-    let arcrole = arc_node
-        .attribute("{http://www.w3.org/1999/xlink}arcrole")
-        .or_else(|| arc_node.attribute("arcrole"))
-        .or_else(|| {
-            arc_node
-                .attributes()
-                .find(|a| a.name().ends_with("arcrole"))
-                .map(|a| a.value())
-        })
-        .unwrap_or("");
-
-    let from_label = arc_node
-        .attribute("{http://www.w3.org/1999/xlink}from")
-        .or_else(|| arc_node.attribute("from"))
-        .or_else(|| {
-            arc_node
-                .attributes()
-                .find(|a| a.name().ends_with("from"))
-                .map(|a| a.value())
-        })
-        .unwrap_or("");
-
-    let to_label = arc_node
-        .attribute("{http://www.w3.org/1999/xlink}to")
-        .or_else(|| arc_node.attribute("to"))
-        .or_else(|| {
-            arc_node
-                .attributes()
-                .find(|a| a.name().ends_with("to"))
-                .map(|a| a.value())
-        })
-        .unwrap_or("");
-
-    let order_str = arc_node.attribute("order").unwrap_or("0");
-    let order: i32 = order_str.parse().unwrap_or(0);
-
-    let from_qname = locators.get(from_label).cloned().unwrap_or_default();
-    let to_qname = locators.get(to_label).cloned().unwrap_or_default();
-
-    if from_qname.is_empty() || to_qname.is_empty() {
-        return;
+    role: &str,
+    locators: &HashMap<&str, Vec<String>>,
+    definition_arcs: &mut DefinitionArcs,
+) -> Result<(), TaxonomyLoaderError> {
+    let xlink = |name: &str| arc_node.attribute((XLINK_NS, name)).unwrap_or("");
+    let arcrole = xlink("arcrole");
+    if !matches!(
+        arcrole,
+        ARCROLE_HYPERCUBE_DIMENSION
+            | ARCROLE_DIMENSION_DOMAIN
+            | ARCROLE_DOMAIN_MEMBER
+            | ARCROLE_DIMENSION_DEFAULT
+            | ARCROLE_ALL
+            | ARCROLE_NOT_ALL
+    ) {
+        return Ok(());
     }
 
-    match arcrole {
-        ARCROLE_HYPERCUBE_DIMENSION => {
-            // Link hypercube to dimension
-            link_hypercube_dimension(taxonomy, &from_qname, &to_qname);
-        }
-        ARCROLE_DIMENSION_DOMAIN => {
-            // Link dimension to domain
-            taxonomy.link_dimension_domain(from_qname.clone(), to_qname.clone());
-
-            // Ensure domain exists
-            if !taxonomy.domains.contains_key(&to_qname) {
-                taxonomy.add_domain(Domain::new(&to_qname));
-            }
-        }
-        ARCROLE_DOMAIN_MEMBER => {
-            // Add member to domain
-            add_domain_member(taxonomy, &from_qname, &to_qname, order);
-        }
-        ARCROLE_ALL => {
-            // Closed hypercube - all dimensions required
-            link_concept_hypercube(taxonomy, &from_qname, &to_qname, true);
-        }
-        ARCROLE_NOT_ALL => {
-            // Open hypercube - dimensions optional
-            link_concept_hypercube(taxonomy, &from_qname, &to_qname, false);
-        }
-        _ => {
-            // Unknown arcrole, ignore
-        }
-    }
-}
-
-/// Links a hypercube to a dimension.
-fn link_hypercube_dimension(
-    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
-    hypercube_qname: &str,
-    dimension_qname: &str,
-) {
-    // Get or create the hypercube
-    let hypercube = taxonomy
-        .hypercubes
-        .entry(hypercube_qname.to_string())
-        .or_insert_with(|| Hypercube::new(hypercube_qname));
-
-    hypercube.add_dimension(dimension_qname.to_string(), false);
-}
-
-/// Links a concept to a hypercube.
-fn link_concept_hypercube(
-    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
-    concept_qname: &str,
-    hypercube_qname: &str,
-    is_all: bool,
-) {
-    taxonomy.associate_concept_hypercube(concept_qname, hypercube_qname, is_all);
-}
-
-/// Adds a member to a domain.
-///
-/// A `domain-member` arc whose parent is itself a member (an `Actual -> Child`
-/// arc) extends the domain that already contains the parent and records the
-/// parent link. When the parent is not a known member it is treated as the
-/// domain (the usual `Domain -> Member` arc).
-fn add_domain_member(
-    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
-    parent_qname: &str,
-    member_qname: &str,
-    order: i32,
-) {
-    let host_domain = taxonomy
-        .domains
-        .iter()
-        .find(|(_, domain)| domain.members.contains_key(parent_qname))
-        .map(|(qname, _)| qname.clone());
-    let domain_qname = host_domain.unwrap_or_else(|| parent_qname.to_string());
-
-    let domain = taxonomy
-        .domains
-        .entry(domain_qname.clone())
-        .or_insert_with(|| Domain::new(&domain_qname));
-
-    let parent = if parent_qname == domain_qname {
-        None
-    } else {
-        Some(parent_qname.to_string())
+    let (Some(sources), Some(targets)) = (locators.get(xlink("from")), locators.get(xlink("to")))
+    else {
+        return Ok(());
     };
+    // Checked before the relationships are built, which takes the memory.
+    definition_arcs.read += sources.len().saturating_mul(targets.len());
+    if definition_arcs.read > MAX_RELATIONSHIPS {
+        return Err(too_many_relationships());
+    }
 
-    domain.add_member(DomainMember {
-        qname: member_qname.to_string(),
-        parent,
-        order,
-        label: None,
-    });
+    let mut attributes = BTreeMap::new();
+    for attribute in arc_node.attributes() {
+        let namespace = attribute.namespace().unwrap_or("");
+        let value = match (namespace, attribute.name()) {
+            (XLINK_NS, _) | ("", "use" | "priority" | "order") => continue,
+            (XBRLDT_NS, name @ ("usable" | "closed")) => {
+                let value = matches!(attribute.value().trim(), "true" | "1");
+                if value == (name == "usable") {
+                    continue;
+                }
+                value.to_string()
+            }
+            _ => attribute.value().trim().to_string(),
+        };
+        attributes.insert((namespace.to_string(), attribute.name().to_string()), value);
+    }
+
+    let order = arc_node.attribute("order").unwrap_or("1").trim();
+    let order = order
+        .parse::<f64>()
+        .map_or_else(|_| order.to_string(), |order| order.to_string());
+    let priority = arc_node
+        .attribute("priority")
+        .and_then(|priority| priority.trim().parse().ok())
+        .unwrap_or(0);
+    let strength = (priority, arc_node.attribute("use") == Some("prohibited"));
+    for from in sources {
+        for to in targets {
+            definition_arcs
+                .arcs
+                .entry(Relationship {
+                    role: role.to_string(),
+                    arcrole: arcrole.to_string(),
+                    from: from.clone(),
+                    order: order.clone(),
+                    to: to.clone(),
+                    attributes: attributes.clone(),
+                })
+                .and_modify(|strongest| *strongest = strength.max(*strongest))
+                .or_insert(strength);
+        }
+    }
+    Ok(())
 }
 
-/// Extracts linkbase references from a schema.
+/// Checks that the target of a `linkbaseRef` holds a linkbase, either as its
+/// root or embedded in a schema.
+///
+/// Any other document would silently add no relationships.
+pub fn check_is_linkbase(content: &str, location: &str) -> Result<(), TaxonomyLoaderError> {
+    let doc = Document::parse(content)?;
+    if doc
+        .descendants()
+        .any(|node| node.has_tag_name((LINK_NS, "linkbase")))
+    {
+        Ok(())
+    } else {
+        Err(TaxonomyLoaderError::InvalidLinkbaseRef(format!(
+            "{location} holds no linkbase"
+        )))
+    }
+}
+
+/// Returns whether a `linkbaseRef` with this `xlink:role` can lead to
+/// definition links.
+///
+/// The role is optional, and without it the linkbase content is unknown, so
+/// only the roles that announce another kind of linkbase rule a reference out.
+fn may_hold_definition_links(role: Option<&str>) -> bool {
+    !matches!(
+        role,
+        Some(
+            "http://www.xbrl.org/2003/role/presentationLinkbaseRef"
+                | "http://www.xbrl.org/2003/role/calculationLinkbaseRef"
+                | "http://www.xbrl.org/2003/role/labelLinkbaseRef"
+                | "http://www.xbrl.org/2003/role/referenceLinkbaseRef"
+        )
+    )
+}
+
+/// Extracts the references to linkbases that can hold definition links from a
+/// schema.
 pub fn extract_linkbase_refs(
     content: &str,
     base_path: &str,
 ) -> Result<Vec<String>, TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
-    let mut refs = Vec::new();
-
     let base_dir = xml_util::base_dir_from_path(base_path);
 
-    for node in doc.root_element().descendants() {
-        // Check for linkbaseRef with or without namespace prefix
-        let tag_name = node.tag_name();
-        let local_name = tag_name.name();
-
-        let is_linkbase_ref = local_name == "linkbaseRef";
-
-        if is_linkbase_ref {
-            // Try namespaced attribute first, then fallback to prefixed name
-            let href = node
-                .attribute("{http://www.w3.org/1999/xlink}href")
+    Ok(doc
+        .root_element()
+        .descendants()
+        .filter(|node| {
+            node.tag_name().name() == "linkbaseRef"
+                && may_hold_definition_links(node.attribute((XLINK_NS, "role")))
+        })
+        .filter_map(|node| {
+            node.attribute((XLINK_NS, "href"))
                 .or_else(|| node.attribute("href"))
-                .or_else(|| {
-                    // Look for xlink:href as a prefixed attribute
-                    node.attributes()
-                        .find(|a| {
-                            a.name().ends_with("href")
-                                && a.namespace() == Some("http://www.w3.org/1999/xlink")
-                        })
-                        .map(|a| a.value())
-                });
-
-            if let Some(href) = href {
-                let resolved = xml_util::resolve_path(&base_dir, href);
-                // Only process definition linkbases
-                if resolved.ends_with("_def.xml") || resolved.contains("definition") {
-                    refs.push(resolved);
-                }
-            }
-        }
-    }
-    Ok(refs)
+        })
+        .filter_map(|href| resolve_other_document(&base_dir, href))
+        .collect())
 }
+
+/// Collects the schemas that the definition links in a linkbase, or in a
+/// schema with embedded linkbases, point to. Returns `None` when the document
+/// holds no definition link.
+///
+/// XBRL 2.1 section 3.2 makes every locator target part of the DTS.
+pub fn extract_locator_schema_refs(
+    content: &str,
+    base_path: &str,
+) -> Result<Option<BTreeSet<String>>, TaxonomyLoaderError> {
+    let doc = Document::parse(content)?;
+    let base_dir = xml_util::base_dir_from_path(base_path);
+
+    // Embedded links can point into the schema that holds them, which a
+    // `linkbaseRef` reaches only as a linkbase.
+    let is_schema = doc.root_element().tag_name().name() == "schema";
+
+    let mut schema_refs = None;
+    for link in doc
+        .root_element()
+        .descendants()
+        .filter(|node| node.tag_name().name() == "definitionLink")
+    {
+        schema_refs.get_or_insert_with(BTreeSet::new).extend(
+            link.children()
+                .filter(|node| node.tag_name().name() == "loc")
+                .filter_map(|loc| loc.attribute((XLINK_NS, "href")))
+                .filter_map(|href| {
+                    resolve_other_document(&base_dir, href)
+                        .or_else(|| is_schema.then(|| base_path.to_string()))
+                }),
+        );
+    }
+    Ok(schema_refs)
+}
+
+/// Resolves the document part of an `xlink:href`, or `None` when the href only
+/// names a fragment of the document it appears in.
+fn resolve_other_document(base_dir: &str, href: &str) -> Option<String> {
+    let document = href.split_once('#').map_or(href, |(document, _)| document);
+    (!document.is_empty()).then(|| xml_util::resolve_path(base_dir, document))
+}
+
 #[cfg(test)]
 mod tests {
+    use anyhow::Context as _;
+
     use super::*;
 
-    #[test]
-    fn locator_resolves_cross_document_prefix_identity() {
-        // The schema calls the namespace `demo`; this linkbase uses `other`.
-        let mut ns_map = HashMap::new();
-        ns_map.insert("other".to_string(), "http://example.com/demo".to_string());
-        let element_index = HashMap::new();
-
-        let qname =
-            extract_qname_from_href("schema.xsd#other_ScenarioAxis", &ns_map, &element_index);
-        assert_eq!(qname, "{http://example.com/demo}ScenarioAxis");
+    /// Resolves an href in the linkbase `linkbase.xml` beside `schema.xsd`, which
+    /// declares `ScenarioAxis` with this id.
+    fn resolve(href: &str, element_id: &str, prefixes: &[(&str, &str)]) -> anyhow::Result<String> {
+        let schema = format!(
+            r#"<schema xmlns="http://www.w3.org/2001/XMLSchema">
+                <element name="ScenarioAxis" id="{element_id}"/></schema>"#
+        );
+        let mut index = SchemaIndex::default();
+        crate::schema::parse_schema(
+            &schema,
+            "schema.xsd",
+            "http://example.com/demo",
+            &mut DimensionTaxonomy::new(),
+            &mut index,
+        )
+        .context("schema parse")?;
+        let ns_map = prefixes
+            .iter()
+            .map(|(prefix, namespace)| ((*prefix).to_string(), (*namespace).to_string()))
+            .collect();
+        Ok(extract_qname_from_href(
+            href,
+            "linkbase.xml",
+            &ns_map,
+            &index,
+        ))
     }
 
     #[test]
-    fn locator_index_resolves_non_qname_schema_id_first() {
-        let mut ns_map = HashMap::new();
-        ns_map.insert("other".to_string(), "http://example.com/demo".to_string());
-        let mut element_index = HashMap::new();
-        element_index.insert(
-            "non_qname_id".to_string(),
-            "{http://example.com/demo}ScenarioAxis".to_string(),
+    fn locator_resolves_cross_document_prefix_identity() -> anyhow::Result<()> {
+        // The schema calls the namespace `demo`; this linkbase uses `other`.
+        anyhow::ensure!(
+            resolve(
+                "schema.xsd#other_ScenarioAxis",
+                "unrelated",
+                &[("other", "http://example.com/demo")]
+            )? == "{http://example.com/demo}ScenarioAxis"
         );
 
+        Ok(())
+    }
+
+    #[test]
+    fn locator_index_resolves_non_qname_schema_id_first() -> anyhow::Result<()> {
         // The fragment does not encode a prefix_local QName, but the index
         // maps the schema element id to its canonical expanded name.
-        let qname = extract_qname_from_href("schema.xsd#non_qname_id", &ns_map, &element_index);
-        assert_eq!(qname, "{http://example.com/demo}ScenarioAxis");
-    }
-
-    #[test]
-    fn locator_index_beats_prefix_fallback_when_linkbase_lacks_prefix() {
-        let ns_map = HashMap::new();
-        let mut element_index = HashMap::new();
-        element_index.insert(
-            "alpha_ScenarioAxis".to_string(),
-            "{http://example.com/demo}ScenarioAxis".to_string(),
+        anyhow::ensure!(
+            resolve(
+                "schema.xsd#non_qname_id",
+                "non_qname_id",
+                &[("other", "http://example.com/demo")]
+            )? == "{http://example.com/demo}ScenarioAxis"
         );
 
-        let qname =
-            extract_qname_from_href("schema.xsd#alpha_ScenarioAxis", &ns_map, &element_index);
-        assert_eq!(qname, "{http://example.com/demo}ScenarioAxis");
+        Ok(())
     }
 
     #[test]
-    fn locator_unresolved_prefix_fallback_is_explicit() {
-        let ns_map = HashMap::new();
-        let element_index = HashMap::new();
-        let qname =
-            extract_qname_from_href("schema.xsd#unknown_ScenarioAxis", &ns_map, &element_index);
-        assert_eq!(qname, "?unknown:ScenarioAxis");
-    }
-
-    #[test]
-    fn locator_without_fragment_or_match_stays_unqualified() {
-        let ns_map = HashMap::new();
-        let element_index = HashMap::new();
-        assert_eq!(
-            extract_qname_from_href("schema.xsd#LocalOnly", &ns_map, &element_index),
-            "LocalOnly"
+    fn locator_index_beats_prefix_fallback_when_linkbase_lacks_prefix() -> anyhow::Result<()> {
+        anyhow::ensure!(
+            resolve("schema.xsd#alpha_ScenarioAxis", "alpha_ScenarioAxis", &[])?
+                == "{http://example.com/demo}ScenarioAxis"
         );
+
+        Ok(())
+    }
+
+    #[test]
+    fn locator_unresolved_prefix_fallback_is_explicit() -> anyhow::Result<()> {
+        anyhow::ensure!(
+            resolve("schema.xsd#unknown_ScenarioAxis", "unrelated", &[])?
+                == "?unknown:ScenarioAxis"
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn locator_without_fragment_or_match_stays_unqualified() -> anyhow::Result<()> {
+        anyhow::ensure!(resolve("schema.xsd#LocalOnly", "unrelated", &[])? == "LocalOnly");
+
+        Ok(())
     }
 }

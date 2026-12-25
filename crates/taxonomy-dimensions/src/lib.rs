@@ -4,10 +4,11 @@
 //! - Dimension definitions (explicit and typed)
 //! - Domain hierarchies (parent-child member relationships)
 //! - Hypercubes (collections of dimensions for validation)
-//! - Arc roles: hypercube-dimension, dimension-domain, domain-member, all, notAll
+//! - Arc roles: hypercube-dimension, dimension-domain, domain-member,
+//!   dimension-default, all, notAll
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// A dimension definition (explicit or typed).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,7 +26,9 @@ pub enum Dimension {
     Typed {
         /// Dimension `QName`
         qname: String,
-        /// Type of the dimension value (e.g., "xs:date", "xs:string")
+        /// Type of the dimension value: `xs:` and the local name for a built-in
+        /// XSD type (e.g., "xs:date"). Any other text names a type whose values
+        /// cannot be checked, or a domain element whose type is unknown.
         value_type: String,
         /// Whether this dimension is required
         required: bool,
@@ -61,7 +64,8 @@ impl Dimension {
 pub struct DomainMember {
     /// Member `QName` (e.g., "us-gaap:ScenarioActualMember")
     pub qname: String,
-    /// Parent member `QName` (None for root members)
+    /// Parent member `QName` (None for root members: the domain itself and the
+    /// members directly below it)
     pub parent: Option<String>,
     /// Order in the presentation hierarchy
     pub order: i32,
@@ -91,12 +95,16 @@ impl Domain {
         }
     }
 
-    /// Add a member to the domain.
+    /// Add a member to the domain, replacing an earlier entry for its `QName`.
     pub fn add_member(&mut self, member: DomainMember) {
-        if member.parent.is_none() {
-            self.roots.push(member.qname.clone());
+        let is_root = member.parent.is_none();
+        let replaced = self.members.insert(member.qname.clone(), member.clone());
+        let was_root = replaced.is_some_and(|previous| previous.parent.is_none());
+        if is_root && !was_root {
+            self.roots.push(member.qname);
+        } else if was_root && !is_root {
+            self.roots.retain(|root| *root != member.qname);
         }
-        self.members.insert(member.qname.clone(), member);
     }
 
     /// Check if a `QName` is a valid member of this domain.
@@ -106,25 +114,43 @@ impl Domain {
     }
 
     /// Get all descendants of a member (children, grandchildren, etc.).
+    ///
+    /// Each descendant is listed once, even when parent links form a cycle; the
+    /// member itself is never listed.
     #[must_use]
     pub fn descendants(&self, qname: &str) -> Vec<String> {
-        let mut result = Vec::new();
+        let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
         for (member_qname, member) in &self.members {
-            if member.parent.as_deref() == Some(qname) {
-                result.push(member_qname.clone());
-                result.extend(self.descendants(member_qname));
+            if let Some(parent) = &member.parent {
+                children.entry(parent).or_default().push(member_qname);
             }
+        }
+
+        let mut result = Vec::new();
+        let mut pending = vec![qname];
+        while let Some(current) = pending.pop() {
+            if current != qname {
+                result.push(current.to_string());
+            }
+            // Taking the children visits each member once.
+            pending.extend(children.remove(current).into_iter().flatten().rev());
         }
         result
     }
 
     /// Get the path from root to this member.
+    ///
+    /// When parent links form a cycle there is no root, and the path starts at
+    /// the last member before the cycle repeats.
     #[must_use]
     pub fn path_to(&self, qname: &str) -> Vec<String> {
         let mut path = Vec::new();
+        let mut visited = HashSet::new();
         let mut current = qname;
 
-        while let Some(member) = self.members.get(current) {
+        while let Some(member) = self.members.get(current)
+            && visited.insert(current)
+        {
             path.push(current.to_string());
             match &member.parent {
                 Some(parent) => current = parent,
@@ -182,13 +208,20 @@ impl Hypercube {
 }
 
 /// Association between a concept and its hypercubes.
+///
+/// Holds only the hypercubes attached to the concept itself. Hypercubes that a
+/// concept inherits through `domain-member` arcs are not recorded here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct ConceptHypercubes {
     /// Concept `QName`
     pub concept_qname: String,
     /// Hypercubes that apply (`QName` -> `is_all`)
-    /// `is_all=true` means all dimensions are required (closed hypercube)
-    /// `is_all=false` means dimensions are optional (open hypercube)
+    ///
+    /// `is_all=true` records an `all` arc: a positive hypercube, which the
+    /// concept must be valid against. `is_all=false` records a `notAll` arc:
+    /// an excluding hypercube, which the concept must not be valid against.
+    /// Neither says whether the hypercube is closed; that is the separate
+    /// `xbrldt:closed` attribute, which this model does not hold.
     pub hypercubes: BTreeMap<String, bool>,
 }
 
@@ -203,8 +236,22 @@ pub struct DimensionTaxonomy {
     pub hypercubes: BTreeMap<String, Hypercube>,
     /// Concept-to-hypercube associations
     pub concept_hypercubes: BTreeMap<String, ConceptHypercubes>,
-    /// Dimension to domain mapping (for explicit dimensions)
+    /// The first domain in lexical order for each explicit dimension. Keep the
+    /// single value readable by alpha.4. Use [`Self::domains_for_dimension`] to
+    /// visit all of a dimension's domains across link roles.
     pub dimension_domains: BTreeMap<String, String>,
+    /// Other domains for dimensions with more than one domain.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub additional_dimension_domains: BTreeMap<String, BTreeSet<String>>,
+    /// The members a dimension may report, for each dimension whose domains also
+    /// hold members that only other dimensions reach. Every other dimension
+    /// accepts all members of its domains
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dimension_members: BTreeMap<String, BTreeSet<String>>,
+    /// Dimension to its default member, which applies wherever a context does
+    /// not report the dimension
+    #[serde(default)]
+    pub dimension_defaults: BTreeMap<String, String>,
 }
 
 impl DimensionTaxonomy {
@@ -251,14 +298,46 @@ impl DimensionTaxonomy {
         entry.hypercubes.insert(hypercube_qname, is_all);
     }
 
-    /// Link a dimension to its domain.
+    /// Link a dimension to a domain, keeping the domains it already has.
     pub fn link_dimension_domain(
         &mut self,
         dimension_qname: impl Into<String>,
         domain_qname: impl Into<String>,
     ) {
+        use std::collections::btree_map::Entry;
+
+        let mut domain = domain_qname.into();
+        match self.dimension_domains.entry(dimension_qname.into()) {
+            Entry::Vacant(slot) => {
+                slot.insert(domain);
+            }
+            Entry::Occupied(mut slot) => {
+                if slot.get() == &domain {
+                    return;
+                }
+                if slot.get() > &domain {
+                    std::mem::swap(slot.get_mut(), &mut domain);
+                }
+                self.additional_dimension_domains
+                    .entry(slot.key().clone())
+                    .or_default()
+                    .insert(domain);
+            }
+        }
+    }
+
+    /// Domain names of an explicit dimension in lexical order.
+    pub fn domains_for_dimension(&self, dimension: &str) -> impl Iterator<Item = &str> {
         self.dimension_domains
-            .insert(dimension_qname.into(), domain_qname.into());
+            .get(dimension)
+            .into_iter()
+            .chain(
+                self.additional_dimension_domains
+                    .get(dimension)
+                    .into_iter()
+                    .flatten(),
+            )
+            .map(String::as_str)
     }
 
     /// Get hypercubes for a concept.
@@ -270,33 +349,39 @@ impl DimensionTaxonomy {
     }
 
     /// Get all required dimensions for a concept.
+    ///
+    /// Counts every dimension of a hypercube attached with an `all` arc. A
+    /// dimension with a default member is never required, because leaving it
+    /// out reports the default. A `notAll` hypercube requires nothing: it
+    /// excludes the combinations it matches. This is not hypercube validation:
+    /// inherited hypercubes, the exclusions of `notAll` and `xbrldt:closed` are
+    /// not considered.
     #[must_use]
     pub fn required_dimensions_for_concept(&self, concept_qname: &str) -> Vec<String> {
         let mut required = BTreeSet::new();
 
         if let Some(ch) = self.concept_hypercubes.get(concept_qname) {
             for (hypercube_qname, is_all) in &ch.hypercubes {
-                if let Some(hypercube) = self.hypercubes.get(hypercube_qname) {
-                    if *is_all {
-                        // Closed hypercube: all dimensions required
-                        required.extend(hypercube.dimension_qnames());
-                    } else {
-                        // Open hypercube: only explicitly required dimensions
-                        required.extend(hypercube.required_dimensions());
-                    }
+                if *is_all && let Some(hypercube) = self.hypercubes.get(hypercube_qname) {
+                    required.extend(hypercube.dimension_qnames());
                 }
             }
         }
 
+        required.retain(|dimension| !self.dimension_defaults.contains_key(dimension));
         required.into_iter().collect()
     }
 
     /// Validate a dimension-member pair.
     ///
+    /// Hypercubes are not considered: a member that the dimension reaches in any
+    /// link role is accepted.
+    ///
     /// # Errors
     ///
-    /// Returns an error if the dimension is unknown, has no domain, or the
-    /// member is not present in its explicit domain.
+    /// Returns an error if the dimension is unknown or has no domain, or if the
+    /// member is the default of an explicit dimension or in none of its
+    /// domains.
     pub fn validate_member(
         &self,
         dimension_qname: &str,
@@ -314,22 +399,40 @@ impl DimensionTaxonomy {
             return Ok(());
         }
 
-        // For explicit dimensions, check the domain
-        if let Some(domain_qname) = self.dimension_domains.get(dimension_qname)
-            && let Some(domain) = self.domains.get(domain_qname)
+        // A context must leave a dimension out to report its default
+        // (XBRL Dimensions 1.0 section 2.7.1.2).
+        if self
+            .dimension_defaults
+            .get(dimension_qname)
+            .is_some_and(|default| default == member_qname)
         {
-            if domain.contains(member_qname) {
-                return Ok(());
-            }
-            return Err(DimensionValidationError::InvalidMember {
+            return Err(DimensionValidationError::DefaultMemberReported {
                 dimension: dimension_qname.to_string(),
                 member: member_qname.to_string(),
-                domain: domain_qname.clone(),
             });
         }
 
-        Err(DimensionValidationError::NoDomain {
+        let domains: Vec<&Domain> = self
+            .domains_for_dimension(dimension_qname)
+            .filter_map(|domain_qname| self.domains.get(domain_qname))
+            .collect();
+        if domains.is_empty() {
+            return Err(DimensionValidationError::NoDomain {
+                dimension: dimension_qname.to_string(),
+            });
+        }
+        let is_member = self.dimension_members.get(dimension_qname).map_or_else(
+            || domains.iter().any(|domain| domain.contains(member_qname)),
+            |members| members.contains(member_qname),
+        );
+        if is_member {
+            return Ok(());
+        }
+        let domains: Vec<&str> = domains.iter().map(|domain| domain.qname.as_str()).collect();
+        Err(DimensionValidationError::InvalidMember {
             dimension: dimension_qname.to_string(),
+            member: member_qname.to_string(),
+            domain: domains.join(", "),
         })
     }
 }
@@ -347,8 +450,12 @@ pub enum DimensionValidationError {
     InvalidMember {
         dimension: String,
         member: String,
+        /// The domains of the dimension, separated by commas
         domain: String,
     },
+
+    #[error("member {member} is the default of dimension {dimension} and must not be reported")]
+    DefaultMemberReported { dimension: String, member: String },
 }
 
 #[cfg(test)]
@@ -381,6 +488,85 @@ mod tests {
     }
 
     #[test]
+    fn roots_list_each_parentless_member_once() -> anyhow::Result<()> {
+        let member = |qname: &str, parent: Option<&str>| DomainMember {
+            qname: qname.to_string(),
+            parent: parent.map(str::to_string),
+            ..DomainMember::default()
+        };
+        let mut domain = Domain::new("Domain");
+        for added in [
+            member("A", None),
+            member("B", None),
+            member("A", None),
+            member("B", Some("A")),
+        ] {
+            domain.add_member(added);
+        }
+        anyhow::ensure!(domain.roots == ["A"]);
+
+        domain.add_member(member("B", None));
+        anyhow::ensure!(domain.roots == ["A", "B"]);
+
+        Ok(())
+    }
+
+    #[test]
+    fn hierarchy_queries_end_on_parent_cycles() -> anyhow::Result<()> {
+        let mut domain = Domain::new("Domain");
+        for (qname, parent) in [
+            ("A", Some("C")),
+            ("B", Some("A")),
+            ("C", Some("B")),
+            ("D", Some("B")),
+            ("Self", Some("Self")),
+        ] {
+            domain.add_member(DomainMember {
+                qname: qname.to_string(),
+                parent: parent.map(str::to_string),
+                ..DomainMember::default()
+            });
+        }
+        anyhow::ensure!(domain.descendants("A") == ["B", "C", "D"]);
+        anyhow::ensure!(domain.path_to("D") == ["C", "A", "B", "D"]);
+        anyhow::ensure!(domain.descendants("Self") == [""; 0]);
+        anyhow::ensure!(domain.path_to("Self") == ["Self"]);
+
+        Ok(())
+    }
+
+    #[test]
+    fn hierarchy_queries_handle_deep_domains() -> anyhow::Result<()> {
+        let mut domain = Domain::new("Domain");
+        for depth in 0..100_000_u32 {
+            domain.add_member(DomainMember {
+                qname: depth.to_string(),
+                parent: depth.checked_sub(1).map(|parent| parent.to_string()),
+                ..DomainMember::default()
+            });
+        }
+        anyhow::ensure!(domain.descendants("0").len() == 99_999);
+        anyhow::ensure!(domain.path_to("99999").len() == 100_000);
+
+        Ok(())
+    }
+
+    #[test]
+    fn an_excluding_hypercube_requires_no_dimension() -> anyhow::Result<()> {
+        let mut taxonomy = DimensionTaxonomy::new();
+        let mut hypercube = Hypercube::new("Table");
+        hypercube.add_dimension("Axis", true);
+        taxonomy.add_hypercube(hypercube);
+
+        taxonomy.associate_concept_hypercube("Excluded", "Table", false);
+        taxonomy.associate_concept_hypercube("Included", "Table", true);
+        anyhow::ensure!(taxonomy.required_dimensions_for_concept("Excluded") == [""; 0]);
+        anyhow::ensure!(taxonomy.required_dimensions_for_concept("Included") == ["Axis"]);
+
+        Ok(())
+    }
+
+    #[test]
     fn test_hypercube_dimensions() {
         let mut hypercube = Hypercube::new("us-gaap:StatementTable");
 
@@ -396,6 +582,66 @@ mod tests {
         );
     }
 
+    #[test]
+    fn multiple_domains_are_order_independent_and_read_single_domain_json() -> anyhow::Result<()> {
+        let mut taxonomy = DimensionTaxonomy::new();
+        taxonomy.add_dimension(Dimension::Explicit {
+            qname: "Axis".to_owned(),
+            default_domain: None,
+            required: false,
+        });
+        for (name, member) in [("Second", "Two"), ("First", "One")] {
+            let mut domain = Domain::new(name);
+            domain.add_member(DomainMember {
+                qname: member.to_owned(),
+                ..DomainMember::default()
+            });
+            taxonomy.add_domain(domain);
+        }
+        let mut reversed = taxonomy.clone();
+        for name in ["Second", "First", "First", "Second"] {
+            taxonomy.link_dimension_domain("Axis", name);
+        }
+        for name in ["First", "Second"] {
+            reversed.link_dimension_domain("Axis", name);
+        }
+        anyhow::ensure!(taxonomy == reversed);
+        anyhow::ensure!(
+            taxonomy
+                .domains_for_dimension("Axis")
+                .eq(["First", "Second"])
+        );
+        taxonomy.validate_member("Axis", "One")?;
+        taxonomy.validate_member("Axis", "Two")?;
+        anyhow::ensure!(taxonomy.validate_member("Axis", "Missing").is_err());
+
+        let mut wire = serde_json::to_value(&taxonomy)?;
+        anyhow::ensure!(
+            wire.pointer("/dimension_domains/Axis")
+                .and_then(serde_json::Value::as_str)
+                == Some("First")
+        );
+        anyhow::ensure!(serde_json::from_value::<DimensionTaxonomy>(wire.clone())? == taxonomy);
+        if let Some(fields) = wire.as_object_mut() {
+            for name in [
+                "additional_dimension_domains",
+                "dimension_defaults",
+                "dimension_members",
+            ] {
+                fields.remove(name);
+            }
+        }
+        let old: DimensionTaxonomy = serde_json::from_value(wire)?;
+        anyhow::ensure!(old.domains_for_dimension("Axis").eq(["First"]));
+        old.validate_member("Axis", "One")?;
+        anyhow::ensure!(old.validate_member("Axis", "Two").is_err());
+        anyhow::ensure!(
+            serde_json::to_value(old)?
+                .get("additional_dimension_domains")
+                .is_none()
+        );
+        Ok(())
+    }
     #[test]
     fn test_dimension_taxonomy() {
         let mut taxonomy = DimensionTaxonomy::new();
