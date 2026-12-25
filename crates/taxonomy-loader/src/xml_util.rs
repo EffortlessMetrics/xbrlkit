@@ -38,7 +38,7 @@ pub(crate) fn check_document_root(content: &str) -> Result<(), TaxonomyLoaderErr
 /// `.` and `..` are collapsed, fragments are dropped, and references resolved
 /// against a local directory are percent-decoded.
 ///
-/// A reference that names another host (`//host/…`, UNC and device paths) is
+/// A reference that leaves a local base for a network or device path is
 /// returned as a `file://host/…` URL, which the loader refuses, because
 /// opening it as a path would make Windows contact that host.
 pub(crate) fn resolve_path(base_dir: &str, reference: &str) -> String {
@@ -62,14 +62,22 @@ pub(crate) fn resolve_path(base_dir: &str, reference: &str) -> String {
     let decoded = percent_encoding::percent_decode_str(path)
         .decode_utf8()
         .unwrap_or_else(|_| path.into());
-    if let Some(network_path) = strip_network_prefix(&decoded) {
-        return format!("file://{}", network_path.replace('\\', "/"));
-    }
-    if base_dir.is_empty() {
+    let resolved = if base_dir.is_empty() {
         normalize_location(&decoded)
+    } else if base_dir.ends_with(['/', '\\']) {
+        // Two separators after a root base would start a UNC path.
+        let relative = decoded.trim_start_matches(['/', '\\']);
+        normalize_location(&format!("{base_dir}{relative}"))
     } else {
         normalize_location(&format!("{base_dir}/{decoded}"))
+    };
+    // Normalization can expose a prefix, as in `\.\??\UNC\host\share`.
+    if is_network_path(&decoded) || (is_network_path(&resolved) && !is_network_path(base_dir)) {
+        // Without `?`, which would hide the path as a query in the error.
+        let location = decoded.trim_start_matches(['/', '\\', '?', '.']);
+        return format!("file://{}", location.replace('\\', "/"));
     }
+    resolved
 }
 
 /// Returns the canonical spelling of an absolute URL or a local path.
@@ -92,32 +100,32 @@ pub(crate) fn normalize_location(location: &str) -> String {
         .chars()
         .find(|c| matches!(c, '/' | '\\'))
         .unwrap_or('/');
-    let is_unc = if cfg!(windows) {
-        strip_network_prefix(location).is_some()
-    } else {
-        location.starts_with(r"\\")
-    };
-    let (mut root, rest) = if is_unc {
-        (format!("{separator}{separator}"), &location[2..])
+    // Elsewhere `//x` and `/??/x` are ordinary local paths.
+    let is_network = is_network_path(location) && (cfg!(windows) || location.starts_with('\\'));
+    let (mut root, rest) = if is_network {
+        (separator.to_string(), &location[1..])
     } else if location.as_bytes().get(1) == Some(&b':') {
         (location[..2].to_string(), &location[2..])
     } else {
         (String::new(), location)
     };
-    if !is_unc && rest.starts_with(['/', '\\']) {
+    if rest.starts_with(['/', '\\']) {
         root.push(separator);
     }
     let rooted = root.ends_with(separator);
 
     let mut components: Vec<&str> = Vec::new();
     for component in rest.split(['/', '\\']) {
-        // `\\host\share` and `\\?\UNC\host\share` are roots `..` cannot leave.
+        // `\\host\share`, `\\?\C:` and `\\?\UNC\host\share` are roots `..`
+        // cannot leave.
         let root_components = match components.as_slice() {
-            _ if !is_unc => 0,
-            ["?", unc, ..] if unc.eq_ignore_ascii_case("UNC") => 4,
+            _ if !is_network => 0,
+            ["?" | "." | "??", unc, ..] if unc.eq_ignore_ascii_case("UNC") => 4,
             _ => 2,
         };
         match component {
+            // `\\.\` is the device namespace, not the current directory.
+            "." if is_network && components.is_empty() => components.push(component),
             "" | "." => {}
             ".." if components.len() > root_components && components.last() != Some(&"..") => {
                 components.pop();
@@ -141,8 +149,49 @@ pub(crate) fn has_uri_scheme(location: &str) -> bool {
     })
 }
 
-fn strip_network_prefix(path: &str) -> Option<&str> {
-    path.strip_prefix(['/', '\\'])?.strip_prefix(['/', '\\'])
+/// Returns true for a path that Windows opens through a network or device
+/// namespace: `\\host\…`, `\\?\…`, `\\.\…` or `\??\…`.
+fn is_network_path(path: &str) -> bool {
+    path.strip_prefix(['/', '\\']).is_some_and(|rest| {
+        rest.strip_prefix("??")
+            .unwrap_or(rest)
+            .starts_with(['/', '\\'])
+    })
+}
+
+/// Returns the location of a caller-supplied entrypoint in the spelling that
+/// references to it resolve to.
+pub(crate) fn entrypoint_location(entrypoint: &str) -> String {
+    let path = std::path::Path::new(entrypoint);
+    match (path.parent(), path.file_name()) {
+        (Some(directory), Some(name))
+            if !cfg!(windows) && !has_uri_scheme(entrypoint.trim_start()) =>
+        {
+            std::path::Path::new(&directory_location(directory))
+                .join(name)
+                .to_string_lossy()
+                .into_owned()
+        }
+        _ => normalize_location(entrypoint),
+    }
+}
+
+/// Returns the location of a caller-supplied local directory in the spelling
+/// that references resolve against.
+///
+/// Outside Windows, `link/..` is the parent of the directory that `link` points
+/// to, so only the file system can collapse it. A directory that cannot be
+/// resolved keeps its spelling, so that opening it reports the reason.
+pub(crate) fn directory_location(directory: &std::path::Path) -> String {
+    let written = directory.to_string_lossy();
+    if cfg!(windows) {
+        return normalize_location(&written);
+    }
+    let directory = if written.is_empty() { "." } else { &*written };
+    std::fs::canonicalize(directory)
+        .ok()
+        .and_then(|path| path.into_os_string().into_string().ok())
+        .unwrap_or_else(|| directory.to_string())
 }
 
 fn without_fragment(mut url: url::Url) -> String {
@@ -357,6 +406,21 @@ mod tests {
                 r"\\?\UNC\srv\share\x.xsd",
             ),
             (r"\\?\C:\t\a", "../x.xsd", r"\\?\C:\t\x.xsd"),
+            (
+                r"\\.\UNC\srv\share",
+                r"..\x.xsd",
+                r"\\.\UNC\srv\share\x.xsd",
+            ),
+            (r"\??\C:\t", r"..\..\x.xsd", r"\??\C:\x.xsd"),
+            // A root base never combines with a reference into a UNC path.
+            ("/", "x.xsd", "/x.xsd"),
+            ("/", "/x.xsd", "/x.xsd"),
+            ("/", "srv/share/x.xsd", "/srv/share/x.xsd"),
+            ("/", "/srv/share/x.xsd", "/srv/share/x.xsd"),
+            (r"\", "x.xsd", r"\x.xsd"),
+            (r"\", "srv/share/x.xsd", r"\srv\share\x.xsd"),
+            (r"\", r"\srv\share\x.xsd", r"\srv\share\x.xsd"),
+            (r"C:\", "/x.xsd", r"C:\x.xsd"),
             // References are URIs, also when percent-encoded.
             ("/t", " my%20ext.xsd#id ", "/t/my ext.xsd"),
             ("/t/a", "%2e%2e/x.xsd", "/t/x.xsd"),
@@ -366,6 +430,14 @@ mod tests {
             ("", r"\\srv\share\x.xsd", "file://srv/share/x.xsd"),
             ("", "/%2Fsrv/share/x.xsd", "file://srv/share/x.xsd"),
             ("t", "//srv/share/x.xsd", "file://srv/share/x.xsd"),
+            ("", r"\??\UNC\srv\share\x.xsd", "file://UNC/srv/share/x.xsd"),
+            (
+                "",
+                r"\.\??\UNC\srv\share\x.xsd",
+                "file://UNC/srv/share/x.xsd",
+            ),
+            (r"\", "??/UNC/srv/x.xsd", "file://UNC/srv/x.xsd"),
+            (r"\t", "../??/UNC/srv/x.xsd", "file://UNC/srv/x.xsd"),
         ] {
             assert_eq!(
                 resolve_path(base, reference),

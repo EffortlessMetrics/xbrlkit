@@ -659,13 +659,13 @@ impl TaxonomyLoader {
     /// Use this when the entrypoint schema is untrusted, as in a filed
     /// submission: a schema or linkbase reference that leads to any other
     /// local file, through `..` or into a subdirectory, fails the load.
-    /// Remote references and the cache are not affected.
+    /// Remote references and the cache are not affected. `root` must exist when
+    /// this is called, or a load can be refused.
     #[must_use]
     pub fn with_local_root(self, root: impl AsRef<Path>) -> Self {
-        // Same normalization as the document paths it is compared with.
-        let root = xml_util::normalize_location(&root.as_ref().to_string_lossy());
+        // Same spelling as the document paths it is compared with.
         Self {
-            local_root: Some(root.into()),
+            local_root: Some(xml_util::directory_location(root.as_ref()).into()),
             ..self
         }
     }
@@ -748,7 +748,7 @@ impl TaxonomyLoader {
         let mut taxonomy = DimensionTaxonomy::new();
 
         // Load the entrypoint schema
-        let entrypoint = xml_util::normalize_location(entrypoint);
+        let entrypoint = xml_util::entrypoint_location(entrypoint);
         self.load_schema_recursive(&entrypoint, None, 1, &mut taxonomy)?;
 
         Ok(taxonomy)
@@ -2409,6 +2409,9 @@ mod tests {
             r"\\localhost\share\x.xsd".to_string(),
             format!("//?/{target}"),
             format!(r"\\.\{target}"),
+            r"\??\UNC\localhost\share\x.xsd".to_string(),
+            r"\.\??\UNC\localhost\share\x.xsd".to_string(),
+            format!(r"\??\{}", target.replace('/', r"\")),
         ] {
             // An entrypoint without a directory part has an empty base.
             let resolved = xml_util::resolve_path("", &reference);
@@ -2459,6 +2462,35 @@ mod tests {
                 "{body}: {error}"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn entrypoint_path_follows_symlinks_before_parent_directories() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        write_schema(&dir.path().join("tax/2026/x.xsd"), "");
+        write_schema(
+            &dir.path().join("tax/common/entry.xsd"),
+            &include("../2026/x.xsd"),
+        );
+        // Lexical removal of `current/..` would open this file instead.
+        write_schema(&dir.path().join("common/entry.xsd"), &include("no.xsd"));
+        std::os::unix::fs::symlink("tax/2026", dir.path().join("current")).expect("symlink");
+        let common = dir.path().join("current/../common");
+        let entrypoint = common.join("entry.xsd").to_string_lossy().into_owned();
+
+        TaxonomyLoader::offline()
+            .load(&entrypoint)
+            .expect("the file that the path names");
+        let error = TaxonomyLoader::offline()
+            .with_local_root(&common)
+            .load(&entrypoint)
+            .expect_err("only the reference is outside the root");
+        assert!(
+            matches!(&error, TaxonomyLoaderError::InvalidSchemaRef(message)
+                if message.ends_with("tax/2026/x.xsd")),
+            "{error}"
+        );
     }
 
     #[test]
