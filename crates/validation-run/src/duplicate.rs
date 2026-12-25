@@ -232,6 +232,7 @@ mod tests {
             decimals: None,
             value: value.to_string(),
             member: "member-a.html".to_string(),
+            ..Fact::default()
         }
     }
 

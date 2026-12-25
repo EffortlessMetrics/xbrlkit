@@ -124,6 +124,7 @@ mod tests {
             context_ref: "ctx-1".to_string(),
             decimals: None,
             member: String::new(),
+            ..Fact::default()
         }
     }
 

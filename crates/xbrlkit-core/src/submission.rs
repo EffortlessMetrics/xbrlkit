@@ -9,7 +9,7 @@ use xbrlkit_report_types::CanonicalReport;
 pub struct SubmissionAssembly {
     pub manifest: FilingManifest,
     pub inline: InlineDocument,
-    /// The primary member source, retained for profile inline restrictions.
+    /// The primary member source.
     pub source: String,
 }
 

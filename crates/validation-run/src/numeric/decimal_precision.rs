@@ -180,6 +180,7 @@ mod tests {
             context_ref: "ctx-1".to_string(),
             decimals: Some(decimals.to_string()),
             member: String::new(),
+            ..Fact::default()
         }
     }
 
@@ -275,6 +276,7 @@ mod tests {
             context_ref: "ctx-1".to_string(),
             decimals: None,
             member: String::new(),
+            ..Fact::default()
         }];
         let findings = validate_decimal_precision(&facts);
         assert!(findings.is_empty(), "unexpected findings: {findings:?}");

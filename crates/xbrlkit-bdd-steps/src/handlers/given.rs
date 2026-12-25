@@ -38,6 +38,7 @@ pub(crate) fn handle_given(
                 decimals: None,
                 value,
                 member: String::new(),
+                ..xbrlkit_report_types::Fact::default()
             });
         return Ok(true);
     }
@@ -123,6 +124,7 @@ pub(crate) fn handle_given(
             decimals: None,
             value: "1000".to_string(),
             member: member.to_string(),
+            ..xbrlkit_report_types::Fact::default()
         });
         return Ok(true);
     }
@@ -308,6 +310,7 @@ pub(crate) fn handle_given(
                 decimals: None,
                 value: "1000".to_string(),
                 member: String::new(),
+                ..xbrlkit_report_types::Fact::default()
             };
             world.context_completeness_context.facts.push(fact);
             return Ok(true);
@@ -340,6 +343,7 @@ pub(crate) fn handle_given(
                     decimals: None,
                     value: "1000".to_string(),
                     member: String::new(),
+                    ..xbrlkit_report_types::Fact::default()
                 };
                 world.context_completeness_context.facts.push(fact);
             }
@@ -368,6 +372,7 @@ pub(crate) fn handle_given(
                 decimals: Some(decimals.clone()),
                 value: value.clone(),
                 member: String::new(),
+                ..xbrlkit_report_types::Fact::default()
             };
             world.context_completeness_context.facts.push(fact);
             return Ok(true);

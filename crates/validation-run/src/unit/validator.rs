@@ -140,6 +140,7 @@ mod tests {
             decimals: Some("2".to_string()),
             value: "1000".to_string(),
             member: String::new(),
+            ..Fact::default()
         }
     }
 

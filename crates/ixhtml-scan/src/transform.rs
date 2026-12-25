@@ -13,26 +13,77 @@
 //! registry's own tables; those are reported by the caller as untransformed
 //! rather than guessed.
 
-/// Applies a transformation to one non-numeric fact value.
+const TR_2020: &str = "http://www.xbrl.org/inlineXBRL/transformation/2020-02-12";
+const TR_2022: &str = "http://www.xbrl.org/inlineXBRL/transformation/2022-02-16";
+const SEC_2015: &str = "http://www.sec.gov/inlineXBRL/transformation/2015-08-31";
+const SEC_2015_HTTPS: &str = "https://www.sec.gov/inlineXBRL/transformation/2015-08-31";
+
+/// Why [`transform_by_name`] produced no value.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum TransformError {
+    /// This library does not implement the transformation. Nothing is known
+    /// about the fact, so the text must not be reported as invalid.
+    #[error("transformation {{{namespace}}}{local} is not implemented")]
+    UnsupportedFormat { namespace: String, local: String },
+    /// The transformation is implemented and its parser rejects the text.
+    #[error("{input:?} is not valid input for transformation {local}")]
+    InvalidInput { local: String, input: String },
+}
+
+/// Applies the non-numeric transformation `{namespace}local` to `raw`.
 ///
-/// Returns `None` when the format is absent or not implemented, in which case
-/// the caller keeps the source text and records that explicitly.
+/// `namespace` is the registry namespace that the `format` prefix is bound to
+/// at the fact, so the caller resolves the prefix in the scope of that node
+/// and the prefix itself never matters. An implemented transformation is
+/// matched only in the registries that define it.
+///
+/// # Errors
+/// [`TransformError::UnsupportedFormat`] when no transformation is implemented
+/// under that name, and [`TransformError::InvalidInput`] when one is but `raw`
+/// is not in the lexical space its parser accepts.
+pub fn transform_by_name(
+    namespace: &str,
+    local: &str,
+    raw: &str,
+) -> Result<String, TransformError> {
+    let text = normalize_space(raw);
+    let value = match (namespace, local) {
+        (TR_2020 | TR_2022, "fixed-true") => Some("true".to_string()),
+        (TR_2020 | TR_2022, "fixed-false") => Some("false".to_string()),
+        (TR_2020 | TR_2022, "fixed-zero") => Some("0".to_string()),
+        (TR_2020 | TR_2022, "date-monthname-day-year-en") => month_day_year(&text),
+        (TR_2020 | TR_2022, "date-monthname-day-en") => month_day(&text),
+        (SEC_2015 | SEC_2015_HTTPS, "boolballotbox") => ballot_box(&text),
+        (SEC_2015 | SEC_2015_HTTPS, "duryear") => duration(&text, "Y"),
+        (SEC_2015 | SEC_2015_HTTPS, "durmonth") => duration(&text, "M"),
+        (SEC_2015 | SEC_2015_HTTPS, "durwordsen") => duration_words(&text),
+        _ => {
+            return Err(TransformError::UnsupportedFormat {
+                namespace: namespace.to_string(),
+                local: local.to_string(),
+            });
+        }
+    };
+    value.ok_or(TransformError::InvalidInput {
+        local: local.to_string(),
+        input: text,
+    })
+}
+
+/// Applies a transformation named with a conventional `ixt:` or `ixt-sec:`
+/// prefix, for callers that have no namespace context.
+///
+/// Returns `None` when the format is absent or not implemented and when the
+/// text is not valid for it. Use [`transform_by_name`] to tell those apart.
 #[must_use]
 pub fn transform_non_numeric(raw: &str, format: Option<&str>) -> Option<String> {
-    let format = format?.trim();
-    let text = normalize_space(raw);
-    match format {
-        "ixt:fixed-true" => Some("true".to_string()),
-        "ixt:fixed-false" => Some("false".to_string()),
-        "ixt:fixed-zero" => Some("0".to_string()),
-        "ixt-sec:boolballotbox" => ballot_box(&text),
-        "ixt:date-monthname-day-year-en" => month_day_year(&text),
-        "ixt:date-monthname-day-en" => month_day(&text),
-        "ixt-sec:duryear" => duration(&text, "Y"),
-        "ixt-sec:durmonth" => duration(&text, "M"),
-        "ixt-sec:durwordsen" => duration_words(&text),
-        _ => None,
-    }
+    let (namespace, local) = match format?.trim().split_once(':')? {
+        ("ixt", local) => (TR_2022, local),
+        ("ixt-sec", local) => (SEC_2015, local),
+        _ => return None,
+    };
+    transform_by_name(namespace, local, raw).ok()
 }
 
 /// Collapses whitespace, including the non-breaking spaces that HTML
@@ -172,7 +223,35 @@ fn words_to_number(word: &str) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::transform_non_numeric;
+    use super::{SEC_2015, TR_2020, TransformError, transform_by_name, transform_non_numeric};
+
+    #[test]
+    fn unsupported_formats_and_invalid_input_are_distinct() {
+        assert_eq!(
+            transform_by_name(TR_2020, "date-monthname-day-year-en", "May 1, 2026"),
+            Ok("2026-05-01".to_string())
+        );
+        assert_eq!(
+            transform_by_name(TR_2020, "date-monthname-day-year-en", " not a\u{a0}date "),
+            Err(TransformError::InvalidInput {
+                local: "date-monthname-day-year-en".to_string(),
+                input: "not a date".to_string(),
+            })
+        );
+        for (namespace, local) in [
+            (SEC_2015, "stateprovnameen"),
+            (SEC_2015, "fixed-true"),
+            ("urn:foreign", "fixed-true"),
+        ] {
+            assert_eq!(
+                transform_by_name(namespace, local, "x"),
+                Err(TransformError::UnsupportedFormat {
+                    namespace: namespace.to_string(),
+                    local: local.to_string(),
+                })
+            );
+        }
+    }
 
     #[test]
     fn transforms_month_name_dates() {

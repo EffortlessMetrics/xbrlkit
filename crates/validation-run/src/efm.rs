@@ -1,11 +1,15 @@
 //! SEC profile rule checks.
 
 use crate::dts::mixed_taxonomy_years;
-use xbrlkit_inline::scan_inline_fragments;
+use xbrlkit_inline::{InlineDocument, InlineUsageKind, scan_inline_fragments};
 use xbrlkit_profiles::ProfilePack;
 use xbrlkit_report_types::ValidationFinding;
 use xbrlkit_report_types::sanitize_rule_id_component;
 
+/// Checks the profile's banned inline constructs with the text scanner.
+///
+/// The scanner sees only top-level elements written with the `ix` prefix.
+/// [`validate_inline_usages`] is the complete check for a parsed document.
 #[must_use]
 pub fn validate_inline_restrictions(
     member: &str,
@@ -13,47 +17,59 @@ pub fn validate_inline_restrictions(
     profile: &ProfilePack,
 ) -> Vec<ValidationFinding> {
     let mut findings = Vec::new();
-    let fragments = scan_inline_fragments(html);
-    for fragment in fragments {
-        if profile
-            .inline_rules
-            .banned_elements
-            .iter()
-            .any(|banned| banned == &fragment.element_name)
-        {
-            findings.push(
-                ValidationFinding::new(
-                    inline_element_rule_id(&fragment.element_name),
-                    "error",
-                    format!(
-                        "{} is not allowed in the selected SEC profile pack",
-                        fragment.element_name
-                    ),
-                )
-                .with_member(member)
-                .with_subject(fragment.element_name.clone()),
-            );
-        }
+    for fragment in scan_inline_fragments(html) {
+        findings.extend(banned_element(member, &fragment.element_name, profile));
         for attribute in fragment.attributes.keys() {
-            if profile
-                .inline_rules
-                .banned_attributes
-                .iter()
-                .any(|banned| banned == attribute)
-            {
-                findings.push(
-                    ValidationFinding::new(
-                        inline_attribute_rule_id(attribute),
-                        "error",
-                        format!("{attribute} is not allowed in the selected SEC profile pack"),
-                    )
-                    .with_member(member)
-                    .with_subject(attribute.clone()),
-                );
-            }
+            findings.extend(banned_attribute(member, attribute, profile));
         }
     }
     findings
+}
+
+/// Checks the profile's banned inline constructs against every
+/// [`xbrlkit_inline::InlineUsage`] of a parsed document.
+///
+/// Profile entries must use the canonical names documented on `InlineUsage`.
+#[must_use]
+pub fn validate_inline_usages(
+    document: &InlineDocument,
+    profile: &ProfilePack,
+) -> Vec<ValidationFinding> {
+    document
+        .usages
+        .iter()
+        .filter_map(|usage| match usage.kind {
+            InlineUsageKind::Element => banned_element(&document.member, &usage.name, profile),
+            InlineUsageKind::Attribute => banned_attribute(&document.member, &usage.name, profile),
+            _ => None,
+        })
+        .collect()
+}
+
+fn banned_element(member: &str, name: &str, profile: &ProfilePack) -> Option<ValidationFinding> {
+    let banned = &profile.inline_rules.banned_elements;
+    banned
+        .iter()
+        .any(|banned| banned == name)
+        .then(|| restriction_finding(inline_element_rule_id(name), member, name))
+}
+
+fn banned_attribute(member: &str, name: &str, profile: &ProfilePack) -> Option<ValidationFinding> {
+    let banned = &profile.inline_rules.banned_attributes;
+    banned
+        .iter()
+        .any(|banned| banned == name)
+        .then(|| restriction_finding(inline_attribute_rule_id(name), member, name))
+}
+
+fn restriction_finding(rule_id: String, member: &str, name: &str) -> ValidationFinding {
+    ValidationFinding::new(
+        rule_id,
+        "error",
+        format!("{name} is not allowed in the selected SEC profile pack"),
+    )
+    .with_member(member)
+    .with_subject(name)
 }
 
 #[must_use]
@@ -83,14 +99,27 @@ pub fn validate_taxonomy_years(
 /// an extension that rebinds the same prefix to a different namespace cannot
 /// satisfy a requirement. Observed concept names are already canonical expanded
 /// names from the XML. There is no local-name fallback.
+///
+/// This entry point does not know the form, so it applies form-scoped facts
+/// too. [`crate::validate_filing`] applies only those of the submitted form.
 #[must_use]
 pub fn validate_required_facts(
     facts: &[xbrlkit_report_types::Fact],
     profile: &ProfilePack,
 ) -> Vec<ValidationFinding> {
+    let required = profile.required_facts.iter().map(String::as_str);
+    missing_required_facts(facts, required, profile)
+}
+
+/// Reports each name in `required` that no fact satisfies.
+pub(crate) fn missing_required_facts<'a>(
+    facts: &[xbrlkit_report_types::Fact],
+    required: impl Iterator<Item = &'a str>,
+    profile: &ProfilePack,
+) -> Vec<ValidationFinding> {
     let mut findings = Vec::new();
 
-    for required in &profile.required_facts {
+    for required in required {
         let present = facts
             .iter()
             .any(|fact| concept_satisfies(required, &fact.concept, profile));
@@ -101,7 +130,7 @@ pub fn validate_required_facts(
                     "error",
                     format!("Required fact '{required}' is missing"),
                 )
-                .with_subject(required.clone()),
+                .with_subject(required),
             );
         }
     }
@@ -193,6 +222,7 @@ mod tests {
             accepted_taxonomies: AcceptedTaxonomies::default(),
             standard_taxonomy_uris: Vec::new(),
             required_facts: Vec::new(),
+            required_fact_forms: std::collections::BTreeMap::new(),
             required_fact_namespaces: std::collections::BTreeMap::new(),
             numeric_rules: None,
         }
@@ -215,6 +245,7 @@ mod tests {
                 "dei:EntityCentralIndexKey".to_string(),
                 "dei:DocumentType".to_string(),
             ],
+            required_fact_forms: std::collections::BTreeMap::new(),
             required_fact_namespaces: std::collections::BTreeMap::from([(
                 "dei".to_string(),
                 vec!["http://xbrl.sec.gov/dei/2026".to_string()],
@@ -266,6 +297,7 @@ mod tests {
                 context_ref: "ctx-1".to_string(),
                 decimals: None,
                 member: String::new(),
+                ..Fact::default()
             },
             // Missing: dei:EntityCentralIndexKey, dei:DocumentType
         ];
@@ -299,6 +331,7 @@ mod tests {
                 context_ref: "ctx-1".to_string(),
                 decimals: None,
                 member: String::new(),
+                ..Fact::default()
             },
             Fact {
                 concept: "{http://xbrl.sec.gov/dei/2026}EntityCentralIndexKey".to_string(),
@@ -307,6 +340,7 @@ mod tests {
                 context_ref: "ctx-1".to_string(),
                 decimals: None,
                 member: String::new(),
+                ..Fact::default()
             },
             Fact {
                 concept: "{http://xbrl.sec.gov/dei/2026}DocumentType".to_string(),
@@ -315,6 +349,7 @@ mod tests {
                 context_ref: "ctx-1".to_string(),
                 decimals: None,
                 member: String::new(),
+                ..Fact::default()
             },
         ];
 
@@ -337,6 +372,7 @@ mod tests {
             context_ref: "ctx-1".to_string(),
             decimals: None,
             member: String::new(),
+            ..Fact::default()
         }];
         let findings = validate_required_facts(&facts, &profile);
         assert!(
@@ -360,6 +396,7 @@ mod tests {
             context_ref: "ctx-1".to_string(),
             decimals: None,
             member: String::new(),
+            ..Fact::default()
         }];
         let findings = validate_required_facts(&facts, &profile);
         assert!(

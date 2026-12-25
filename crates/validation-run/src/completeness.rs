@@ -85,6 +85,7 @@ mod tests {
             decimals: None,
             value: "1000".to_string(),
             member: String::new(),
+            ..Fact::default()
         }
     }
 

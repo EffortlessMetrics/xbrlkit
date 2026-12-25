@@ -2,6 +2,7 @@
 //! `xbrlkit-edgar` private scaffolding).
 
 use serde::{Deserialize, Serialize};
+use xbrlkit_validation::FilingHeader;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Attachment {
@@ -17,6 +18,21 @@ pub struct FilingIdentity {
     pub form: Option<String>,
     pub period_of_report: Option<String>,
     pub public_document_count: Option<u32>,
+}
+
+impl FilingIdentity {
+    /// The header as input for [`xbrlkit_validation::FilingRunInput`].
+    ///
+    /// Every registrant this type records must be included here: a CIK that is
+    /// left out makes a valid co-registrant context look foreign.
+    #[must_use]
+    pub fn header(&self) -> FilingHeader {
+        FilingHeader::new(
+            self.form.clone(),
+            self.cik.iter().cloned().collect(),
+            self.period_of_report.clone(),
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]

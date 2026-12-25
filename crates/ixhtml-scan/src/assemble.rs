@@ -30,6 +30,7 @@ pub fn assemble(members: &[(&str, &str)]) -> CanonicalReport {
                     decimals: fragment.decimals,
                     value: fragment.value,
                     member: (*member).to_string(),
+                    ..Fact::default()
                 })
                 .collect::<Vec<_>>()
         })

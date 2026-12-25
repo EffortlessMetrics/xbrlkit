@@ -10,11 +10,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use xbrlkit_contexts::{ContextSet, parse_contexts};
+use xbrlkit_contexts::{ContextDiagnosticKind, ContextSet, parse_contexts_with_diagnostics};
 use xbrlkit_report_types::{CanonicalReport, Fact, ValidationFinding};
 
 use crate::numeric::{MAX_SCALE_MAGNITUDE, NumericTransform, normalize_with_transform};
-use crate::transform::transform_non_numeric;
+use crate::transform::transform_by_name;
 
 const IX_2013: &str = "http://www.xbrl.org/2013/inlineXBRL";
 const IX_2008: &str = "http://www.xbrl.org/2008/inlineXBRL";
@@ -22,6 +22,7 @@ const XBRLI: &str = "http://www.xbrl.org/2003/instance";
 const LINKBASE: &str = "http://www.xbrl.org/2003/linkbase";
 const XLINK: &str = "http://www.w3.org/1999/xlink";
 const XSI: &str = "http://www.w3.org/2001/XMLSchema-instance";
+const XML: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// Why an inline document could not be parsed at all.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -91,6 +92,7 @@ impl UnitSet {
 
 /// One extracted inline fact before it is flattened into a [`Fact`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[non_exhaustive]
 pub struct InlineFact {
     pub element: String,
     /// Canonical `{namespace}local` concept, or `?prefix:local` when the
@@ -108,13 +110,38 @@ pub struct InlineFact {
     pub value: String,
     pub raw: String,
     pub nil: bool,
+    /// See [`Fact::language`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     pub hidden: bool,
     pub member: String,
     pub order: usize,
 }
 
+/// Whether an [`InlineUsage`] is an element or an attribute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum InlineUsageKind {
+    Element,
+    Attribute,
+}
+
+/// One use of a construct that a filing profile may restrict.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct InlineUsage {
+    pub kind: InlineUsageKind,
+    /// Canonical name, independent of the prefixes the document uses.
+    ///
+    /// Elements are `ix:local`. Attributes are the bare local name when
+    /// unprefixed, `xml:local` or `xsi:local` in those two namespaces, and
+    /// `{namespace}local` in any other.
+    pub name: String,
+}
+
 /// A parsed inline document.
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct InlineDocument {
     pub member: String,
     pub facts: Vec<InlineFact>,
@@ -125,6 +152,12 @@ pub struct InlineDocument {
     pub schema_refs: Vec<String>,
     pub findings: Vec<ValidationFinding>,
     pub element_counts: BTreeMap<String, usize>,
+    /// Every inline XBRL element with all of its attributes, plus every
+    /// attribute in the XML namespace (such as `xml:base`) on any other
+    /// element, at any depth. One entry per occurrence, in document order with
+    /// an element before its attributes. Comments and text are not markup and
+    /// are never listed.
+    pub usages: Vec<InlineUsage>,
 }
 
 impl InlineDocument {
@@ -146,6 +179,8 @@ impl InlineDocument {
                     decimals: fact.decimals.clone(),
                     value: fact.value.clone(),
                     member: self.member.clone(),
+                    nil: fact.nil,
+                    language: fact.language.clone(),
                 })
                 .collect(),
             findings: self.findings.clone(),
@@ -188,6 +223,54 @@ fn resolve_qname(node: &roxmltree::Node<'_, '_>, lexical: &str) -> Option<String
             .map(|namespace| format!("{{{namespace}}}{local}"));
     }
     Some(trimmed.to_string())
+}
+
+/// Resolves a `format` lexical to its registry namespace and local name in
+/// the scope of `node`. `None` means the prefix is not bound.
+fn resolve_format<'a>(
+    node: &roxmltree::Node<'a, '_>,
+    lexical: &'a str,
+) -> Option<(&'a str, &'a str)> {
+    let lexical = lexical.trim();
+    let (prefix, local) = lexical
+        .split_once(':')
+        .map_or((None, lexical), |(prefix, local)| (Some(prefix), local));
+    node.lookup_namespace_uri(prefix)
+        .map(|namespace| (namespace, local))
+}
+
+/// The `xml:lang` in scope at `node`. An empty value means no language.
+fn language_in_scope(node: &roxmltree::Node<'_, '_>) -> Option<String> {
+    node.ancestors()
+        .find_map(|ancestor| ancestor.attribute((XML, "lang")))
+        .map(str::trim)
+        .filter(|language| !language.is_empty())
+        .map(str::to_string)
+}
+
+/// Records what [`InlineDocument::usages`] promises for one element.
+fn collect_usages(node: &roxmltree::Node<'_, '_>, usages: &mut Vec<InlineUsage>) {
+    let inline = is_inline_namespace(node.tag_name().namespace());
+    if inline {
+        usages.push(InlineUsage {
+            kind: InlineUsageKind::Element,
+            name: format!("ix:{}", node.tag_name().name()),
+        });
+    }
+    for attribute in node.attributes() {
+        let local = attribute.name();
+        let name = match attribute.namespace() {
+            Some(XML) => format!("xml:{local}"),
+            _ if !inline => continue,
+            None => local.to_string(),
+            Some(XSI) => format!("xsi:{local}"),
+            Some(namespace) => format!("{{{namespace}}}{local}"),
+        };
+        usages.push(InlineUsage {
+            kind: InlineUsageKind::Attribute,
+            name,
+        });
+    }
 }
 
 struct ExtractedText {
@@ -261,6 +344,39 @@ fn finding_for_continuation(member: &str, concept: &str, message: &str) -> Valid
         format!("Fact '{concept}' has an unusable continuation: {message}"),
     )
     .with_subject(concept.to_string())
+}
+
+/// Parses the member's contexts, turning every diagnostic into a finding.
+fn collect_contexts(xml: &str, member: &str, findings: &mut Vec<ValidationFinding>) -> ContextSet {
+    match parse_contexts_with_diagnostics(xml) {
+        Ok(parsed) => {
+            findings.extend(parsed.diagnostics.into_iter().map(|diagnostic| {
+                let (rule, severity) = match diagnostic.kind {
+                    ContextDiagnosticKind::MissingId => ("XBRL.CONTEXT.MISSING_ID", "error"),
+                    ContextDiagnosticKind::DuplicateId => ("XBRL.CONTEXT.DUPLICATE_ID", "error"),
+                    // Legal XBRL that this tool cannot compare, not a defect.
+                    ContextDiagnosticKind::DroppedContent => {
+                        ("XBRL.CONTEXT.DROPPED_CONTENT", "warning")
+                    }
+                    _ => ("XBRL.CONTEXT.PARSE", "error"),
+                };
+                ValidationFinding {
+                    subject: diagnostic.context_id,
+                    ..finding(rule, severity, member, diagnostic.message)
+                }
+            }));
+            parsed.contexts
+        }
+        Err(error) => {
+            findings.push(finding(
+                "XBRL.CONTEXT.PARSE",
+                "error",
+                member,
+                format!("Contexts could not be parsed: {error}"),
+            ));
+            ContextSet::new()
+        }
+    }
 }
 
 fn parse_units(
@@ -374,8 +490,11 @@ struct FactAttributes {
     decimals: Option<String>,
     precision: Option<String>,
     format: Option<String>,
+    /// Registry namespace and local name of a non-numeric fact's `format`.
+    transform: Option<(String, String)>,
     numeric: NumericAttributes,
     nil: bool,
+    language: Option<String>,
     hidden: bool,
 }
 
@@ -405,14 +524,8 @@ fn read_numeric_attributes(
 ) -> NumericAttributes {
     let numeric_transform = match format {
         None => Some(NumericTransform::DotDecimal),
-        Some(value) => {
-            let value = value.trim();
-            let (prefix, name) = value
-                .split_once(':')
-                .map_or((None, value), |(prefix, name)| (Some(prefix), name));
-            node.lookup_namespace_uri(prefix)
-                .and_then(|namespace| NumericTransform::resolve(namespace, name))
-        }
+        Some(value) => resolve_format(node, value)
+            .and_then(|(namespace, local)| NumericTransform::resolve(namespace, local)),
     };
 
     let mut invalid_numeric_attributes = false;
@@ -509,6 +622,23 @@ fn read_fact_attributes(
     } else {
         NumericAttributes::default()
     };
+    let (transform, language) = if local == "nonNumeric" {
+        let transform = format.as_deref().and_then(|format| {
+            let resolved = resolve_format(node, format);
+            if resolved.is_none() {
+                report(
+                    "XBRL.INLINE.UNRESOLVED_PREFIX",
+                    format!(
+                        "Format {format:?} of fact '{name}' uses a prefix that is not bound in the document"
+                    ),
+                );
+            }
+            resolved.map(|(namespace, local)| (namespace.to_string(), local.to_string()))
+        });
+        (transform, language_in_scope(node))
+    } else {
+        (None, None)
+    };
     if decimals.is_some() && precision.is_some() {
         report(
             "XBRL.INLINE.DECIMALS_AND_PRECISION",
@@ -536,8 +666,10 @@ fn read_fact_attributes(
         decimals,
         precision,
         format,
+        transform,
         numeric,
         nil,
+        language,
         hidden,
     })
 }
@@ -573,11 +705,14 @@ fn fact_value(attributes: &FactAttributes, raw: &str, diagnostics: &mut Diagnost
         };
     }
 
-    if let Some(value) = transform_non_numeric(raw, attributes.format.as_deref()) {
-        return value;
-    }
-    if let Some(format) = attributes.format.as_deref() {
-        diagnostics.untransformed.insert(format.to_string());
+    if let Some((namespace, local)) = &attributes.transform {
+        // Unsupported formats and rejected input are still reported alike: the
+        // parsers accept less than the registries allow, so a rejection does
+        // not yet show that the filing is wrong.
+        if let Ok(value) = transform_by_name(namespace, local, raw) {
+            return value;
+        }
+        diagnostics.untransformed.extend(attributes.format.clone());
     }
     let value = raw.replace("\r\n", "\n").trim().to_string();
     if value.is_empty() {
@@ -623,6 +758,7 @@ fn extract_fact(
         value,
         raw,
         nil: attributes.nil,
+        language: attributes.language,
         hidden: attributes.hidden,
         member: diagnostics.member.to_string(),
         order,
@@ -653,18 +789,7 @@ pub fn parse_inline_document(xml: &str, member: &str) -> Result<InlineDocument, 
     let schema_refs = collect_schema_refs(&document);
 
     let mut findings = Vec::new();
-    let contexts = match parse_contexts(body) {
-        Ok(contexts) => contexts,
-        Err(error) => {
-            findings.push(finding(
-                "XBRL.CONTEXT.PARSE",
-                "error",
-                member,
-                format!("Contexts could not be parsed: {error}"),
-            ));
-            ContextSet::new()
-        }
-    };
+    let contexts = collect_contexts(body, member, &mut findings);
     let units = parse_units(&document, member, &mut findings);
 
     let continuations: BTreeMap<String, roxmltree::Node<'_, '_>> = document
@@ -676,6 +801,7 @@ pub fn parse_inline_document(xml: &str, member: &str) -> Result<InlineDocument, 
     let mut element_counts = BTreeMap::new();
     let mut untransformed = BTreeSet::new();
     let mut facts = Vec::new();
+    let mut usages = Vec::new();
     {
         let mut diagnostics = Diagnostics {
             member,
@@ -687,6 +813,7 @@ pub fn parse_inline_document(xml: &str, member: &str) -> Result<InlineDocument, 
             .filter(roxmltree::Node::is_element)
             .enumerate()
         {
+            collect_usages(&node, &mut usages);
             let Some(namespace) = node.tag_name().namespace() else {
                 continue;
             };
@@ -737,12 +864,13 @@ pub fn parse_inline_document(xml: &str, member: &str) -> Result<InlineDocument, 
         schema_refs,
         findings,
         element_counts,
+        usages,
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{InlineParseError, parse_inline_document};
+    use super::{InlineParseError, InlineUsageKind, parse_inline_document};
 
     const DOC: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml"
@@ -889,6 +1017,128 @@ mod tests {
                 "XBRL.INLINE.INVALID_SCALE",
                 "XBRL.INLINE.INVALID_SCALE",
                 "XBRL.INLINE.INVALID_SIGN",
+            ]
+        );
+    }
+
+    #[test]
+    fn report_facts_carry_nil_and_the_language_in_scope() {
+        let filing = r#"<html xml:lang="en-US" xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+            <ix:nonNumeric name="a" contextRef="c">inherited</ix:nonNumeric>
+            <p xml:lang="fr"><b lang="de"><ix:nonNumeric name="b" contextRef="c">nearest</ix:nonNumeric></b></p>
+            <ix:nonNumeric xml:lang="es" name="c" contextRef="c" xsi:nil="true"/>
+            <p xml:lang=""><ix:nonNumeric name="d" contextRef="c">undeclared</ix:nonNumeric></p>
+            <ix:nonFraction name="e" contextRef="c" unitRef="u">2</ix:nonFraction>
+        </html>"#;
+        let report = parse_inline_document(filing, "member.htm")
+            .expect("parse")
+            .to_report();
+        let facts: Vec<_> = report
+            .facts
+            .iter()
+            .map(|fact| (fact.concept.as_str(), fact.nil, fact.language.as_deref()))
+            .collect();
+        assert_eq!(
+            facts,
+            [
+                ("a", false, Some("en-US")),
+                ("b", false, Some("fr")),
+                ("c", true, Some("es")),
+                ("d", false, None),
+                ("e", false, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn usages_are_canonical_and_cover_nested_and_non_inline_markup() {
+        let filing = r#"<html xml:base="https://example.com/" target="t" xmlns:i="http://www.xbrl.org/2013/inlineXBRL"
+            xmlns:ix="urn:not-inline" xmlns:x="urn:x">
+            <!-- <i:tuple/> --><ix:fraction/>
+            <i:nonNumeric name="a" contextRef="c"><p><i:fraction target="t" x:target="u"/></p></i:nonNumeric>
+        </html>"#;
+        let document = parse_inline_document(filing, "member.htm").expect("parse");
+        let usages: Vec<_> = document
+            .usages
+            .iter()
+            .map(|usage| (usage.kind, usage.name.as_str()))
+            .collect();
+        assert_eq!(
+            usages,
+            [
+                (InlineUsageKind::Attribute, "xml:base"),
+                (InlineUsageKind::Element, "ix:nonNumeric"),
+                (InlineUsageKind::Attribute, "name"),
+                (InlineUsageKind::Attribute, "contextRef"),
+                (InlineUsageKind::Element, "ix:fraction"),
+                (InlineUsageKind::Attribute, "target"),
+                (InlineUsageKind::Attribute, "{urn:x}target"),
+            ]
+        );
+    }
+
+    #[test]
+    fn non_numeric_formats_resolve_by_namespace_and_report_failures() {
+        let filing = r#"<html xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+            xmlns:alias="http://www.xbrl.org/inlineXBRL/transformation/2020-02-12" xmlns:ixt="urn:foreign">
+            <ix:nonNumeric name="a" contextRef="c" format="alias:date-monthname-day-year-en">May 1, 2026</ix:nonNumeric>
+            <ix:nonNumeric name="b" contextRef="c" format="alias:date-monthname-day-year-en">banana</ix:nonNumeric>
+            <ix:nonNumeric name="d" contextRef="c" format="ixt:fixed-true">foreign</ix:nonNumeric>
+            <ix:nonNumeric name="e" contextRef="c" format="nope:fixed-true">unbound</ix:nonNumeric>
+        </html>"#;
+        let document = parse_inline_document(filing, "member.htm").expect("parse");
+        let values: Vec<_> = document.facts.iter().map(|f| f.value.as_str()).collect();
+        assert_eq!(values, ["2026-05-01", "banana", "foreign", "unbound"]);
+        let findings: Vec<_> = document
+            .findings
+            .iter()
+            .map(|f| {
+                (
+                    f.rule_id.as_str(),
+                    f.severity.as_str(),
+                    f.subject.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            findings,
+            [
+                ("XBRL.INLINE.UNRESOLVED_PREFIX", "error", Some("e")),
+                ("XBRL.INLINE.UNTRANSFORMED_FORMAT", "warning", None),
+            ]
+        );
+        assert!(
+            document.findings[1]
+                .message
+                .ends_with(": alias:date-monthname-day-year-en, ixt:fixed-true")
+        );
+    }
+
+    #[test]
+    fn a_bad_context_is_reported_without_losing_the_good_ones() {
+        let (before, context) = DOC.split_once("<xbrli:context ").expect("context");
+        let filing =
+            format!(r#"{before}<xbrli:context id="bad"/><xbrli:context/><xbrli:context {context}"#);
+        let document = parse_inline_document(&filing, "member.htm").expect("parse");
+        assert!(document.contexts.get("c-1").is_some());
+        let findings: Vec<_> = document
+            .findings
+            .iter()
+            .filter(|f| f.rule_id.starts_with("XBRL.CONTEXT."))
+            .map(|f| {
+                (
+                    f.rule_id.as_str(),
+                    f.severity.as_str(),
+                    f.subject.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            findings,
+            [
+                ("XBRL.CONTEXT.PARSE", "error", Some("bad")),
+                ("XBRL.CONTEXT.MISSING_ID", "error", None),
             ]
         );
     }

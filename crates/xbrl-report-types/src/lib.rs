@@ -119,6 +119,22 @@ pub struct Fact {
     pub value: String,
     #[serde(default)]
     pub member: String,
+    /// The fact is `xsi:nil`: it was reported as having no value.
+    ///
+    /// `value` is empty for a nil fact, but an empty `value` alone does not
+    /// mean nil. A rule that needs a reported value must test this flag.
+    /// Omitted from JSON when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nil: bool,
+    /// The `xml:lang` in scope for a non-numeric fact, as written.
+    ///
+    /// `None` for numeric facts, for text with no language in scope, and for
+    /// producers that do not track it. Language tags compare without regard
+    /// to ASCII case. Whether the concept is a string (the only case where
+    /// language is part of a fact's identity) is not known here. Omitted from
+    /// JSON when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -237,6 +253,7 @@ mod tests {
             decimals: None,
             value: "1000".to_string(),
             member: "member-a".to_string(),
+            ..Fact::default()
         };
 
         let finding = ValidationFinding::for_fact("SEC.RULE", "error", &fact, "Negative value");
@@ -246,6 +263,35 @@ mod tests {
         assert_eq!(finding.message, "Negative value");
         assert_eq!(finding.member, Some("member-a".to_string()));
         assert_eq!(finding.subject, Some("us-gaap:Revenue".to_string()));
+    }
+
+    #[test]
+    fn nil_and_language_are_absent_from_json_unless_set() {
+        let plain = Fact {
+            concept: "c".to_string(),
+            ..Fact::default()
+        };
+        let json = serde_json::to_string(&plain).expect("serialize");
+        assert_eq!(
+            json,
+            r#"{"concept":"c","context_ref":"","unit_ref":null,"decimals":null,"value":"","member":""}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<Fact>(&json).expect("deserialize"),
+            plain
+        );
+
+        let marked = Fact {
+            nil: true,
+            language: Some("fr".to_string()),
+            ..plain
+        };
+        let json = serde_json::to_string(&marked).expect("serialize");
+        assert!(json.ends_with(r#""nil":true,"language":"fr"}"#), "{json}");
+        assert_eq!(
+            serde_json::from_str::<Fact>(&json).expect("deserialize"),
+            marked
+        );
     }
 
     #[test]
@@ -309,6 +355,7 @@ mod tests {
             decimals: None,
             value: "1000".to_string(),
             member: String::new(),
+            ..Fact::default()
         };
 
         let finding = ValidationFinding::for_fact("RULE", "error", &fact, "msg");

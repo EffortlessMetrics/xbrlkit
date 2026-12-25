@@ -356,15 +356,18 @@ fn validate_filing_command(
     };
     let mut report = assembly.report();
     let taxonomy = resolve_filing_taxonomy(&assembly, taxonomy_cache, allow_network, &mut report);
-    let members = [(assembly.primary_member(), assembly.source.as_str())];
-    let run = xbrlkit_validation::validate_filing(&xbrlkit_validation::FilingRunInput {
-        report: &report,
-        contexts: &assembly.inline.contexts,
-        units: &assembly.inline.units,
-        taxonomy: &taxonomy,
-        profile: &profile,
-        members: &members,
-    });
+    let header = assembly.manifest.filing.header();
+    let run = xbrlkit_validation::validate_filing(
+        &xbrlkit_validation::FilingRunInput::new(
+            &report,
+            &assembly.inline.contexts,
+            &assembly.inline.units,
+            &taxonomy,
+            &profile,
+            &[&assembly.inline],
+        )
+        .with_header(&header),
+    );
 
     let payload_sha256 = {
         use sha2::Digest as _;

@@ -208,7 +208,8 @@ mod transform;
 
 pub use assemble::assemble;
 pub use inline::{
-    InlineDocument, InlineFact, InlineParseError, Unit, UnitSet, parse_inline_document,
+    InlineDocument, InlineFact, InlineParseError, InlineUsage, InlineUsageKind, Unit, UnitSet,
+    parse_inline_document,
 };
 pub use numeric::{NumericError, normalize_numeric};
-pub use transform::transform_non_numeric;
+pub use transform::{TransformError, transform_by_name, transform_non_numeric};

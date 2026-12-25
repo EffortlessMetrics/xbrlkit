@@ -21,11 +21,12 @@ pub use oim::to_json_value;
 pub use submission::{SubmissionAssembly, assemble_submission};
 
 pub use xbrlkit_contexts::{
-    Context, ContextSet, DimensionMember, DimensionalContainer, EntityIdentifier, Period,
+    Context, ContextDiagnostic, ContextDiagnosticKind, ContextParse, ContextSet, DimensionMember,
+    DimensionalContainer, EntityIdentifier, Period,
 };
 pub use xbrlkit_inline::{
-    InlineDocument, InlineFact, InlineParseError, Unit, UnitSet, normalize_numeric,
-    parse_inline_document,
+    InlineDocument, InlineFact, InlineParseError, InlineUsage, InlineUsageKind, Unit, UnitSet,
+    normalize_numeric, parse_inline_document,
 };
 pub use xbrlkit_profiles::*;
 pub use xbrlkit_receipts::*;
