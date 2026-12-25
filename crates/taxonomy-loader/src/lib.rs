@@ -2282,8 +2282,9 @@ mod tests {
         let entry = cache.path().join("entry.taxonomy");
         std::fs::write(&ordinary, "").context("ordinary file")?;
         TaxonomyLoader::write_to_cache("", &entry).context("entry")?;
-        let mode = |path: &Path| path.metadata().context("metadata")?.permissions().mode();
-        anyhow::ensure!(mode(&entry) == mode(&ordinary));
+        let cached = entry.metadata().context("cache entry metadata")?;
+        let regular = ordinary.metadata().context("ordinary file metadata")?;
+        anyhow::ensure!(cached.permissions().mode() == regular.permissions().mode());
 
         Ok(())
     }
