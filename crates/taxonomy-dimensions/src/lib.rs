@@ -8,7 +8,7 @@
 //!   dimension-default, all, notAll
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// A dimension definition (explicit or typed).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,25 +112,43 @@ impl Domain {
     }
 
     /// Get all descendants of a member (children, grandchildren, etc.).
+    ///
+    /// Each descendant is listed once, even when parent links form a cycle; the
+    /// member itself is never listed.
     #[must_use]
     pub fn descendants(&self, qname: &str) -> Vec<String> {
-        let mut result = Vec::new();
+        let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
         for (member_qname, member) in &self.members {
-            if member.parent.as_deref() == Some(qname) {
-                result.push(member_qname.clone());
-                result.extend(self.descendants(member_qname));
+            if let Some(parent) = &member.parent {
+                children.entry(parent).or_default().push(member_qname);
             }
+        }
+
+        let mut result = Vec::new();
+        let mut pending = vec![qname];
+        while let Some(current) = pending.pop() {
+            if current != qname {
+                result.push(current.to_string());
+            }
+            // Taking the children visits each member once.
+            pending.extend(children.remove(current).into_iter().flatten().rev());
         }
         result
     }
 
     /// Get the path from root to this member.
+    ///
+    /// When parent links form a cycle there is no root, and the path starts at
+    /// the last member before the cycle repeats.
     #[must_use]
     pub fn path_to(&self, qname: &str) -> Vec<String> {
         let mut path = Vec::new();
+        let mut visited = HashSet::new();
         let mut current = qname;
 
-        while let Some(member) = self.members.get(current) {
+        while let Some(member) = self.members.get(current)
+            && visited.insert(current)
+        {
             path.push(current.to_string());
             match &member.parent {
                 Some(parent) => current = parent,
@@ -290,25 +308,20 @@ impl DimensionTaxonomy {
 
     /// Get all required dimensions for a concept.
     ///
-    /// Counts every dimension of a hypercube attached with an `all` arc, and
-    /// only the explicitly required ones of a `notAll` hypercube. A dimension
-    /// with a default member is never required, because leaving it out reports
-    /// the default. This is not hypercube validation: inherited hypercubes and
-    /// `xbrldt:closed` are not considered.
+    /// Counts every dimension of a hypercube attached with an `all` arc. A
+    /// dimension with a default member is never required, because leaving it
+    /// out reports the default. A `notAll` hypercube requires nothing: it
+    /// excludes the combinations it matches. This is not hypercube validation:
+    /// inherited hypercubes, the exclusions of `notAll` and `xbrldt:closed` are
+    /// not considered.
     #[must_use]
     pub fn required_dimensions_for_concept(&self, concept_qname: &str) -> Vec<String> {
         let mut required = BTreeSet::new();
 
         if let Some(ch) = self.concept_hypercubes.get(concept_qname) {
             for (hypercube_qname, is_all) in &ch.hypercubes {
-                if let Some(hypercube) = self.hypercubes.get(hypercube_qname) {
-                    if *is_all {
-                        // `all` arc: every dimension counts as required
-                        required.extend(hypercube.dimension_qnames());
-                    } else {
-                        // `notAll` arc: only explicitly required dimensions
-                        required.extend(hypercube.required_dimensions());
-                    }
+                if *is_all && let Some(hypercube) = self.hypercubes.get(hypercube_qname) {
+                    required.extend(hypercube.dimension_qnames());
                 }
             }
         }
@@ -451,6 +464,61 @@ mod tests {
 
         domain.add_member(member("B", None));
         assert_eq!(domain.roots, ["A", "B"]);
+    }
+
+    #[test]
+    fn hierarchy_queries_end_on_parent_cycles() {
+        let mut domain = Domain::new("Domain");
+        for (qname, parent) in [
+            ("A", Some("C")),
+            ("B", Some("A")),
+            ("C", Some("B")),
+            ("D", Some("B")),
+            ("Self", Some("Self")),
+        ] {
+            domain.add_member(DomainMember {
+                qname: qname.to_string(),
+                parent: parent.map(str::to_string),
+                ..DomainMember::default()
+            });
+        }
+        assert_eq!(domain.descendants("A"), ["B", "C", "D"]);
+        assert_eq!(domain.path_to("D"), ["C", "A", "B", "D"]);
+        assert_eq!(domain.descendants("Self"), [""; 0]);
+        assert_eq!(domain.path_to("Self"), ["Self"]);
+    }
+
+    #[test]
+    fn hierarchy_queries_handle_deep_domains() {
+        let mut domain = Domain::new("Domain");
+        for depth in 0..100_000_u32 {
+            domain.add_member(DomainMember {
+                qname: depth.to_string(),
+                parent: depth.checked_sub(1).map(|parent| parent.to_string()),
+                ..DomainMember::default()
+            });
+        }
+        assert_eq!(domain.descendants("0").len(), 99_999);
+        assert_eq!(domain.path_to("99999").len(), 100_000);
+    }
+
+    #[test]
+    fn an_excluding_hypercube_requires_no_dimension() {
+        let mut taxonomy = DimensionTaxonomy::new();
+        let mut hypercube = Hypercube::new("Table");
+        hypercube.add_dimension("Axis", true);
+        taxonomy.add_hypercube(hypercube);
+
+        taxonomy.associate_concept_hypercube("Excluded", "Table", false);
+        taxonomy.associate_concept_hypercube("Included", "Table", true);
+        assert_eq!(
+            taxonomy.required_dimensions_for_concept("Excluded"),
+            [""; 0]
+        );
+        assert_eq!(
+            taxonomy.required_dimensions_for_concept("Included"),
+            ["Axis"]
+        );
     }
 
     #[test]
