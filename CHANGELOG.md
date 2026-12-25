@@ -5,6 +5,8 @@
 ### 0.1.0-alpha.5 (unreleased)
 
 - Add an offline SEC submission-to-verdict CLI path with namespace-aware facts, pinned taxonomy inputs, and a profile-bound receipt. The pinned Apple and Boot Barn filings exercise selected rules; this is not a full EFM conformance claim.
+- `validate-filing` validates only the primary document. A submission with inline XBRL in any other document, or with none at all, is refused as unsupported (exit code 2) and the documents are named. An inline filing fee exhibit only adds an `XBRL.INLINE.MEMBER_NOT_VALIDATED` warning.
+- `FilingIdentity::registrants` lists every party in the submission header with its role, CIK and name.
 
 ### 0.1.0-alpha.4 - 2026-12-14 (published)
 

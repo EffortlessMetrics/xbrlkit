@@ -13,8 +13,8 @@ mod submission;
 
 pub use diff::diff_reports;
 pub use edgar::{
-    Attachment, Document, FilingIdentity, FilingLoadError, FilingManifest, load_from_submission,
-    strip_xbrl_transport_wrapper,
+    Attachment, Document, FilingIdentity, FilingLoadError, FilingManifest, Registrant,
+    load_from_submission, strip_xbrl_transport_wrapper,
 };
 pub use export::{export_json, export_json_to};
 pub use oim::to_json_value;

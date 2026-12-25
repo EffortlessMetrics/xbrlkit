@@ -11,16 +11,28 @@ pub struct Attachment {
     pub kind: String,
 }
 
+/// One party named in the submission header, such as a filer or an issuer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct Registrant {
+    /// The header block that names the party, such as `FILER`,
+    /// `SUBJECT COMPANY`, `FILED BY` or `REPORTING-OWNER`. `None` when the
+    /// header has no such block heading.
+    pub role: Option<String>,
+    pub cik: Option<String>,
+    pub company_name: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct FilingIdentity {
     pub accession: String,
     /// The first CIK in the header.
     pub cik: Option<String>,
-    /// Every further distinct CIK in the header, in header order, such as
-    /// those of co-registrants. Omitted from JSON when empty.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub additional_ciks: Vec<String>,
+    /// The first company name in the header.
     pub company_name: Option<String>,
+    /// Every party in the header, in header order, including the first and any
+    /// co-registrants. A party with several roles is listed once for each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub registrants: Vec<Registrant>,
     pub form: Option<String>,
     pub period_of_report: Option<String>,
     pub public_document_count: Option<u32>,
@@ -33,15 +45,17 @@ impl FilingIdentity {
     /// co-registrant context look foreign.
     #[must_use]
     pub fn header(&self) -> FilingHeader {
-        FilingHeader::new(
-            self.form.clone(),
-            self.cik
+        let mut ciks: Vec<String> = Vec::new();
+        for cik in self.cik.iter().chain(
+            self.registrants
                 .iter()
-                .chain(&self.additional_ciks)
-                .cloned()
-                .collect(),
-            self.period_of_report.clone(),
-        )
+                .filter_map(|party| party.cik.as_ref()),
+        ) {
+            if !ciks.contains(cik) {
+                ciks.push(cik.clone());
+            }
+        }
+        FilingHeader::new(self.form.clone(), ciks, self.period_of_report.clone())
     }
 }
 
@@ -59,10 +73,10 @@ pub struct Document {
 }
 
 impl Document {
-    /// The `<TEXT>` payload with the SEC `<XBRL>` transport wrapper removed.
+    /// The `<TEXT>` payload with its SEC transport wrapper removed.
     ///
-    /// SEC wraps XBRL documents inside `<TEXT>` in a `<XBRL>` element that is
-    /// not part of the filed document. Leaving it in place makes the payload
+    /// SEC wraps XBRL documents inside `<TEXT>` in a `<XBRL>` element, and other
+    /// XML documents in `<XML>`, that is not part of the filed document. Leaving it in place makes the payload
     /// non-well-formed XML because the XML declaration is no longer first.
     #[must_use]
     pub fn content(&self) -> Option<&str> {
@@ -70,17 +84,17 @@ impl Document {
     }
 }
 
-/// Removes the `<XBRL>...</XBRL>` transport wrapper used inside `<TEXT>`.
+/// The tags of the transport wrappers used inside `<TEXT>`.
+const TRANSPORT_WRAPPERS: [(&str, &str); 2] = [("<XBRL>", "</XBRL>"), ("<XML>", "</XML>")];
+
+/// Removes the `<XBRL>` or `<XML>` transport wrapper used inside `<TEXT>`.
 #[must_use]
 pub fn strip_xbrl_transport_wrapper(input: &str) -> &str {
     let body = input.trim_start_matches('\u{feff}').trim_start();
-    let Some(rest) = body.strip_prefix("<XBRL>") else {
-        return body;
-    };
-    let rest = rest.trim_start();
-    let end = rest.trim_end();
-    end.strip_suffix("</XBRL>")
-        .map_or(body, |inner| inner.trim_end())
+    TRANSPORT_WRAPPERS
+        .iter()
+        .find_map(|(open, close)| body.strip_prefix(open)?.trim().strip_suffix(close))
+        .map_or(body, str::trim_end)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -146,30 +160,70 @@ pub enum FilingLoadError {
 
 /// The first non-empty value of any of `keys`.
 fn header_value(input: &str, keys: &[&str]) -> Option<String> {
-    header_values(input, keys).next()
+    input
+        .lines()
+        .find_map(|line| keys.iter().find_map(|key| line_value(line, key)))
 }
 
-/// Every non-empty value of any of `keys`, in header order.
+/// The non-empty value of `key` on a header `line`.
 ///
 /// Real submissions separate the key from the value with tabs; hand-built
 /// fixtures use spaces. Both are accepted, and the key prefix is matched
 /// without a trailing space so a tab or multiple spaces do not defeat it.
-fn header_values(input: &str, keys: &[&str]) -> impl Iterator<Item = String> {
-    input.lines().filter_map(|line| {
-        let trimmed = line.trim();
-        let trimmed = trimmed
-            .strip_prefix("<SEC-HEADER>")
-            .unwrap_or(trimmed)
-            .trim_start_matches('\u{feff}')
-            .trim();
-        keys.iter().find_map(|key| {
-            let value = trimmed
-                .strip_prefix(key)?
-                .trim_start_matches([':', ' ', '\t'])
-                .trim();
-            (!value.is_empty()).then(|| value.to_string())
-        })
-    })
+fn line_value(line: &str, key: &str) -> Option<String> {
+    let trimmed = line.trim();
+    let value = trimmed
+        .strip_prefix("<SEC-HEADER>")
+        .unwrap_or(trimmed)
+        .trim_start_matches('\u{feff}')
+        .trim()
+        .strip_prefix(key)?
+        .trim_start_matches([':', ' ', '\t'])
+        .trim();
+    (!value.is_empty()).then(|| value.to_string())
+}
+
+/// Every party in the header.
+///
+/// An unindented heading such as `FILER:` opens a block. A repeated name or CIK
+/// starts another party even without a heading, so none is dropped.
+fn parse_registrants(header: &str) -> Vec<Registrant> {
+    let mut registrants = Vec::new();
+    let mut current = Registrant::default();
+    let mut finish = |party: Registrant| {
+        if party.cik.is_some() || party.company_name.is_some() {
+            registrants.push(party);
+        }
+    };
+    for line in header.lines() {
+        if let Some(role) = line.trim_end().strip_suffix(':')
+            && !role.starts_with(char::is_whitespace)
+        {
+            finish(std::mem::replace(
+                &mut current,
+                Registrant {
+                    role: Some(role.to_string()),
+                    ..Registrant::default()
+                },
+            ));
+            continue;
+        }
+        let name = line_value(line, "COMPANY CONFORMED NAME:");
+        let cik = line_value(line, "CENTRAL INDEX KEY:");
+        if (name.is_some() && current.company_name.is_some())
+            || (cik.is_some() && current.cik.is_some())
+        {
+            let next = Registrant {
+                role: current.role.clone(),
+                ..Registrant::default()
+            };
+            finish(std::mem::replace(&mut current, next));
+        }
+        current.company_name = name.or(current.company_name);
+        current.cik = cik.or(current.cik);
+    }
+    finish(current);
+    registrants
 }
 
 pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
@@ -185,13 +239,6 @@ pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
         });
     let accession = header_value(header, &["ACCESSION NUMBER:"])
         .ok_or_else(|| FilingLoadError::Missing("accession number".to_string()))?;
-    let mut ciks = Vec::new();
-    for cik in header_values(header, &["CENTRAL INDEX KEY:"]) {
-        if !ciks.contains(&cik) {
-            ciks.push(cik);
-        }
-    }
-    let mut ciks = ciks.into_iter();
     let company_name = header_value(header, &["COMPANY CONFORMED NAME:"]);
     let form = header_value(header, &["CONFORMED SUBMISSION TYPE:", "FORM TYPE:"]);
     let period_of_report = header_value(header, &["CONFORMED PERIOD OF REPORT:"]);
@@ -207,9 +254,9 @@ pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
 
     Ok(FilingIdentity {
         accession,
-        cik: ciks.next(),
-        additional_ciks: ciks.collect(),
+        cik: header_value(header, &["CENTRAL INDEX KEY:"]),
         company_name,
+        registrants: parse_registrants(header),
         form,
         period_of_report,
         public_document_count,
@@ -290,8 +337,10 @@ fn parse_documents(input: &str) -> Result<(Vec<Document>, bool), FilingLoadError
             }
             let payload = strip_leading_line_break(&block[payload_start..payload_start + offset]);
             let body = payload.trim_start_matches('\u{feff}').trim();
-            if body.starts_with("<XBRL>") && !body.ends_with("</XBRL>") {
-                return Err(malformed("missing closing </XBRL> transport tag"));
+            for (open, close) in TRANSPORT_WRAPPERS {
+                if body.starts_with(open) && !body.ends_with(close) {
+                    return Err(malformed(&format!("missing closing {close} transport tag")));
+                }
             }
             (&block[..text_start], Some(payload.to_string()))
         } else {
@@ -422,7 +471,9 @@ pub fn load_from_submission(
 
 #[cfg(test)]
 mod tests {
-    use super::{FilingLoadError, load_from_submission, parse_documents, parse_identity};
+    use super::{
+        FilingLoadError, Registrant, load_from_submission, parse_documents, parse_identity,
+    };
 
     const TABBED: &str = "<SEC-DOCUMENT>0000320193-26-000026.txt : 20261103\n\
 <SEC-HEADER>0000320193-26-000026.hdr.sgml : 20261103\n\
@@ -468,28 +519,55 @@ FILER:\n\
     }
 
     #[test]
-    fn header_lists_every_distinct_cik_and_leaves_single_filer_json_unchanged() {
+    fn records_every_party_in_the_header_with_its_role() {
         let single = parse_identity(TABBED).expect("identity");
         assert_eq!(single.header().ciks, ["0000320193"]);
-        let json = serde_json::to_string(&single).expect("json");
-        assert!(!json.contains("additional_ciks"), "{json}");
+        assert_eq!(
+            single.registrants,
+            [registrant(Some("FILER"), "0000320193", "Apple Inc.")]
+        );
 
-        let filer = |cik: &str| format!("FILER:\n\tCOMPANY DATA:\n\t\tCENTRAL INDEX KEY:\t{cik}\n");
+        let block = |heading: &str, cik: &str, name: &str| {
+            format!(
+                "{heading}\n\tCOMPANY DATA:\t\n\t\tCOMPANY CONFORMED NAME:\t{name}\n\
+                 \t\tCENTRAL INDEX KEY:\t{cik}\n\tFILING VALUES:\n\t\tFORM TYPE:\t10-K\n\
+                 \tFORMER COMPANY:\t\n\t\tFORMER CONFORMED NAME:\tOld\n\n"
+            )
+        };
         let combined = TABBED.replace(
             "</SEC-HEADER>",
             &format!(
                 "{}{}{}</SEC-HEADER>",
-                filer("0000000002"),
-                filer("0000320193"),
-                filer("0000000001")
+                block("FILER:", "0000000002", "Subsidiary Two"),
+                block("SUBJECT COMPANY:\t", "0000320193", "Apple Inc."),
+                // Not under a heading of its own.
+                block("", "0000000001", "Subsidiary One"),
             ),
         );
         let identity = parse_identity(&combined).expect("identity");
         assert_eq!(identity.cik.as_deref(), Some("0000320193"));
+        assert_eq!(identity.company_name.as_deref(), Some("Apple Inc."));
+        assert_eq!(
+            identity.registrants,
+            [
+                registrant(Some("FILER"), "0000320193", "Apple Inc."),
+                registrant(Some("FILER"), "0000000002", "Subsidiary Two"),
+                registrant(Some("SUBJECT COMPANY"), "0000320193", "Apple Inc."),
+                registrant(Some("SUBJECT COMPANY"), "0000000001", "Subsidiary One"),
+            ]
+        );
         assert_eq!(
             identity.header().ciks,
             ["0000320193", "0000000002", "0000000001"]
         );
+    }
+
+    fn registrant(role: Option<&str>, cik: &str, name: &str) -> Registrant {
+        Registrant {
+            role: role.map(str::to_string),
+            cik: Some(cik.to_string()),
+            company_name: Some(name.to_string()),
+        }
     }
 
     #[test]
@@ -531,7 +609,11 @@ FILER:\n\
         assert_eq!(warning.severity, "warning");
         assert_eq!(receipt.notes, [warning.message]);
 
-        let assembly = crate::assemble_submission(&short).expect("assembly");
+        let inline = short.replace(
+            "<html>",
+            "<html xmlns:ix=\"http://www.xbrl.org/2013/inlineXBRL\"><ix:header/>",
+        );
+        let assembly = crate::assemble_submission(&inline).expect("assembly");
         assert!(
             assembly
                 .report()
@@ -656,6 +738,10 @@ FILER:\n\
             (
                 TABBED.replacen("<TEXT>\n<html>", "<TEXT>\n<XBRL>\n<html>", 1),
                 "</XBRL>",
+            ),
+            (
+                TABBED.replacen("<TEXT>\n<html>", "<TEXT>\n<XML>\n<html>", 1),
+                "</XML>",
             ),
         ] {
             let error = load_from_submission(&submission).expect_err("submission is incomplete");

@@ -1,8 +1,8 @@
 //! Submission-to-report assembly for the integrated filing path.
 
 use crate::edgar::{Document, FilingLoadError, FilingManifest, load_from_submission};
-use xbrlkit_inline::{InlineDocument, InlineParseError, parse_inline_document};
-use xbrlkit_report_types::CanonicalReport;
+use xbrlkit_inline::{InlineDocument, InlineParseError, InlineUsageKind, parse_inline_document};
+use xbrlkit_report_types::{CanonicalReport, ValidationFinding};
 
 /// A submission with its primary inline member extracted.
 #[derive(Debug, Clone)]
@@ -49,38 +49,274 @@ impl SubmissionAssembly {
     }
 }
 
+/// Namespaces of the inline XBRL versions that [`parse_inline_document`] reads.
+const INLINE_NAMESPACES: [&str; 2] = [
+    "http://www.xbrl.org/2013/inlineXBRL",
+    "http://www.xbrl.org/2008/inlineXBRL",
+];
+
+fn mentions_inline_namespace(source: &str) -> bool {
+    INLINE_NAMESPACES
+        .iter()
+        .any(|namespace| source.contains(namespace))
+}
+
+fn has_inline_markup(inline: &InlineDocument) -> bool {
+    inline
+        .usages
+        .iter()
+        .any(|usage| usage.kind == InlineUsageKind::Element)
+}
+
+/// Whether an HTML document other than the primary one is inline XBRL.
+///
+/// One that names an inline namespace but cannot be parsed counts, so it is
+/// reported rather than ignored.
+fn is_inline_member(document: &Document) -> bool {
+    let is_html = document
+        .filename
+        .rsplit_once('.')
+        .is_some_and(|(_, extension)| {
+            ["htm", "html", "xhtml"]
+                .iter()
+                .any(|html| extension.eq_ignore_ascii_case(html))
+        });
+    is_html
+        && document.content().is_some_and(|source| {
+            mentions_inline_namespace(source)
+                && parse_inline_document(source, &document.filename)
+                    .map_or(true, |inline| has_inline_markup(&inline))
+        })
+}
+
+/// `'a.htm' (EX-13), 'b.htm' (EX-99.1)`.
+fn describe(documents: &[&Document]) -> String {
+    documents
+        .iter()
+        .map(|document| format!("'{}' ({})", document.filename, document.kind))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Loads a filing submission and extracts its primary inline member.
 ///
+/// Only the primary document is extracted. EDGAR validates the inline XBRL
+/// documents of a submission together, with contexts and units shared between
+/// them, so a submission with inline XBRL in any other document is refused
+/// rather than judged on part of its data. The filing fee exhibit is the
+/// exception: EDGAR validates it on its own, so it only adds an
+/// `XBRL.INLINE.MEMBER_NOT_VALIDATED` warning.
+///
 /// # Errors
-/// Returns [`FilingLoadError`] when the input is not a complete submission,
-/// when no primary document is present, or when the primary document is not
-/// well-formed inline XBRL.
+/// Returns [`FilingLoadError::Unsupported`] when the submission has no inline
+/// XBRL or has it outside the primary document, and other [`FilingLoadError`]s
+/// when the input is not a complete submission, when no primary document is
+/// present, or when the primary document is not well-formed inline XBRL.
 pub fn assemble_submission(input: &str) -> Result<SubmissionAssembly, FilingLoadError> {
     let (manifest, _) = load_from_submission(input)?;
-    let (primary_filename, source) = {
-        let primary = manifest.primary().ok_or_else(|| {
-            FilingLoadError::Unsupported("submission has no primary document".to_string())
-        })?;
-        let text = primary.content().ok_or_else(|| {
-            FilingLoadError::Unsupported(format!(
-                "primary document '{}' has no <TEXT> payload",
-                primary.filename
-            ))
-        })?;
-        (primary.filename.clone(), text.to_string())
+    let primary = manifest.primary().ok_or_else(|| {
+        FilingLoadError::Unsupported("submission has no primary document".to_string())
+    })?;
+    let filename = &primary.filename;
+    let source = primary.content().ok_or_else(|| {
+        FilingLoadError::Unsupported(format!(
+            "primary document '{filename}' has no <TEXT> payload"
+        ))
+    })?;
+    let inline = match parse_inline_document(source, filename) {
+        Ok(inline) => has_inline_markup(&inline).then_some(inline),
+        // Ordinary HTML and plain text need not be well-formed XML.
+        Err(InlineParseError::Xml(_)) if !mentions_inline_namespace(source) => None,
+        Err(InlineParseError::Xml(message)) => {
+            return Err(FilingLoadError::Malformed(format!(
+                "primary document '{filename}': {message}"
+            )));
+        }
+        Err(InlineParseError::Empty) => {
+            return Err(FilingLoadError::Unsupported(format!(
+                "primary document '{filename}' is empty"
+            )));
+        }
     };
-    let inline =
-        parse_inline_document(&source, &primary_filename).map_err(|error| match error {
-            InlineParseError::Xml(message) => FilingLoadError::Malformed(format!(
-                "primary document '{primary_filename}': {message}"
-            )),
-            InlineParseError::Empty => FilingLoadError::Unsupported(format!(
-                "primary document '{primary_filename}' is empty"
-            )),
-        })?;
+    let others: Vec<&Document> = manifest
+        .documents
+        .iter()
+        .filter(|document| !document.is_primary && is_inline_member(document))
+        .collect();
+    let Some(mut inline) = inline else {
+        return Err(FilingLoadError::Unsupported(if others.is_empty() {
+            "the submission contains no inline XBRL".to_string()
+        } else {
+            format!(
+                "primary document '{filename}' has no inline XBRL; it is in {}, and only the primary document can be validated",
+                describe(&others)
+            )
+        }));
+    };
+    let (separate, shared): (Vec<&Document>, Vec<&Document>) = others
+        .into_iter()
+        .partition(|document| document.kind.eq_ignore_ascii_case("EX-FILING FEES"));
+    if !shared.is_empty() {
+        return Err(FilingLoadError::Unsupported(format!(
+            "inline XBRL spans several documents: besides the primary document '{filename}' it is in {}, and only the primary document can be validated",
+            describe(&shared)
+        )));
+    }
+    inline.findings.extend(separate.into_iter().map(|document| {
+        ValidationFinding::new(
+            "XBRL.INLINE.MEMBER_NOT_VALIDATED",
+            "warning",
+            format!(
+                "The inline XBRL filing fee exhibit '{}' was not validated; only the primary document is supported",
+                document.filename
+            ),
+        )
+        .with_member(&document.filename)
+    }));
+    let source = source.to_string();
     Ok(SubmissionAssembly {
         manifest,
         inline,
         source,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SubmissionAssembly, assemble_submission};
+    use crate::{FilingLoadError, ValidationFinding};
+
+    const INLINE: &str =
+        "<html xmlns:ix=\"http://www.xbrl.org/2013/inlineXBRL\"><ix:header/></html>";
+    const PLAIN: &str = "<html><body>Exhibit</body></html>";
+    /// Accepted by EDGAR as HTML, but not well-formed XML.
+    const LOOSE: &str = "<HTML><BODY>One&nbsp;two<BR></BODY></HTML>";
+
+    /// Builds a submission from (type, filename, payload) documents.
+    fn submission(form: &str, documents: &[(&str, &str, &str)]) -> String {
+        use std::fmt::Write as _;
+        let mut out = format!(
+            "<SEC-DOCUMENT>\n<SEC-HEADER>\nACCESSION NUMBER: 1\nCONFORMED SUBMISSION TYPE: {form}\n</SEC-HEADER>\n"
+        );
+        for (index, (kind, filename, text)) in documents.iter().enumerate() {
+            let sequence = index + 1;
+            writeln!(
+                out,
+                "<DOCUMENT>\n<TYPE>{kind}\n<SEQUENCE>{sequence}\n<FILENAME>{filename}\n<TEXT>\n{text}\n</TEXT>\n</DOCUMENT>"
+            )
+            .expect("write to string");
+        }
+        out + "</SEC-DOCUMENT>\n"
+    }
+
+    fn unsupported(submission: &str) -> String {
+        match assemble_submission(submission) {
+            Err(FilingLoadError::Unsupported(message)) => message,
+            other => panic!("expected an unsupported submission, got {other:?}"),
+        }
+    }
+
+    fn not_validated(assembly: &SubmissionAssembly) -> Vec<ValidationFinding> {
+        let mut findings = assembly.report().findings;
+        findings.retain(|finding| finding.rule_id == "XBRL.INLINE.MEMBER_NOT_VALIDATED");
+        findings
+    }
+
+    #[test]
+    fn inline_xbrl_only_in_an_exhibit_is_unsupported_and_names_it() {
+        for cover in [PLAIN, LOOSE] {
+            let message = unsupported(&submission(
+                "6-K",
+                &[("6-K", "cover.htm", cover), ("EX-99.1", "ex99.htm", INLINE)],
+            ));
+            assert!(
+                message.contains("'cover.htm' has no inline XBRL")
+                    && message.contains("'ex99.htm' (EX-99.1)"),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn inline_xbrl_in_further_documents_is_unsupported() {
+        // The second member reuses the primary's name; the third cannot be
+        // parsed, which must not hide it.
+        let broken = INLINE.replace("</html>", "<br></html>");
+        let message = unsupported(&submission(
+            "10-K",
+            &[
+                ("10-K", "main.htm", INLINE),
+                ("EX-13", "main.htm", INLINE),
+                ("EX-99.1", "EX99.HTM", &broken),
+                ("EX-21", "ex21.htm", PLAIN),
+            ],
+        ));
+        assert!(
+            message.contains("'main.htm' (EX-13), 'EX99.HTM' (EX-99.1), and"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn exhibits_without_inline_markup_do_not_matter() {
+        let mention = INLINE.replace("<ix:header/>", "");
+        let assembly = assemble_submission(&submission(
+            "10-K",
+            &[
+                ("10-K", "main.htm", INLINE),
+                ("EX-21", "ex21.htm", PLAIN),
+                ("EX-31", "ex31.htm", LOOSE),
+                ("EX-99.1", "ex99.htm", &mention),
+                ("JSON", "MetaLinks.json", INLINE),
+            ],
+        ))
+        .expect("assembly");
+        assert_eq!(assembly.primary_member(), "main.htm");
+        assert_eq!(not_validated(&assembly), []);
+    }
+
+    #[test]
+    fn a_filing_fee_exhibit_is_a_warning() {
+        let assembly = assemble_submission(&submission(
+            "8-K",
+            &[
+                ("8-K", "main.htm", INLINE),
+                ("EX-FILING FEES", "ffd.htm", INLINE),
+            ],
+        ))
+        .expect("assembly");
+        let findings = not_validated(&assembly);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0].severity, "warning");
+        assert_eq!(findings[0].member.as_deref(), Some("ffd.htm"));
+    }
+
+    #[test]
+    fn a_submission_without_inline_xbrl_is_unsupported_not_malformed() {
+        let ownership = "<XML>\n<?xml version=\"1.0\"?>\n<ownershipDocument/>\n</XML>";
+        for (form, filename, text) in [
+            ("4", "form4.xml", ownership),
+            ("8-K", "form8k.htm", LOOSE),
+            ("8-K", "form8k.htm", PLAIN),
+            ("8-K", "form8k.txt", "Plain text & nothing else"),
+        ] {
+            let message = unsupported(&submission(form, &[(form, filename, text)]));
+            assert_eq!(message, "the submission contains no inline XBRL");
+        }
+        let (manifest, _) =
+            crate::load_from_submission(&submission("4", &[("4", "form4.xml", ownership)]))
+                .expect("manifest");
+        assert_eq!(
+            manifest.documents[0].content(),
+            Some("<?xml version=\"1.0\"?>\n<ownershipDocument/>")
+        );
+    }
+
+    #[test]
+    fn a_malformed_inline_primary_is_still_malformed() {
+        let broken = INLINE.replace("</html>", "<br></html>");
+        let error = assemble_submission(&submission("10-K", &[("10-K", "main.htm", &broken)]))
+            .expect_err("malformed");
+        assert!(matches!(error, FilingLoadError::Malformed(_)), "{error}");
+    }
 }
