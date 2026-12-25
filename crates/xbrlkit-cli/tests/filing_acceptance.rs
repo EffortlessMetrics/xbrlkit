@@ -531,6 +531,37 @@ fn missing_required_dei_fact_is_reported_as_an_error() {
 }
 
 #[test]
+fn invalid_typed_dimension_value_is_reported_as_an_error() {
+    let manifest = manifest(APPLE);
+    let corpus = StagedCorpus::stage(&manifest);
+
+    // The axis is an xbrli:stringItemType; its us-gaap domain element is a date.
+    let submission = corpus.submission(&manifest);
+    let text = fs::read_to_string(&submission).expect("read submission");
+    let (start, end) = primary_payload_range(&text, &manifest.primary.filename);
+    let value = "<us-gaap:date.domain>2029-09-30<";
+    assert!(text[start..end].contains(value));
+    let payload = text[start..end].replace(value, "<us-gaap:date.domain>not-a-date<");
+    let mutated = format!("{}{}{}", &text[..start], payload, &text[end..]);
+    fs::write(&submission, mutated).expect("write mutated submission");
+
+    let output = run_filing(
+        &corpus,
+        Path::new(&submission_file_name(&manifest.submission.path)),
+        true,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let findings = findings_of(&parse_json(&output)["report"]);
+    assert!(
+        findings.contains(&(
+            "XBRL.DIMENSION.INVALID_TYPED_VALUE".to_string(),
+            "error".to_string()
+        )),
+        "invalid typed value was not reported: {findings:?}"
+    );
+}
+
+#[test]
 fn banned_ix_fraction_is_reported_as_an_error() {
     let manifest = manifest(APPLE);
     let corpus = StagedCorpus::stage(&manifest);

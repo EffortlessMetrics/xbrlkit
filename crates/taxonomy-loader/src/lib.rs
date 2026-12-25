@@ -28,6 +28,7 @@ pub use error::TaxonomyLoaderError;
 pub use xbrlkit_taxonomy_types::DimensionTaxonomy;
 pub use xbrlkit_taxonomy_types::{Dimension, Domain, Hypercube};
 
+use schema::NamespaceRule;
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::ToSocketAddrs;
@@ -495,7 +496,9 @@ pub fn load_taxonomy(entrypoint: &str) -> Result<DimensionTaxonomy, TaxonomyLoad
 #[derive(Debug, Clone)]
 pub struct TaxonomyLoader {
     cache_dir: Option<std::path::PathBuf>,
-    visited: std::cell::RefCell<HashMap<String, String>>,
+    /// Path to the `targetNamespace` of each schema and the target namespaces it
+    /// was read under. A schema without one has that of each including schema.
+    visited: std::cell::RefCell<HashMap<String, (String, HashSet<String>)>>,
     cache_hits: std::cell::RefCell<HashSet<String>>,
     loaded_schemas: std::cell::RefCell<HashSet<String>>,
     offline_contents: Option<HashMap<String, String>>,
@@ -503,10 +506,10 @@ pub struct TaxonomyLoader {
     /// Runtime network policy: when true, URL fetches fail instead of
     /// opening a socket (cache and offline content still resolve).
     offline: bool,
-    /// Schema element `id` (or `name`) to canonical expanded-name key, built
-    /// while parsing schemas so linkbase locators resolve fragments by schema
-    /// element identity rather than document prefixes.
-    element_index: std::cell::RefCell<HashMap<String, String>>,
+    /// Declarations by document and element `id`, built while parsing schemas so
+    /// linkbase locators resolve by schema element identity rather than document
+    /// prefixes.
+    schema_index: std::cell::RefCell<schema::SchemaIndex>,
     /// Location to hexadecimal SHA-256 of each document of the last load.
     document_digests: std::cell::RefCell<BTreeMap<String, String>>,
 }
@@ -529,7 +532,7 @@ impl TaxonomyLoader {
             offline_contents: None,
             http_transport: None,
             offline: false,
-            element_index: std::cell::RefCell::new(HashMap::new()),
+            schema_index: std::cell::RefCell::default(),
             document_digests: std::cell::RefCell::default(),
         }
     }
@@ -569,7 +572,7 @@ impl TaxonomyLoader {
             offline_contents,
             http_transport,
             offline: false,
-            element_index: std::cell::RefCell::new(HashMap::new()),
+            schema_index: std::cell::RefCell::default(),
             document_digests: std::cell::RefCell::default(),
         }
     }
@@ -677,23 +680,34 @@ impl TaxonomyLoader {
     ///
     /// Returns an error if the taxonomy cannot be loaded or parsed.
     pub fn load(&self, entrypoint: &str) -> Result<DimensionTaxonomy, TaxonomyLoaderError> {
-        // `visited` and the element index belong to one resolution pass; a
+        // `visited` and the schema index belong to one resolution pass; a
         // loader can be reused for a later load and should resolve the
         // entrypoint and schema identities fresh.
         self.visited.borrow_mut().clear();
-        self.element_index.borrow_mut().clear();
+        *self.schema_index.borrow_mut() = schema::SchemaIndex::default();
         self.document_digests.borrow_mut().clear();
         let mut taxonomy = DimensionTaxonomy::new();
 
         // Discover every schema first, so that arcs are read only once the
-        // element index covers everything a locator can name. The sources are
+        // schema index covers everything a locator can name. The sources are
         // (path, content) pairs, imported taxonomies before the entrypoint.
         let mut definition_sources = Vec::new();
-        self.load_schema_recursive(entrypoint, None, &mut taxonomy, &mut definition_sources)?;
-        let element_index = self.element_index.borrow();
+        self.load_schema_recursive(
+            entrypoint,
+            &NamespaceRule::Any,
+            &mut taxonomy,
+            &mut definition_sources,
+        )?;
+        let schema_index = self.schema_index.borrow();
+        schema_index.set_typed_value_types(&mut taxonomy);
         let mut definition_arcs = linkbase::DefinitionArcs::default();
-        for (_, content) in &definition_sources {
-            linkbase::parse_definition_linkbase(content, &mut definition_arcs, &element_index)?;
+        for (path, content) in &definition_sources {
+            linkbase::parse_definition_linkbase(
+                content,
+                path,
+                &mut definition_arcs,
+                &schema_index,
+            )?;
         }
         definition_arcs.add_to(&mut taxonomy)?;
 
@@ -703,41 +717,43 @@ impl TaxonomyLoader {
     fn load_schema_recursive(
         &self,
         path: &str,
-        namespace: Option<&str>,
+        namespace: &NamespaceRule,
         taxonomy: &mut DimensionTaxonomy,
         definition_sources: &mut Vec<(String, String)>,
     ) -> Result<(), TaxonomyLoaderError> {
-        let check_namespace = |actual: &str| {
-            if let Some(expected) = namespace
-                && actual != expected
-            {
-                return Err(TaxonomyLoaderError::InvalidSchemaRef(format!(
-                    "expected imported namespace {expected:?}, found {actual:?}"
-                )));
-            }
-            Ok(())
-        };
         // Prevent circular imports without skipping the namespace obligation
         // when two import edges reference the same document.
-        if let Some(actual) = self.visited.borrow().get(path) {
-            return check_namespace(actual);
+        if let Some((actual, targets)) = self.visited.borrow().get(path) {
+            let target = namespace.target(actual)?;
+            if *namespace == NamespaceRule::Any || targets.contains(target) {
+                return Ok(());
+            }
         }
 
         let content = self.fetch_content(path)?;
         let actual = schema::target_namespace(&content)?;
-        check_namespace(&actual)?;
-        self.visited.borrow_mut().insert(path.to_string(), actual);
+        let target = namespace.target(&actual)?;
+        self.visited
+            .borrow_mut()
+            .entry(path.to_string())
+            .or_insert_with(|| (actual.clone(), HashSet::new()))
+            .1
+            .insert(target.to_string());
 
-        // Parse schema for dimension elements and record its element ids so
-        // linkbase locators can join declarations by expanded name.
-        let schema_index = schema::parse_schema(&content, taxonomy)?;
-        self.element_index.borrow_mut().extend(schema_index);
+        // Parse schema for dimension elements and record its declarations so
+        // linkbase locators can join them by expanded name.
+        schema::parse_schema(
+            &content,
+            path,
+            target,
+            taxonomy,
+            &mut self.schema_index.borrow_mut(),
+        )?;
 
-        let import_refs = schema::extract_import_refs(&content, path)?;
-        for import_ref in import_refs {
+        for schema_ref in schema::extract_import_refs(&content, path, target)? {
             self.load_schema_recursive(
-                &import_ref.path,
-                import_ref.namespace.as_deref(),
+                &schema_ref.path,
+                &schema_ref.namespace,
                 taxonomy,
                 definition_sources,
             )?;
@@ -786,7 +802,12 @@ impl TaxonomyLoader {
         // back to this linkbase.
         definition_sources.push((path, content));
         for schema_ref in schema_refs {
-            self.load_schema_recursive(&schema_ref, None, taxonomy, definition_sources)?;
+            self.load_schema_recursive(
+                &schema_ref,
+                &NamespaceRule::Any,
+                taxonomy,
+                definition_sources,
+            )?;
         }
         Ok(())
     }
@@ -1066,7 +1087,7 @@ mod tests {
             offline_contents: None,
             http_transport: Some(transport),
             offline: false,
-            element_index: std::cell::RefCell::new(HashMap::new()),
+            schema_index: std::cell::RefCell::default(),
             document_digests: std::cell::RefCell::default(),
         }
     }

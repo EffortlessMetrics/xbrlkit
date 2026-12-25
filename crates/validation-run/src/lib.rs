@@ -432,7 +432,7 @@ pub fn validate_filing(input: &FilingRunInput<'_>) -> ValidationRun {
                 "XBRL.DIMENSION.UNVERIFIED",
                 "info",
                 format!(
-                    "{} dimension(s) could not be verified because the resolved taxonomy does not define their domain: {}",
+                    "{} dimension(s) could not be verified because the resolved taxonomy does not define their domain, or their value type is not supported: {}",
                     unverified.len(),
                     unverified.into_iter().collect::<Vec<_>>().join(", ")
                 ),
@@ -485,7 +485,8 @@ pub fn validate_filing(input: &FilingRunInput<'_>) -> ValidationRun {
 ///
 /// `XBRL.DIMENSION.UNKNOWN` and `XBRL.DIMENSION.NO_DOMAIN` mean the resolved
 /// taxonomy cannot decide the pair, not that the filing is wrong: the loader
-/// only sees the linkbases it could resolve. They are collapsed into one
+/// only sees the linkbases it could resolve. `TYPED_VALUE_NOT_CHECKED` means the
+/// engine cannot check the value type. They are collapsed into one
 /// explicit "unverified" informational finding instead of being reported as
 /// filing errors or silently dropped.
 fn partition_dimension_findings(
@@ -495,7 +496,9 @@ fn partition_dimension_findings(
     let mut unverified = BTreeSet::new();
     for finding in findings {
         match finding.rule_id.as_str() {
-            "XBRL.DIMENSION.UNKNOWN" | "XBRL.DIMENSION.NO_DOMAIN" => {
+            "XBRL.DIMENSION.UNKNOWN"
+            | "XBRL.DIMENSION.NO_DOMAIN"
+            | "XBRL.DIMENSION.TYPED_VALUE_NOT_CHECKED" => {
                 if let Some(dimension) = finding.member {
                     unverified.insert(dimension);
                 }
@@ -557,6 +560,63 @@ mod tests {
             .map(|finding| finding.rule_id)
             .filter(|rule| rule.starts_with("SEC."))
             .collect()
+    }
+
+    #[test]
+    fn typed_values_are_checked_against_the_domain_element_of_a_loaded_taxonomy() {
+        let findings = |domain_type: &str, value: &str| {
+            let dir = tempfile::tempdir().expect("temp dir");
+            let path = dir.path().join("t.xsd");
+            let schema = format!(
+                r##"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:t"
+                    xmlns:xbrldt="http://xbrl.org/2005/xbrldt"
+                    xmlns:xbrli="http://www.xbrl.org/2003/instance">
+                <xs:element name="Axis" substitutionGroup="xbrldt:dimensionItem"
+                    type="xbrli:stringItemType" xbrldt:typedDomainRef="#domain"/>
+                <xs:element name="Domain" id="domain" type="{domain_type}"/></xs:schema>"##
+            );
+            std::fs::write(&path, schema).expect("write schema");
+            let taxonomy = taxonomy_loader::TaxonomyLoader::offline()
+                .load(&path.to_string_lossy())
+                .expect("load");
+            let html = format!(
+                r#"<html xmlns:ix="http://www.xbrl.org/2013/inlineXBRL" xmlns:t="urn:t"
+                    xmlns:x="http://www.xbrl.org/2003/instance"
+                    xmlns:d="http://xbrl.org/2006/xbrldi">
+                <ix:header><ix:resources><x:context id="c"><x:entity>
+                    <x:identifier scheme="s">1</x:identifier><x:segment>
+                    <d:typedMember dimension="t:Axis"><t:Domain>{value}</t:Domain></d:typedMember>
+                    </x:segment></x:entity>
+                    <x:period><x:instant>2024-12-31</x:instant></x:period></x:context>
+                </ix:resources></ix:header>
+                <ix:nonNumeric name="t:Fact" contextRef="c">text</ix:nonNumeric></html>"#
+            );
+            let document = parse_inline_document(&html, "member.htm").expect("parse");
+            let report = document.to_report();
+            validate_filing(&FilingRunInput::new(
+                &report,
+                &document.contexts,
+                &document.units,
+                &taxonomy,
+                &ProfilePack::default(),
+                &[&document],
+            ))
+            .report
+            .findings
+            .into_iter()
+            .filter(|finding| finding.rule_id.starts_with("XBRL.DIMENSION."))
+            .collect::<Vec<_>>()
+        };
+
+        assert_eq!(findings("xs:date", "2024-12-31"), []);
+        let invalid = findings("xs:date", "not-a-date");
+        assert_eq!(invalid.len(), 1, "{invalid:?}");
+        assert_eq!(invalid[0].rule_id, "XBRL.DIMENSION.INVALID_TYPED_VALUE");
+        assert_eq!(invalid[0].severity, "error");
+        let unchecked = findings("xs:QName", "t:Fact");
+        assert_eq!(unchecked.len(), 1, "{unchecked:?}");
+        assert_eq!(unchecked[0].rule_id, "XBRL.DIMENSION.UNVERIFIED");
+        assert!(unchecked[0].message.contains("{urn:t}Axis"));
     }
 
     #[test]

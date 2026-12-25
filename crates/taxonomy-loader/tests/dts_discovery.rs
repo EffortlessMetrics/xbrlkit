@@ -1,7 +1,7 @@
 //! Which documents the loader follows to find definition relationships, and
 //! how it joins the relationships it finds.
 
-use xbrlkit_taxonomy_loader::{DimensionTaxonomy, TaxonomyLoader, TaxonomyLoaderError};
+use xbrlkit_taxonomy_loader::{Dimension, DimensionTaxonomy, TaxonomyLoader, TaxonomyLoaderError};
 
 /// Schema declaring `Table`, `Axis`, `OtherAxis`, `Domain`, `OtherDomain` and
 /// the members, with `appinfo` in its annotation.
@@ -553,4 +553,171 @@ fn the_dts_digest_follows_the_content_of_every_document() {
     assert_eq!(digest(&entry, &empty), original, "directory must not count");
     assert_ne!(digest(&entry, &format!("{empty} ")), original);
     assert_ne!(digest(&format!("{entry} "), &empty), original);
+}
+
+/// A schema with this target namespace, or none if it is empty. `t` is bound to
+/// `urn:t`.
+fn plain_schema(namespace: &str, body: &str) -> String {
+    let target = if namespace.is_empty() {
+        String::new()
+    } else {
+        format!(r#"targetNamespace="{namespace}""#)
+    };
+    format!(
+        r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    xmlns:xbrldt="http://xbrl.org/2005/xbrldt" xmlns:t="urn:t"
+    xmlns:link="http://www.xbrl.org/2003/linkbase"
+    xmlns:xlink="http://www.w3.org/1999/xlink" {target}>{body}</xs:schema>"#
+    )
+}
+
+#[test]
+fn typed_dimensions_take_the_type_of_their_domain_element() {
+    let axes = [
+        ("Date", "types.xsd#d_date"),
+        ("Alias", "types.xsd#d_alias"),
+        ("Anonymous", "types.xsd#d_anonymous"),
+        ("Faceted", "types.xsd#d_faceted"),
+        ("Complex", "types.xsd#d_complex"),
+        ("Local", "#t_local"),
+        ("Dangling", "types.xsd#d_missing"),
+    ]
+    .map(|(name, domain)| {
+        format!(
+            r#"<xs:element name="{name}" substitutionGroup="xbrldt:dimensionItem"
+                xmlns:xbrli="http://www.xbrl.org/2003/instance" type="xbrli:stringItemType"
+                xbrldt:typedDomainRef="{domain}"/>"#
+        )
+    })
+    .concat();
+    let entry = plain_schema(
+        "urn:t",
+        &format!(
+            r#"<xs:import namespace="urn:d" schemaLocation="types.xsd"/>{axes}
+            <xs:element name="local" id="t_local" type="xs:positiveInteger"/>"#
+        ),
+    );
+    // XSD is the default namespace here, as in us-types.
+    let types = r#"<schema xmlns="http://www.w3.org/2001/XMLSchema" xmlns:d="urn:d"
+            targetNamespace="urn:d">
+        <element name="date" id="d_date" type="date"/>
+        <element name="alias" id="d_alias" type="d:alias"/>
+        <element name="anonymous" id="d_anonymous">
+            <simpleType><restriction base="d:alias"/></simpleType></element>
+        <element name="faceted" id="d_faceted" type="d:faceted"/>
+        <element name="complex" id="d_complex" type="d:complex"/>
+        <simpleType name="alias"><annotation/><restriction><simpleType>
+            <restriction base="dateTime"/></simpleType></restriction></simpleType>
+        <simpleType name="faceted"><restriction base="token">
+            <maxLength value="5"/></restriction></simpleType>
+        <complexType name="complex"/>
+    </schema>"#;
+    let taxonomy = load(&[("entry.xsd", &entry), ("types.xsd", types)]).expect("load");
+    let value_type = |axis: &str| match &taxonomy.dimensions[&format!("{{urn:t}}{axis}")] {
+        Dimension::Typed { value_type, .. } => value_type.clone(),
+        explicit @ Dimension::Explicit { .. } => panic!("{explicit:?}"),
+    };
+
+    assert_eq!(value_type("Date"), "xs:date");
+    assert_eq!(value_type("Alias"), "xs:dateTime");
+    assert_eq!(value_type("Anonymous"), "xs:dateTime");
+    assert_eq!(value_type("Local"), "xs:positiveInteger");
+    // Not the type of a supported check, so consumers report them as unchecked.
+    assert_eq!(value_type("Faceted"), "{urn:d}faceted");
+    assert_eq!(value_type("Complex"), "{urn:d}complex");
+    assert_eq!(value_type("Dangling"), "types.xsd#d_missing");
+}
+
+#[test]
+fn locators_find_ids_in_the_schema_they_name() {
+    // Both schemas use every id.
+    let entry = schema(&format!(
+        r"{}</xs:appinfo></xs:annotation><xs:import namespace='urn:other'
+            schemaLocation='other.xsd'/><xs:annotation><xs:appinfo>",
+        linkbase_ref("definition", "d.xml")
+    ));
+    let other = schema("").replace("urn:t", "urn:other");
+    let taxonomy = load(&[
+        ("entry.xsd", &entry),
+        ("other.xsd", &other),
+        (
+            "d.xml",
+            &linkbase(&definition_link("a", "entry.xsd", AXIS_ARCS)),
+        ),
+    ])
+    .expect("load");
+
+    assert!(accepts(&taxonomy, "Axis", "Parent"));
+    assert_eq!(
+        taxonomy.dimension_domains.keys().collect::<Vec<_>>(),
+        ["{urn:t}Axis"]
+    );
+}
+
+#[test]
+fn an_included_schema_without_a_namespace_takes_that_of_each_including_schema() {
+    let chameleon = schema("").replace(r#"targetNamespace="urn:t""#, "");
+    let include = r#"<xs:include schemaLocation="chameleon.xsd"/>"#;
+    let reference = format!(
+        "<xs:annotation><xs:appinfo>{}</xs:appinfo></xs:annotation>",
+        linkbase_ref("definition", "d.xml")
+    );
+    let import = r#"<xs:import namespace="urn:u" schemaLocation="u.xsd"/>"#;
+    let entry = plain_schema("urn:t", &[&reference, include, import].concat());
+    let definitions = linkbase(&definition_link("a", "chameleon.xsd", AXIS_ARCS));
+    let taxonomy = load(&[
+        ("entry.xsd", &entry),
+        ("u.xsd", &plain_schema("urn:u", include)),
+        ("chameleon.xsd", &chameleon),
+        ("d.xml", &definitions),
+    ])
+    .expect("load");
+
+    assert!(accepts(&taxonomy, "Axis", "Parent"));
+    for namespace in ["urn:t", "urn:u"] {
+        assert!(
+            taxonomy
+                .dimensions
+                .contains_key(&format!("{{{namespace}}}Axis"))
+        );
+    }
+
+    let error = load(&[
+        ("entry.xsd", &plain_schema("urn:t", include)),
+        ("chameleon.xsd", &plain_schema("urn:other", "")),
+    ])
+    .expect_err("an included schema has the namespace of the including one or none");
+    assert!(
+        matches!(&error, TaxonomyLoaderError::InvalidSchemaRef(message)
+            if message.contains("urn:other")),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_hypercube_declared_after_its_linkbase_keeps_its_dimensions() {
+    // The first import brings the linkbase, the second the declarations.
+    let reference = format!(
+        "<xs:annotation><xs:appinfo>{}</xs:appinfo></xs:annotation>",
+        linkbase_ref("definition", "d.xml")
+    );
+    let imports = r#"<xs:import namespace="urn:first" schemaLocation="first.xsd"/>
+        <xs:import namespace="urn:t" schemaLocation="cubes.xsd"/>"#;
+    let mut arcs = vec![("all", "Parent", "Table")];
+    arcs.extend(AXIS_ARCS);
+    let taxonomy = load(&[
+        ("entry.xsd", &plain_schema("urn:entry", imports)),
+        ("first.xsd", &plain_schema("urn:first", &reference)),
+        ("cubes.xsd", &schema("")),
+        (
+            "d.xml",
+            &linkbase(&definition_link("a", "cubes.xsd", &arcs)),
+        ),
+    ])
+    .expect("load");
+
+    assert_eq!(
+        taxonomy.required_dimensions_for_concept("{urn:t}Parent"),
+        ["{urn:t}Axis"]
+    );
 }

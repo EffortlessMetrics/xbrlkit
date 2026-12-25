@@ -26,7 +26,9 @@ pub enum Dimension {
     Typed {
         /// Dimension `QName`
         qname: String,
-        /// Type of the dimension value (e.g., "xs:date", "xs:string")
+        /// Type of the dimension value: `xs:` and the local name for a built-in
+        /// XSD type (e.g., "xs:date"). Any other text names a type whose values
+        /// cannot be checked, or a domain element whose type is unknown.
         value_type: String,
         /// Whether this dimension is required
         required: bool,

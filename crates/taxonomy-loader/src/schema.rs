@@ -3,121 +3,273 @@
 //! Detects:
 //! - `xbrldt:hypercubeItem` elements → Hypercubes
 //! - `xbrldt:dimensionItem` elements → Dimensions
-//! - `xbrli:domainItemType` type elements → Domain members
+//!
+//! Domain members are found through the definition linkbases.
 
 use crate::error::TaxonomyLoaderError;
 use crate::xml_util;
 use roxmltree::{Document, Node};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use xbrlkit_report_types::ExpandedName;
-use xbrlkit_taxonomy_types::{Dimension, Hypercube};
+use xbrlkit_taxonomy_types::{Dimension, DimensionTaxonomy, Hypercube};
 
-/// Parses an XSD schema file and extracts dimension elements.
+const XSD_NS: &str = "http://www.w3.org/2001/XMLSchema";
+const XBRLDT_NS: &str = "http://xbrl.org/2005/xbrldt";
+
+/// The longest chain of restrictions followed from a simple type to the
+/// built-in type below it.
+const MAX_DERIVATION_STEPS: usize = 64;
+
+/// The declarations of all schemas of one load.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SchemaIndex {
+    /// Document to element `id` (or `name` when no `id` is present) to the
+    /// element. An `id` is unique only within its document.
+    elements: HashMap<String, HashMap<String, DeclaredElement>>,
+    /// Simple type to the type it restricts, if it adds no facet.
+    restrictions: HashMap<String, String>,
+    /// Typed dimension to the document and fragment of its domain element.
+    typed_domains: BTreeMap<String, (String, String)>,
+}
+
+#[derive(Debug, Clone)]
+struct DeclaredElement {
+    /// Canonical expanded-name key.
+    qname: String,
+    /// Expanded-name key of the declared type, or of the type that an anonymous
+    /// one restricts without a facet.
+    value_type: Option<String>,
+}
+
+impl SchemaIndex {
+    /// Returns the expanded name of the element with this `id` (or `name` when
+    /// it has no `id`) in `document`.
+    pub(crate) fn element(&self, document: &str, id: &str) -> Option<&str> {
+        let element = self.elements.get(document)?.get(id)?;
+        Some(&element.qname)
+    }
+
+    /// Gives each typed dimension the type of its domain element, which can be
+    /// declared in a schema that is loaded after the dimension.
+    pub(crate) fn set_typed_value_types(&self, taxonomy: &mut DimensionTaxonomy) {
+        for (dimension, (document, id)) in &self.typed_domains {
+            let declared = self
+                .elements
+                .get(document)
+                .and_then(|elements| elements.get(id))
+                .and_then(|element| element.value_type.as_deref());
+            if let Some(declared) = declared
+                && let Some(Dimension::Typed { value_type, .. }) =
+                    taxonomy.dimensions.get_mut(dimension)
+            {
+                *value_type = self.value_type(declared);
+            }
+        }
+    }
+
+    /// Returns `xs:` and the local name for a built-in type and for one that
+    /// restricts it without a facet, and otherwise the expanded name of the
+    /// declared type.
+    fn value_type(&self, declared: &str) -> String {
+        let mut current = declared;
+        for _ in 0..MAX_DERIVATION_STEPS {
+            if let Some(local) = current
+                .strip_prefix('{')
+                .and_then(|name| name.strip_prefix(XSD_NS))
+                .and_then(|name| name.strip_prefix('}'))
+            {
+                return format!("xs:{local}");
+            }
+            let Some(base) = self.restrictions.get(current) else {
+                break;
+            };
+            current = base;
+        }
+        declared.to_string()
+    }
+}
+
+/// Parses an XSD schema file, adds its dimension elements to `taxonomy` and
+/// records its declarations in `index`.
 ///
-/// Returns an index from each declared element's `id` (or `name` when no `id`
-/// is present) to its canonical expanded-name key, so linkbase locators can
-/// resolve fragments that do not encode `QNames`.
-pub fn parse_schema(
+/// `target_ns` differs from the `targetNamespace` attribute only when a schema
+/// without one is included in another schema.
+pub(crate) fn parse_schema(
     content: &str,
-    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
-) -> Result<HashMap<String, String>, TaxonomyLoaderError> {
+    path: &str,
+    target_ns: &str,
+    taxonomy: &mut DimensionTaxonomy,
+    index: &mut SchemaIndex,
+) -> Result<(), TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
 
     // Extract namespace prefixes
     let ns_map = xml_util::extract_namespaces(&doc);
 
-    // Find the target namespace
-    let target_ns = doc
-        .root_element()
-        .attribute("targetNamespace")
-        .unwrap_or("");
-
-    let mut element_index = HashMap::new();
-
-    // Parse elements
+    index.elements.entry(path.to_string()).or_default();
     for node in doc.root_element().children() {
-        if node.tag_name().name() == "element" {
-            parse_element(node, target_ns, &ns_map, taxonomy, &mut element_index);
+        match node.tag_name().name() {
+            "element" => parse_element(node, path, target_ns, &ns_map, taxonomy, index),
+            "simpleType" => {
+                if let Some(name) = node.attribute("name")
+                    && let Some(base) = restricted_type(node, target_ns)
+                {
+                    index
+                        .restrictions
+                        .insert(expanded_key(target_ns, name), base);
+                }
+            }
+            _ => {}
         }
     }
+    Ok(())
+}
 
-    Ok(element_index)
+/// The canonical key of a name; no namespace gives an unqualified one.
+fn expanded_key(namespace: &str, local: &str) -> String {
+    if namespace.is_empty() {
+        ExpandedName::unqualified(local).key()
+    } else {
+        ExpandedName::new(namespace, local).key()
+    }
+}
+
+/// Resolves a type reference. In a schema without a target namespace an
+/// unqualified reference means the namespace that it is included in.
+fn type_key(reference: &str, node: Node<'_, '_>, target_ns: &str) -> String {
+    let reference = reference.trim();
+    let (prefix, local) = reference
+        .split_once(':')
+        .map_or((None, reference), |(prefix, local)| (Some(prefix), local));
+    match node.lookup_namespace_uri(prefix) {
+        Some(namespace) => expanded_key(namespace, local),
+        None if prefix.is_some() => format!("?{reference}"),
+        None if node
+            .document()
+            .root_element()
+            .has_attribute("targetNamespace") =>
+        {
+            expanded_key("", local)
+        }
+        None => expanded_key(target_ns, local),
+    }
+}
+
+/// Returns the type that a `simpleType` element restricts, or `None` if it adds
+/// a facet, or is a list or union.
+fn restricted_type(simple_type: Node<'_, '_>, target_ns: &str) -> Option<String> {
+    let mut simple_type = simple_type;
+    loop {
+        let restriction = simple_type
+            .children()
+            .find(|child| child.has_tag_name((XSD_NS, "restriction")))?;
+        let mut anonymous_base = None;
+        for child in restriction.children().filter(Node::is_element) {
+            match child.tag_name().name() {
+                "annotation" => {}
+                "simpleType" => anonymous_base = Some(child),
+                _ => return None,
+            }
+        }
+        if let Some(base) = restriction.attribute("base") {
+            return Some(type_key(base, restriction, target_ns));
+        }
+        simple_type = anonymous_base?;
+    }
 }
 
 /// Parses an individual element definition.
 fn parse_element(
     node: Node<'_, '_>,
+    path: &str,
     target_ns: &str,
     ns_map: &HashMap<String, String>,
-    taxonomy: &mut xbrlkit_taxonomy_types::DimensionTaxonomy,
-    element_index: &mut HashMap<String, String>,
+    taxonomy: &mut DimensionTaxonomy,
+    index: &mut SchemaIndex,
 ) {
     let name = node.attribute("name").unwrap_or("");
     let substitution_group = node.attribute("substitutionGroup").unwrap_or("");
-    let type_attr = node.attribute("type").unwrap_or("");
 
     // Skip if no name
     if name.is_empty() {
         return;
     }
 
-    // Canonical identity is targetNamespace + local name, never a document
-    // prefix. An unprefixed schema declaration has no namespace.
-    let qname = if target_ns.is_empty() {
-        ExpandedName::unqualified(name).key()
-    } else {
-        ExpandedName::new(target_ns, name).key()
-    };
+    // Canonical identity is target namespace + local name, never a document
+    // prefix.
+    let qname = expanded_key(target_ns, name);
 
     // Index by schema element id when present, otherwise by local name.
     let element_id = node
         .attribute("id")
         .filter(|id| !id.is_empty())
         .unwrap_or(name);
-    element_index.insert(element_id.to_string(), qname.clone());
+    let element = DeclaredElement {
+        qname: qname.clone(),
+        value_type: match node.attribute("type") {
+            Some(reference) => Some(type_key(reference, node, target_ns)),
+            None => node
+                .children()
+                .find(|child| child.has_tag_name((XSD_NS, "simpleType")))
+                .and_then(|simple_type| restricted_type(simple_type, target_ns)),
+        },
+    };
+    // A schema without a target namespace declares its elements once for each
+    // namespace that includes it, and a locator cannot say which it means. The
+    // first one stays, unless it was read before any schema included it.
+    if let Some(elements) = index.elements.get_mut(path)
+        && elements
+            .get(element_id)
+            .is_none_or(|known| !known.qname.starts_with('{'))
+    {
+        elements.insert(element_id.to_string(), element);
+    }
 
     // Check for hypercubeItem
     if is_hypercube_item(substitution_group, ns_map) {
-        let hypercube = Hypercube {
-            qname: qname.clone(),
-            dimensions: std::collections::BTreeMap::new(),
-            label: None,
-        };
-        taxonomy.add_hypercube(hypercube);
+        taxonomy
+            .hypercubes
+            .entry(qname.clone())
+            .or_insert_with(|| Hypercube::new(&qname));
     }
 
     // Check for dimensionItem
     if is_dimension_item(substitution_group, ns_map) {
-        // `xbrldt:typedDomainRef` marks a typed dimension; its value space is
-        // the declared value type (or `xs:string` when unconstrained).
-        let typed_domain_ref = node
-            .attributes()
-            .find(|attr| attr.name().ends_with("typedDomainRef"))
-            .map(|attr| attr.value().to_string());
-
-        let dimension = if typed_domain_ref.is_some() {
-            Dimension::Typed {
-                qname,
-                value_type: normalize_xsd_type(type_attr),
-                required: false,
-            }
-        } else {
-            Dimension::Explicit {
-                qname,
-                default_domain: None,
-                required: false,
-            }
-        };
+        // `xbrldt:typedDomainRef` marks a typed dimension. It names the element
+        // that holds the values; the type of the dimension itself is only that
+        // of an abstract item.
+        let dimension =
+            if let Some(typed_domain_ref) = node.attribute((XBRLDT_NS, "typedDomainRef")) {
+                if let Some(domain) = resolve_element_ref(path, typed_domain_ref) {
+                    index.typed_domains.insert(qname.clone(), domain);
+                }
+                Dimension::Typed {
+                    qname,
+                    // Stays if the domain element or its type is not found.
+                    value_type: typed_domain_ref.to_string(),
+                    required: false,
+                }
+            } else {
+                Dimension::Explicit {
+                    qname,
+                    default_domain: None,
+                    required: false,
+                }
+            };
         taxonomy.add_dimension(dimension);
     }
+}
 
-    // Check for domainItemType
-    if is_domain_item_type(type_attr, ns_map) {
-        // Domain members are typically discovered via linkbases,
-        // but we can note their existence here
-        // For now, we don't add them directly - they're discovered through
-        // domain-member arcs in definition linkbases
-    }
+/// Resolves a reference to an element into its document and fragment, or `None`
+/// without a fragment. A bare fragment means the document at `base_path`.
+pub(crate) fn resolve_element_ref(base_path: &str, href: &str) -> Option<(String, String)> {
+    let (document, fragment) = href.trim().split_once('#')?;
+    let document = if document.is_empty() {
+        base_path.to_string()
+    } else {
+        xml_util::resolve_path(&xml_util::base_dir_from_path(base_path), document)
+    };
+    Some((document, fragment.to_string()))
 }
 
 /// Checks if substitution group is xbrldt:hypercubeItem.
@@ -130,28 +282,6 @@ fn is_hypercube_item(substitution_group: &str, ns_map: &HashMap<String, String>)
 fn is_dimension_item(substitution_group: &str, ns_map: &HashMap<String, String>) -> bool {
     resolve_qname(substitution_group, ns_map)
         .is_some_and(|(ns, local)| ns.contains("xbrl.org/2005/xbrldt") && local == "dimensionItem")
-}
-
-/// Normalizes a declared XSD type to the `xs:` prefix used in the taxonomy
-/// model, defaulting to `xs:string` when the schema does not constrain it.
-fn normalize_xsd_type(type_attr: &str) -> String {
-    match type_attr.split_once(':') {
-        Some((prefix, local))
-            if prefix.eq_ignore_ascii_case("xsd") || prefix.eq_ignore_ascii_case("xs") =>
-        {
-            format!("xs:{local}")
-        }
-        Some((prefix, local)) => format!("{prefix}:{local}"),
-        None if type_attr.is_empty() => "xs:string".to_string(),
-        None => format!("xs:{type_attr}"),
-    }
-}
-
-/// Checks if type is xbrli:domainItemType.
-fn is_domain_item_type(type_attr: &str, ns_map: &HashMap<String, String>) -> bool {
-    resolve_qname(type_attr, ns_map).is_some_and(|(ns, local)| {
-        ns.contains("xbrl.org/2001/instance") && local == "domainItemType"
-    })
 }
 
 /// Resolves a `QName` to (namespace, `local_name`).
@@ -167,7 +297,7 @@ fn resolve_qname(qname: &str, ns_map: &HashMap<String, String>) -> Option<(Strin
 pub(crate) fn target_namespace(content: &str) -> Result<String, TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
     let root = doc.root_element();
-    if !root.has_tag_name(("http://www.w3.org/2001/XMLSchema", "schema")) {
+    if !root.has_tag_name((XSD_NS, "schema")) {
         return Err(TaxonomyLoaderError::MissingElement(
             "XSD schema root".into(),
         ));
@@ -175,15 +305,50 @@ pub(crate) fn target_namespace(content: &str) -> Result<String, TaxonomyLoaderEr
     Ok(root.attribute("targetNamespace").unwrap_or("").to_string())
 }
 
-pub(crate) struct SchemaRef {
-    pub path: String,
-    pub namespace: Option<String>,
+/// How the target namespace of a schema follows from the way it was reached.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NamespaceRule {
+    /// An entrypoint or locator target: any namespace.
+    Any,
+    /// An import: the namespace it names.
+    Import(String),
+    /// An include: that of the including schema, which a schema without one
+    /// takes over (XML Schema 1.0 part 1, section 4.2.1).
+    Include(String),
 }
 
-/// Extracts schema import/include references from the schema.
+impl NamespaceRule {
+    /// Returns the target namespace of a schema whose `targetNamespace` is
+    /// `actual`.
+    pub(crate) fn target<'a>(&'a self, actual: &'a str) -> Result<&'a str, TaxonomyLoaderError> {
+        match self {
+            Self::Include(including) if actual.is_empty() => Ok(including),
+            Self::Import(expected) | Self::Include(expected) if actual != expected => {
+                let edge = if matches!(self, Self::Import(_)) {
+                    "imported"
+                } else {
+                    "included"
+                };
+                Err(TaxonomyLoaderError::InvalidSchemaRef(format!(
+                    "expected {edge} namespace {expected:?}, found {actual:?}"
+                )))
+            }
+            _ => Ok(actual),
+        }
+    }
+}
+
+pub(crate) struct SchemaRef {
+    pub path: String,
+    pub namespace: NamespaceRule,
+}
+
+/// Extracts the import/include references of a schema with this target
+/// namespace.
 pub(crate) fn extract_import_refs(
     content: &str,
     base_path: &str,
+    target_ns: &str,
 ) -> Result<Vec<SchemaRef>, TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
     let mut refs = Vec::new();
@@ -198,8 +363,11 @@ pub(crate) fn extract_import_refs(
             let resolved = xml_util::resolve_path(&base_dir, schema_location);
             refs.push(SchemaRef {
                 path: resolved,
-                namespace: (tag == "import")
-                    .then(|| node.attribute("namespace").unwrap_or("").to_string()),
+                namespace: if tag == "import" {
+                    NamespaceRule::Import(node.attribute("namespace").unwrap_or("").to_string())
+                } else {
+                    NamespaceRule::Include(target_ns.to_string())
+                },
             });
         }
     }
@@ -210,6 +378,17 @@ pub(crate) fn extract_import_refs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Parses `content` as `test.xsd` under its own target namespace.
+    fn parse(content: &str) -> (DimensionTaxonomy, SchemaIndex) {
+        let target_ns = target_namespace(content).expect("schema root");
+        let mut taxonomy = DimensionTaxonomy::new();
+        let mut index = SchemaIndex::default();
+        parse_schema(content, "test.xsd", &target_ns, &mut taxonomy, &mut index)
+            .expect("schema parse");
+        index.set_typed_value_types(&mut taxonomy);
+        (taxonomy, index)
+    }
 
     const TEST_SCHEMA: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
@@ -243,8 +422,7 @@ mod tests {
 
     #[test]
     fn test_parse_schema_detects_hypercube() {
-        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
-        parse_schema(TEST_SCHEMA, &mut taxonomy).unwrap();
+        let (taxonomy, _) = parse(TEST_SCHEMA);
 
         // Debug output
         // eprintln!("Hypercubes: {:?}", taxonomy.hypercubes.keys().collect::<Vec<_>>());
@@ -259,8 +437,7 @@ mod tests {
 
     #[test]
     fn test_parse_schema_detects_dimension() {
-        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
-        parse_schema(TEST_SCHEMA, &mut taxonomy).unwrap();
+        let (taxonomy, _) = parse(TEST_SCHEMA);
 
         assert!(
             taxonomy
@@ -272,7 +449,8 @@ mod tests {
 
     #[test]
     fn test_extract_import_refs() {
-        let refs = extract_import_refs(TEST_SCHEMA, "test.xsd").unwrap();
+        let refs =
+            extract_import_refs(TEST_SCHEMA, "test.xsd", "http://fasb.org/us-gaap/2024").unwrap();
         assert_eq!(refs.len(), 2);
         assert!(refs.iter().any(|r| r.path.contains("xbrl-instance")));
         assert!(refs.iter().any(|r| r.path.contains("xbrldt-2005")));
@@ -283,8 +461,7 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../fixtures/synthetic/taxonomy/standard-location-01/schema.xsd");
         let content = std::fs::read_to_string(path).expect("fixture schema");
-        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
-        parse_schema(&content, &mut taxonomy).expect("schema parse");
+        let (taxonomy, _) = parse(&content);
 
         match taxonomy
             .dimensions
@@ -324,8 +501,7 @@ mod tests {
   <xsd:element name="Axis" id="tns_Axis"
                substitutionGroup="xbrldt:dimensionItem" type="xsd:string"/>
 </xsd:schema>"#;
-        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
-        let index = parse_schema(schema, &mut taxonomy).expect("schema parse");
+        let (taxonomy, index) = parse(schema);
         assert!(
             taxonomy
                 .dimensions
@@ -342,7 +518,7 @@ mod tests {
             "empty-prefix identity must not be produced"
         );
         assert_eq!(
-            index.get("tns_Axis").map(String::as_str),
+            index.element("test.xsd", "tns_Axis"),
             Some("{http://example.com/tns}Axis")
         );
     }
@@ -356,10 +532,9 @@ mod tests {
   <xsd:element name="Axis"
                substitutionGroup="xbrldt:dimensionItem" type="xsd:string"/>
 </xsd:schema>"#;
-        let mut taxonomy = xbrlkit_taxonomy_types::DimensionTaxonomy::new();
-        let index = parse_schema(schema, &mut taxonomy).expect("schema parse");
+        let (_, index) = parse(schema);
         assert_eq!(
-            index.get("Axis").map(String::as_str),
+            index.element("test.xsd", "Axis"),
             Some("{http://example.com/noid}Axis")
         );
     }

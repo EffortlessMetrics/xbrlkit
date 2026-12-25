@@ -6,6 +6,7 @@
 //! expanded-name keys (`{namespace}local`) when validation receives canonical
 //! context and taxonomy identities.
 
+use xbrlkit_contexts::DimensionMember;
 use xbrlkit_report_types::ValidationFinding;
 
 pub(super) fn missing_context(context_ref: &str, concept: &str) -> ValidationFinding {
@@ -78,4 +79,20 @@ pub(super) fn no_domain(dimension: &str, member: &str) -> ValidationFinding {
         member,
         format!("Dimension {dimension} has no domain defined"),
     )
+}
+
+/// The value type of a typed dimension is not one that the engine can check.
+pub(super) fn typed_value_not_checked(
+    dim_member: &DimensionMember,
+    value_type: &str,
+) -> ValidationFinding {
+    ValidationFinding::new(
+        "XBRL.DIMENSION.TYPED_VALUE_NOT_CHECKED",
+        "info",
+        format!(
+            "Value of dimension {} was not checked against its type {value_type}",
+            dim_member.dimension
+        ),
+    )
+    .with_member(&dim_member.dimension)
 }

@@ -444,17 +444,95 @@ fn test_validate_typed_empty_value() {
 }
 
 #[test]
-fn test_validate_typed_unknown_type() {
-    // Unknown types should pass validation (extensibility)
-    let taxonomy = create_test_typed_taxonomy("custom:CustomType");
+fn unsupported_typed_value_types_are_disclosed() {
+    let taxonomy = create_test_typed_taxonomy("{http://example.com/custom}CustomType");
     let context = create_test_context_with_typed_dim("ctx-1", "any value");
 
-    let result = validate_context_dimensions(&context, &us_gaap("Revenue"), &taxonomy);
+    let findings = validate_context_dimensions(&context, &us_gaap("Revenue"), &taxonomy).findings;
 
-    assert!(
-        result.findings.is_empty(),
-        "Expected no findings for unknown type (extensibility)"
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(
+        findings[0].rule_id,
+        "XBRL.DIMENSION.TYPED_VALUE_NOT_CHECKED"
     );
+    assert_eq!(findings[0].severity, "info");
+    assert_eq!(findings[0].member, Some(dim("TypedAxis")));
+}
+
+#[test]
+fn typed_values_follow_the_lexical_rules_of_their_type() {
+    for (value_type, valid, invalid) in [
+        (
+            "xs:decimal",
+            &["5.", ".5", "-1.25", "+3", "1000000000000000000000000000.1"][..],
+            &["1e3", "1.2.3", "--1", "1-2", ".", "-", "INF"][..],
+        ),
+        (
+            "xs:integer",
+            &["-42", "+7", "123456789012345678901234567890123456789012345"],
+            &["1.0", "+", "--1", "1 2"],
+        ),
+        ("xs:positiveInteger", &["1", "007"], &["0", "-1", "1.5"]),
+        ("xs:nonNegativeInteger", &["0", "-0"], &["-1"]),
+        (
+            "xs:unsignedByte",
+            &["255"],
+            &["256", "99999999999999999999999999999999999999999"],
+        ),
+        (
+            "xs:date",
+            &[
+                "2024-02-29",
+                "2024-03-15Z",
+                "2024-03-15-05:00",
+                "12024-02-29",
+            ],
+            &[
+                "2023-02-29",
+                "2024-3-15",
+                "2024-03-15+15:00",
+                "2024-03-15T00:00:00",
+                "é-05:00",
+            ],
+        ),
+        (
+            "xs:dateTime",
+            &[
+                "2024-03-15T10:30:00",
+                "2024-03-15T10:30:00.5Z",
+                "2024-03-15T24:00:00-05:00",
+            ],
+            &[
+                "2024-03-15",
+                "2024-03-15T",
+                "2024-03-15Tnoon",
+                "2024-03-15T25:00:00",
+                "2024-03-15T24:00:01",
+            ],
+        ),
+        ("xs:anyURI", &["urn:isbn:1", "report.htm", "mailto:a"], &[]),
+        ("xs:token", &["anything"], &[]),
+    ] {
+        let taxonomy = create_test_typed_taxonomy(value_type);
+        let rules = |value| {
+            let context = create_test_context_with_typed_dim("ctx-1", value);
+            validate_context_dimensions(&context, &us_gaap("Revenue"), &taxonomy)
+                .findings
+                .into_iter()
+                .map(|finding| finding.rule_id)
+                .collect::<Vec<_>>()
+        };
+        for value in valid {
+            assert!(rules(value).is_empty(), "{value_type} accepts {value}");
+        }
+        for value in invalid {
+            assert_eq!(
+                rules(value),
+                ["XBRL.DIMENSION.INVALID_TYPED_VALUE"],
+                "{value_type} rejects {value}"
+            );
+        }
+    }
 }
 
 #[test]
