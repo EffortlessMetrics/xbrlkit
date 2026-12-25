@@ -6,6 +6,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use xbrlkit_taxonomy_types::NamespaceMapping;
 
+mod packaged;
+
+pub use packaged::load_packaged_profile;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct InlineRules {
     #[serde(default)]
@@ -31,6 +35,11 @@ pub struct RequiredFactsFile {
     pub required_fact_forms: BTreeMap<String, Vec<String>>,
 }
 
+/// A versioned set of filing rules.
+///
+/// Load one with [`load_packaged_profile`], [`load_profile_from_workspace`] or
+/// [`load_profile_from_strs`]. The `Default` value has no rules: validating
+/// with it does not check required facts, inline restrictions or taxonomy years.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct ProfilePack {
     pub id: String,
@@ -121,8 +130,8 @@ pub struct UnitRules {
 }
 
 /// The five profile-pack documents, as strings. Filesystem loading reads
-/// them from `<root>/profiles/<id>/`; packaged environments (installed CLI)
-/// supply them via `include_str!` instead.
+/// them from `<root>/profiles/<id>/`; [`load_packaged_profile`] supplies them
+/// via `include_str!` instead.
 pub struct ProfileFiles<'a> {
     pub profile_yaml: &'a str,
     pub inline_rules_yaml: &'a str,

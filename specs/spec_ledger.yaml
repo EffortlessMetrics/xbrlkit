@@ -301,10 +301,10 @@ stories:
                 tag: "@AC-XK-STREAM-004"
                 file: "specs/features/performance/streaming_parser.feature"
       - id: REQ-XK-EXPORT
-        title: Emit canonical OIM JSON export with provenance
+        title: Export the canonical report as JSON
         acceptance_criteria:
           - id: AC-XK-EXPORT-001
-            title: Emit canonical JSON export with provenance
+            title: Export the canonical report as JSON with a receipt
             tests:
               - type: bdd
                 tag: "@AC-XK-EXPORT-001"
