@@ -46,6 +46,8 @@ enum Command {
         profile: String,
         #[arg(long)]
         json: bool,
+        /// Members to validate together. Each is reported by its file name, or
+        /// by its path as given when several members share that file name.
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
@@ -127,15 +129,8 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
         } => {
             let profile = load_profile(&profile, profile_root)?;
             let mut owned = Vec::<(String, String)>::new();
-            for path in files {
-                let html = xbrlkit_cli::corpus::read_to_string(&path)?;
-                let name =
-                    if let Some(file_name) = path.file_name().and_then(|value| value.to_str()) {
-                        file_name.to_string()
-                    } else {
-                        path.to_string_lossy().into_owned()
-                    };
-                owned.push((name, html));
+            for (path, name) in files.iter().zip(member_names(&files)) {
+                owned.push((name, xbrlkit_cli::corpus::read_to_string(path)?));
             }
             let members = owned
                 .iter()
@@ -310,6 +305,27 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
         }
     };
     Ok(exit_code)
+}
+
+/// Report names of the members: the file name, or the path as given when another
+/// member has the same file name, so every fact and finding stays attributable.
+fn member_names(files: &[PathBuf]) -> Vec<String> {
+    let shares_file_name = |path: &Path| {
+        files
+            .iter()
+            .filter(|other| other.file_name() == path.file_name())
+            .count()
+            > 1
+    };
+    files
+        .iter()
+        .map(
+            |path| match path.file_name().and_then(|value| value.to_str()) {
+                Some(file_name) if !shares_file_name(path) => file_name.to_string(),
+                _ => path.to_string_lossy().into_owned(),
+            },
+        )
+        .collect()
 }
 
 /// Whether the document has any element from the XBRL instance namespace or an

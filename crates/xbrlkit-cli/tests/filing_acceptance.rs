@@ -61,6 +61,8 @@ struct Expected {
 struct ExpectedFinding {
     rule: String,
     severity: String,
+    /// Exact message, pinned where the message carries the finding's scope.
+    message: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -421,6 +423,12 @@ fn assert_verdict(json: &serde_json::Value, manifest: &Manifest) {
         .map(|finding| (finding.rule.clone(), finding.severity.clone()))
         .collect();
     assert_eq!(findings_of(&json["report"]), expected);
+    let findings = json["report"]["findings"].as_array().expect("findings");
+    for (finding, expected) in findings.iter().zip(&manifest.expected.findings) {
+        if let Some(message) = &expected.message {
+            assert_eq!(finding["message"].as_str(), Some(message.as_str()));
+        }
+    }
     assert_eq!(
         json["receipt"]["result"].as_str(),
         Some(manifest.expected.receipt_result.as_str())

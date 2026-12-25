@@ -189,23 +189,109 @@ fn unresolved_taxonomy_findings_name_submission_documents_only() {
 
     let first = cli(&args);
     assert_eq!(first.status.code(), Some(1), "{}", stderr(&first));
-    let json: serde_json::Value = serde_json::from_slice(&first.stdout).expect("JSON output");
-    let messages: Vec<&str> = json["report"]["findings"]
-        .as_array()
-        .expect("findings")
-        .iter()
-        .filter(|finding| finding["rule_id"] == "XBRL.TAXONOMY.UNRESOLVED")
-        .filter_map(|finding| finding["message"].as_str())
-        .collect();
-    let [message] = messages[..] else {
-        panic!("expected one taxonomy finding: {messages:?}");
-    };
+    let message = taxonomy_error(&first);
     assert!(
         message.contains("io error reading absent.xsd:"),
         "{message}"
     );
     assert!(!message.contains("xbrlkit-taxonomy-"), "{message}");
     assert_eq!(first.stdout, cli(&args).stdout, "output is not repeatable");
+}
+
+/// The message of the only taxonomy finding, which must fail the receipt.
+fn taxonomy_error(output: &Output) -> String {
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(output));
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON output");
+    assert_eq!(json["receipt"]["result"], "error");
+    let findings: Vec<&serde_json::Value> = json["report"]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|finding| finding["rule_id"] == "XBRL.TAXONOMY.UNRESOLVED")
+        .collect();
+    let [finding] = findings[..] else {
+        panic!("expected one taxonomy finding: {findings:?}");
+    };
+    assert_eq!(finding["severity"], "error");
+    finding["message"].as_str().expect("message").to_string()
+}
+
+#[test]
+fn validate_filing_without_a_taxonomy_cache_is_an_error() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let filing = write(&dir, "filing.txt", submission(""));
+    let message = taxonomy_error(&cli(&["validate-filing", &filing, "--json"]));
+    assert!(message.contains("--taxonomy-cache"), "{message}");
+}
+
+#[test]
+fn taxonomy_document_names_cannot_leave_the_staging_directory() {
+    for name in [
+        "../escaped.xsd",
+        "..\\escaped.xsd",
+        "sub/escaped.xsd",
+        "C:escaped.xsd",
+        ".escaped.xsd",
+    ] {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let filing = write(
+            &dir,
+            "filing.txt",
+            submission("").replace("example.xsd", name),
+        );
+        // Staging happens in a subdirectory of `temp`, so `..` would land in it.
+        let temp = dir.path().join("temp");
+        fs::create_dir(&temp).expect("create temp");
+        let output = Command::new(env!("CARGO_BIN_EXE_xbrlkit-cli"))
+            .args(["validate-filing", &filing, "--json", "--taxonomy-cache"])
+            .arg(dir.path())
+            .current_dir(&temp)
+            .envs([("TMP", &temp), ("TEMP", &temp), ("TMPDIR", &temp)])
+            .output()
+            .expect("running xbrlkit-cli");
+
+        let message = taxonomy_error(&output);
+        assert!(
+            message.contains("Unsupported taxonomy document name"),
+            "{name}: {message}"
+        );
+        let left: Vec<_> = fs::read_dir(&temp).expect("read temp").collect();
+        assert!(left.is_empty(), "{name} left {left:?}");
+    }
+}
+
+#[test]
+fn members_sharing_a_file_name_are_reported_by_path() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    for sub in ["a", "b"] {
+        fs::create_dir(dir.path().join(sub)).expect("create directory");
+    }
+    let fraction = fs::read(fixture("sec/inline/ix-fraction-01/member-a.html")).expect("fixture");
+    let first = write(&dir, "a/member.html", &fraction);
+    let second = write(&dir, "b/member.html", &fraction);
+    let unique = write(&dir, "b/unique.html", &fraction);
+
+    let output = cli(&[
+        "validate-fixture",
+        "--profile",
+        PROFILE,
+        "--json",
+        &first,
+        &second,
+        &unique,
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON output");
+    let expected = [first.as_str(), second.as_str(), "unique.html"];
+    assert_eq!(json["members"], serde_json::json!(expected));
+    let banned: Vec<&str> = json["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|finding| finding["rule_id"] == "SEC.INLINE.NO_IX_FRACTION")
+        .filter_map(|finding| finding["member"].as_str())
+        .collect();
+    assert_eq!(banned, expected);
 }
 
 #[test]
