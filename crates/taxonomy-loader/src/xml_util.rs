@@ -136,8 +136,13 @@ pub(crate) fn resolve_path(base_dir: &str, reference: &str) -> String {
     }
     // Unix follows symlinks before processing the following parent
     // component. Don't collapse it away before asking the filesystem.
-    #[cfg(unix)]
-    if !is_network_path(&joined) && joined.split('/').any(|part| part == "..") {
+    // Entrypoints already have an absolute base. A relative base must
+    // remain relative and independent of the caller's current directory.
+    if cfg!(unix)
+        && joined.starts_with('/')
+        && !is_network_path(&joined)
+        && joined.split('/').any(|part| part == "..")
+    {
         let path = std::path::Path::new(&joined);
         if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
             && let Ok(canonical) = parent.canonicalize()
