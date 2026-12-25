@@ -55,10 +55,39 @@ const INLINE_NAMESPACES: [&str; 2] = [
     "http://www.xbrl.org/2008/inlineXBRL",
 ];
 
-fn mentions_inline_namespace(source: &str) -> bool {
-    INLINE_NAMESPACES
-        .iter()
-        .any(|namespace| source.contains(namespace))
+/// Whether the text has a start tag that belongs to an inline namespace.
+///
+/// This reads the text rather than a parsed document, so it also works for
+/// HTML that is not well-formed XML. Naming the namespace is not enough: a
+/// document may only mention it, or declare a prefix that it never uses.
+fn has_inline_start_tag(source: &str) -> bool {
+    INLINE_NAMESPACES.iter().any(|namespace| {
+        source.match_indices(namespace).any(|(start, _)| {
+            let after = &source[start + namespace.len()..];
+            let Some(before) = ['"', '\'']
+                .into_iter()
+                .find_map(|quote| {
+                    after.strip_prefix(quote)?;
+                    source[..start].strip_suffix(quote)
+                })
+                .and_then(|before| before.trim_end().strip_suffix('='))
+            else {
+                return false;
+            };
+            let attribute = before
+                .trim_end()
+                .rsplit(|c: char| c.is_whitespace() || matches!(c, '"' | '\''))
+                .next();
+            match attribute.and_then(|name| name.strip_prefix("xmlns")) {
+                // A default namespace applies to the element that declares it.
+                Some("") => true,
+                Some(prefix) => prefix
+                    .strip_prefix(':')
+                    .is_some_and(|prefix| source.contains(&format!("<{prefix}:"))),
+                None => false,
+            }
+        })
+    })
 }
 
 fn has_inline_markup(inline: &InlineDocument) -> bool {
@@ -70,7 +99,7 @@ fn has_inline_markup(inline: &InlineDocument) -> bool {
 
 /// Whether an HTML document other than the primary one is inline XBRL.
 ///
-/// One that names an inline namespace but cannot be parsed counts, so it is
+/// One that has an inline start tag but cannot be parsed counts, so it is
 /// reported rather than ignored.
 fn is_inline_member(document: &Document) -> bool {
     let is_html = document
@@ -83,7 +112,7 @@ fn is_inline_member(document: &Document) -> bool {
         });
     is_html
         && document.content().is_some_and(|source| {
-            mentions_inline_namespace(source)
+            has_inline_start_tag(source)
                 && parse_inline_document(source, &document.filename)
                     .map_or(true, |inline| has_inline_markup(&inline))
         })
@@ -126,7 +155,7 @@ pub fn assemble_submission(input: &str) -> Result<SubmissionAssembly, FilingLoad
     let inline = match parse_inline_document(source, filename) {
         Ok(inline) => has_inline_markup(&inline).then_some(inline),
         // Ordinary HTML and plain text need not be well-formed XML.
-        Err(InlineParseError::Xml(_)) if !mentions_inline_namespace(source) => None,
+        Err(InlineParseError::Xml(_)) if !has_inline_start_tag(source) => None,
         Err(InlineParseError::Xml(message)) => {
             return Err(FilingLoadError::Malformed(format!(
                 "primary document '{filename}': {message}"
@@ -192,6 +221,13 @@ mod tests {
     /// Accepted by EDGAR as HTML, but not well-formed XML.
     const LOOSE: &str = "<HTML><BODY>One&nbsp;two<BR></BODY></HTML>";
 
+    /// Not well-formed XML either, and with no inline XBRL although they name
+    /// its namespace.
+    const LOOSE_MENTIONS: [&str; 2] = [
+        "<html xmlns:ix=\"http://www.xbrl.org/2013/inlineXBRL\"><body>x&nbsp;y<br></body></html>",
+        "<HTML><BODY>We file in http://www.xbrl.org/2013/inlineXBRL format<BR></BODY></HTML>",
+    ];
+
     /// Builds a submission from (type, filename, payload) documents.
     fn submission(form: &str, documents: &[(&str, &str, &str)]) -> String {
         use std::fmt::Write as _;
@@ -224,7 +260,7 @@ mod tests {
 
     #[test]
     fn inline_xbrl_only_in_an_exhibit_is_unsupported_and_names_it() {
-        for cover in [PLAIN, LOOSE] {
+        for cover in [PLAIN, LOOSE, LOOSE_MENTIONS[0], LOOSE_MENTIONS[1]] {
             let message = unsupported(&submission(
                 "6-K",
                 &[("6-K", "cover.htm", cover), ("EX-99.1", "ex99.htm", INLINE)],
@@ -258,6 +294,20 @@ mod tests {
     }
 
     #[test]
+    fn unparsable_inline_exhibits_are_found_however_they_bind_the_namespace() {
+        for text in [
+            "<html xmlns:i = 'http://www.xbrl.org/2008/inlineXBRL'><i:header/><br></html>",
+            "<html><br><header xmlns=\"http://www.xbrl.org/2013/inlineXBRL\"/></html>",
+        ] {
+            let message = unsupported(&submission(
+                "10-K",
+                &[("10-K", "main.htm", INLINE), ("EX-13", "ex13.htm", text)],
+            ));
+            assert!(message.contains("'ex13.htm' (EX-13)"), "{message}");
+        }
+    }
+
+    #[test]
     fn exhibits_without_inline_markup_do_not_matter() {
         let mention = INLINE.replace("<ix:header/>", "");
         let assembly = assemble_submission(&submission(
@@ -267,6 +317,8 @@ mod tests {
                 ("EX-21", "ex21.htm", PLAIN),
                 ("EX-31", "ex31.htm", LOOSE),
                 ("EX-99.1", "ex99.htm", &mention),
+                ("EX-99.2", "ex99-2.htm", LOOSE_MENTIONS[0]),
+                ("EX-99.3", "ex99-3.htm", LOOSE_MENTIONS[1]),
                 ("JSON", "MetaLinks.json", INLINE),
             ],
         ))
@@ -298,6 +350,8 @@ mod tests {
             ("4", "form4.xml", ownership),
             ("8-K", "form8k.htm", LOOSE),
             ("8-K", "form8k.htm", PLAIN),
+            ("8-K", "form8k.htm", LOOSE_MENTIONS[0]),
+            ("8-K", "form8k.htm", LOOSE_MENTIONS[1]),
             ("8-K", "form8k.txt", "Plain text & nothing else"),
         ] {
             let message = unsupported(&submission(form, &[(form, filename, text)]));
