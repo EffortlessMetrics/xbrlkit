@@ -2,7 +2,7 @@
 
 use crate::dts::mixed_taxonomy_years;
 use xbrlkit_inline::{InlineDocument, InlineUsageKind, scan_inline_fragments};
-use xbrlkit_profiles::ProfilePack;
+use xbrlkit_profiles::{ProfilePack, base_form};
 use xbrlkit_report_types::ValidationFinding;
 use xbrlkit_report_types::sanitize_rule_id_component;
 
@@ -111,8 +111,44 @@ pub fn validate_required_facts(
     missing_required_facts(facts, required, profile)
 }
 
+/// Validates the required facts that apply to a submission of type `form`.
+///
+/// A profile that does not declare `form` cannot say whether its form-scoped
+/// facts apply. They are not reported as missing, because the filing may be
+/// valid without them; one warning states that they were not checked.
+pub(crate) fn validate_required_facts_for_form(
+    facts: &[xbrlkit_report_types::Fact],
+    form: &str,
+    profile: &ProfilePack,
+) -> Vec<ValidationFinding> {
+    let mut findings = missing_required_facts(facts, profile.required_facts_for(form), profile);
+    if !profile.forms.is_empty()
+        && !profile.forms.contains(&base_form(form))
+        && !profile.required_fact_forms.is_empty()
+    {
+        let unchecked: Vec<&str> = profile
+            .required_fact_forms
+            .keys()
+            .map(String::as_str)
+            .collect();
+        findings.push(
+            ValidationFinding::new(
+                "SEC.REQUIRED_FACTS.FORM_NOT_DECLARED",
+                "warning",
+                format!(
+                    "Profile '{}' does not declare form '{form}'; its form-specific required facts were not checked: {}",
+                    profile.id,
+                    unchecked.join(", ")
+                ),
+            )
+            .with_subject(form),
+        );
+    }
+    findings
+}
+
 /// Reports each name in `required` that no fact satisfies.
-pub(crate) fn missing_required_facts<'a>(
+fn missing_required_facts<'a>(
     facts: &[xbrlkit_report_types::Fact],
     required: impl Iterator<Item = &'a str>,
     profile: &ProfilePack,

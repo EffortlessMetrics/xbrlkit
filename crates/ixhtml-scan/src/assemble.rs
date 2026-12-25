@@ -22,6 +22,11 @@ pub fn assemble(members: &[(&str, &str)]) -> CanonicalReport {
                     )
                 })
                 .map(|fragment| Fact {
+                    // The scanner does not resolve namespaces, so any prefix counts.
+                    nil: fragment.attributes.iter().any(|(name, value)| {
+                        name.rsplit(':').next() == Some("nil")
+                            && matches!(value.trim(), "true" | "1")
+                    }),
                     concept: fragment
                         .fact_name
                         .unwrap_or_else(|| fragment.element_name.clone()),
@@ -39,5 +44,24 @@ pub fn assemble(members: &[(&str, &str)]) -> CanonicalReport {
         members: member_names,
         facts,
         findings: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::assemble;
+
+    #[test]
+    fn scanned_facts_carry_nil() {
+        let html = r#"<ix:nonNumeric name="a" contextRef="c" xsi:nil="true"/>
+            <ix:nonNumeric name="b" contextRef="c" xsi:nil="1"></ix:nonNumeric>
+            <ix:nonNumeric name="c" contextRef="c" xsi:nil="false">text</ix:nonNumeric>
+            <ix:nonNumeric name="d" contextRef="c"></ix:nonNumeric>"#;
+        let facts = assemble(&[("member.htm", html)]).facts;
+        let nil: Vec<_> = facts
+            .iter()
+            .map(|fact| (fact.concept.as_str(), fact.nil))
+            .collect();
+        assert_eq!(nil, [("a", true), ("b", true), ("c", false), ("d", false)]);
     }
 }

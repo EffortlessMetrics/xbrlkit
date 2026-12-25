@@ -66,8 +66,8 @@ impl ProfilePack {
     /// The facts required on a submission of type `form`, in profile order.
     ///
     /// `form` may be an amendment or transition variant. This says nothing
-    /// about whether the pack supports the form at all: callers compare it
-    /// with `forms` themselves.
+    /// about whether the pack supports the form at all: callers compare its
+    /// [`base_form`] with `forms` themselves.
     pub fn required_facts_for(&self, form: &str) -> impl Iterator<Item = &str> {
         let form = base_form(form);
         self.required_facts

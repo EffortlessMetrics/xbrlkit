@@ -15,8 +15,8 @@ pub use dimensional::validate_fact_dimensions;
 use crate::dts::{build_dts, nonstandard_entry_points};
 use crate::duplicate::{DuplicateDisposition, classify};
 use crate::efm::{
-    missing_required_facts, validate_inline_restrictions, validate_inline_usages,
-    validate_required_facts, validate_taxonomy_years,
+    validate_inline_restrictions, validate_inline_usages, validate_required_facts,
+    validate_required_facts_for_form, validate_taxonomy_years,
 };
 use crate::numeric::validate_negative_values;
 use std::collections::BTreeSet;
@@ -323,7 +323,8 @@ fn streaming_threshold_bytes(threshold_mb: usize) -> Option<usize> {
 #[non_exhaustive]
 pub struct FilingHeader {
     pub form: Option<String>,
-    /// CIKs of the registrants, in header order.
+    /// Every CIK the header states, in header order: the filer, any
+    /// co-registrants, and any other party the header identifies.
     pub ciks: Vec<String>,
     pub period_of_report: Option<String>,
 }
@@ -454,13 +455,12 @@ pub fn validate_filing(input: &FilingRunInput<'_>) -> ValidationRun {
         &report.facts,
         &prohibited_concepts,
     ));
-    let form = input.header.and_then(|header| header.form.as_deref());
+    let form = input
+        .header
+        .and_then(|header| header.form.as_deref())
+        .filter(|form| !form.trim().is_empty());
     report.findings.extend(match form {
-        Some(form) => missing_required_facts(
-            &report.facts,
-            input.profile.required_facts_for(form),
-            input.profile,
-        ),
+        Some(form) => validate_required_facts_for_form(&report.facts, form, input.profile),
         None => validate_required_facts(&report.facts, input.profile),
     });
 
@@ -607,7 +607,40 @@ mod tests {
         assert_eq!(rules(Some("10-Q")), both[..1]);
         // An unknown form cannot excuse a scoped fact.
         assert_eq!(rules(None), both);
+        assert_eq!(rules(Some("")), both);
+        assert_eq!(rules(Some(" \t")), both);
         assert_eq!(sec_rules("<html/>", &profile, None), both);
+    }
+
+    #[test]
+    fn a_form_the_profile_does_not_declare_reports_the_unchecked_scoped_facts() {
+        let mut profile = ProfilePack {
+            forms: vec!["10-K".to_string(), "10-Q".to_string()],
+            required_facts: vec!["dei:Always".to_string(), "dei:Annual".to_string()],
+            required_fact_forms: BTreeMap::from([(
+                "dei:Annual".to_string(),
+                vec!["10-K".to_string()],
+            )]),
+            ..ProfilePack::default()
+        };
+        let rules = |profile: &ProfilePack, form: &str| {
+            let header = FilingHeader::new(Some(form.to_string()), Vec::new(), None);
+            sec_rules("<html/>", profile, Some(&header))
+        };
+        let always = "SEC.REQUIRED_FACT.DEI_ALWAYS";
+        for form in ["S-1", "10K"] {
+            assert_eq!(
+                rules(&profile, form),
+                [always, "SEC.REQUIRED_FACTS.FORM_NOT_DECLARED"]
+            );
+        }
+        assert_eq!(rules(&profile, "10-Q/A"), [always]);
+        // Nothing was skipped, so there is nothing to report.
+        profile.required_fact_forms.clear();
+        assert_eq!(
+            rules(&profile, "S-1"),
+            [always, "SEC.REQUIRED_FACT.DEI_ANNUAL"]
+        );
     }
 
     #[test]

@@ -13,7 +13,12 @@ pub struct Attachment {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct FilingIdentity {
     pub accession: String,
+    /// The first CIK in the header.
     pub cik: Option<String>,
+    /// Every further distinct CIK in the header, in header order, such as
+    /// those of co-registrants. Omitted from JSON when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_ciks: Vec<String>,
     pub company_name: Option<String>,
     pub form: Option<String>,
     pub period_of_report: Option<String>,
@@ -23,13 +28,17 @@ pub struct FilingIdentity {
 impl FilingIdentity {
     /// The header as input for [`xbrlkit_validation::FilingRunInput`].
     ///
-    /// Every registrant this type records must be included here: a CIK that is
-    /// left out makes a valid co-registrant context look foreign.
+    /// It lists every CIK in the header: one that is left out makes a valid
+    /// co-registrant context look foreign.
     #[must_use]
     pub fn header(&self) -> FilingHeader {
         FilingHeader::new(
             self.form.clone(),
-            self.cik.iter().cloned().collect(),
+            self.cik
+                .iter()
+                .chain(&self.additional_ciks)
+                .cloned()
+                .collect(),
             self.period_of_report.clone(),
         )
     }
@@ -113,29 +122,32 @@ pub enum FilingLoadError {
     Unsupported(String),
 }
 
-/// Splits a header line into value after `key`.
+/// The first non-empty value of any of `keys`.
+fn header_value(input: &str, keys: &[&str]) -> Option<String> {
+    header_values(input, keys).next()
+}
+
+/// Every non-empty value of any of `keys`, in header order.
 ///
 /// Real submissions separate the key from the value with tabs; hand-built
 /// fixtures use spaces. Both are accepted, and the key prefix is matched
 /// without a trailing space so a tab or multiple spaces do not defeat it.
-fn header_value(input: &str, keys: &[&str]) -> Option<String> {
-    for line in input.lines() {
+fn header_values(input: &str, keys: &[&str]) -> impl Iterator<Item = String> {
+    input.lines().filter_map(|line| {
         let trimmed = line.trim();
         let trimmed = trimmed
             .strip_prefix("<SEC-HEADER>")
             .unwrap_or(trimmed)
             .trim_start_matches('\u{feff}')
             .trim();
-        for key in keys {
-            if let Some(rest) = trimmed.strip_prefix(key) {
-                let value = rest.trim_start_matches([':', ' ', '\t']).trim();
-                if !value.is_empty() {
-                    return Some(value.to_string());
-                }
-            }
-        }
-    }
-    None
+        keys.iter().find_map(|key| {
+            let value = trimmed
+                .strip_prefix(key)?
+                .trim_start_matches([':', ' ', '\t'])
+                .trim();
+            (!value.is_empty()).then(|| value.to_string())
+        })
+    })
 }
 
 pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
@@ -147,7 +159,13 @@ pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
     });
     let accession = header_value(header, &["ACCESSION NUMBER:"])
         .ok_or_else(|| FilingLoadError::Missing("accession number".to_string()))?;
-    let cik = header_value(header, &["CENTRAL INDEX KEY:"]);
+    let mut ciks = Vec::new();
+    for cik in header_values(header, &["CENTRAL INDEX KEY:"]) {
+        if !ciks.contains(&cik) {
+            ciks.push(cik);
+        }
+    }
+    let mut ciks = ciks.into_iter();
     let company_name = header_value(header, &["COMPANY CONFORMED NAME:"]);
     let form = header_value(header, &["CONFORMED SUBMISSION TYPE:", "FORM TYPE:"]);
     let period_of_report = header_value(header, &["CONFORMED PERIOD OF REPORT:"]);
@@ -156,7 +174,8 @@ pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
 
     Ok(FilingIdentity {
         accession,
-        cik,
+        cik: ciks.next(),
+        additional_ciks: ciks.collect(),
         company_name,
         form,
         period_of_report,
@@ -358,6 +377,31 @@ FILER:\n\
         assert_eq!(identity.company_name.as_deref(), Some("Apple Inc."));
         assert_eq!(identity.period_of_report.as_deref(), Some("20260926"));
         assert_eq!(identity.public_document_count, Some(2));
+    }
+
+    #[test]
+    fn header_lists_every_distinct_cik_and_leaves_single_filer_json_unchanged() {
+        let single = parse_identity(TABBED).expect("identity");
+        assert_eq!(single.header().ciks, ["0000320193"]);
+        let json = serde_json::to_string(&single).expect("json");
+        assert!(!json.contains("additional_ciks"), "{json}");
+
+        let filer = |cik: &str| format!("FILER:\n\tCOMPANY DATA:\n\t\tCENTRAL INDEX KEY:\t{cik}\n");
+        let combined = TABBED.replace(
+            "</SEC-HEADER>",
+            &format!(
+                "{}{}{}</SEC-HEADER>",
+                filer("0000000002"),
+                filer("0000320193"),
+                filer("0000000001")
+            ),
+        );
+        let identity = parse_identity(&combined).expect("identity");
+        assert_eq!(identity.cik.as_deref(), Some("0000320193"));
+        assert_eq!(
+            identity.header().ciks,
+            ["0000320193", "0000000002", "0000000001"]
+        );
     }
 
     #[test]
