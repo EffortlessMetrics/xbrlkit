@@ -14,6 +14,7 @@ path = "src/lib.rs"
 [dependencies]
 anyhow.workspace = true
 serde_json.workspace = true
+tempfile = "3"
 walkdir.workspace = true
 scenario-contract.workspace = true
 scenario-runner.workspace = true

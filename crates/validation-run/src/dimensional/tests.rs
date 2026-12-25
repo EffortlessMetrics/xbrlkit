@@ -3,6 +3,7 @@ use super::{
     DimensionalValidationResult, is_descendant_member, summarize_results,
     validate_context_dimensions,
 };
+use anyhow::Context as _;
 use xbrlkit_contexts::{
     Context, DimensionMember, DimensionalContainer, EntityIdentifier, Period, parse_contexts,
 };
@@ -158,6 +159,70 @@ fn test_validate_context_with_invalid_member() {
         .iter()
         .any(|f| f.rule_id == "XBRL.DIMENSION.INVALID_MEMBER");
     assert!(has_invalid_member, "Expected INVALID_MEMBER finding");
+}
+
+#[test]
+fn members_of_every_linked_domain_are_valid() -> anyhow::Result<()> {
+    let mut taxonomy = create_test_taxonomy();
+    let mut domain = Domain::new(us_gaap("OtherDomain"));
+    domain.add_member(DomainMember {
+        qname: us_gaap("OtherMember"),
+        ..DomainMember::default()
+    });
+    taxonomy.add_domain(domain);
+    taxonomy.link_dimension_domain(us_gaap("StatementScenarioAxis"), us_gaap("OtherDomain"));
+
+    let findings_for = |member: &str| {
+        let context = create_test_context_with_dims(
+            "ctx-1",
+            vec![(us_gaap("StatementScenarioAxis"), us_gaap(member))],
+        );
+        validate_context_dimensions(&context, &us_gaap("Revenue"), &taxonomy).findings
+    };
+    anyhow::ensure!(findings_for("ScenarioActualMember") == []);
+    anyhow::ensure!(findings_for("OtherMember") == []);
+    let findings = findings_for("InvalidMember");
+    anyhow::ensure!(findings.len() == 1, "{findings:?}");
+    anyhow::ensure!(
+        findings.first().context("finding")?.rule_id == "XBRL.DIMENSION.INVALID_MEMBER"
+    );
+    for domain in ["StatementScenarioDomain", "OtherDomain"] {
+        anyhow::ensure!(
+            findings
+                .first()
+                .context("finding")?
+                .message
+                .contains(&us_gaap(domain)),
+            "{findings:?}"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
+fn a_default_member_must_be_omitted_from_contexts() -> anyhow::Result<()> {
+    let mut taxonomy = create_test_taxonomy();
+    taxonomy.dimension_defaults.insert(
+        us_gaap("StatementScenarioAxis"),
+        us_gaap("ScenarioActualMember"),
+    );
+    let findings_for = |dimensions| {
+        let context = create_test_context_with_dims("ctx-1", dimensions);
+        validate_context_dimensions(&context, &us_gaap("Revenue"), &taxonomy).findings
+    };
+    let axis = us_gaap("StatementScenarioAxis");
+
+    anyhow::ensure!(findings_for(vec![]) == []);
+    anyhow::ensure!(findings_for(vec![(axis.clone(), us_gaap("ScenarioBudgetMember"))]) == []);
+    let findings = findings_for(vec![(axis, us_gaap("ScenarioActualMember"))]);
+    anyhow::ensure!(findings.len() == 1, "{findings:?}");
+    anyhow::ensure!(
+        findings.first().context("finding")?.rule_id == "XBRL.DIMENSION.DEFAULT_MEMBER_REPORTED"
+    );
+    anyhow::ensure!(findings.first().context("finding")?.severity == "error");
+
+    Ok(())
 }
 
 #[test]
@@ -386,17 +451,104 @@ fn test_validate_typed_empty_value() {
 }
 
 #[test]
-fn test_validate_typed_unknown_type() {
-    // Unknown types should pass validation (extensibility)
-    let taxonomy = create_test_typed_taxonomy("custom:CustomType");
+fn unsupported_typed_value_types_are_disclosed() -> anyhow::Result<()> {
+    let taxonomy = create_test_typed_taxonomy("{http://example.com/custom}CustomType");
     let context = create_test_context_with_typed_dim("ctx-1", "any value");
 
-    let result = validate_context_dimensions(&context, &us_gaap("Revenue"), &taxonomy);
+    let findings = validate_context_dimensions(&context, &us_gaap("Revenue"), &taxonomy).findings;
 
-    assert!(
-        result.findings.is_empty(),
-        "Expected no findings for unknown type (extensibility)"
+    anyhow::ensure!(findings.len() == 1, "{findings:?}");
+    anyhow::ensure!(
+        findings.first().context("finding")?.rule_id == "XBRL.DIMENSION.TYPED_VALUE_NOT_CHECKED"
     );
+    anyhow::ensure!(findings.first().context("finding")?.severity == "info");
+    anyhow::ensure!(findings.first().context("finding")?.member == Some(dim("TypedAxis")));
+
+    Ok(())
+}
+
+#[test]
+fn typed_values_follow_the_lexical_rules_of_their_type() -> anyhow::Result<()> {
+    for (value_type, valid, invalid) in [
+        (
+            "xs:decimal",
+            ["5.", ".5", "-1.25", "+3", "1000000000000000000000000000.1"].as_slice(),
+            ["1e3", "1.2.3", "--1", "1-2", ".", "-", "INF"].as_slice(),
+        ),
+        (
+            "xs:integer",
+            &["-42", "+7", "123456789012345678901234567890123456789012345"],
+            &[
+                "1.0",
+                "+",
+                "--1",
+                "1 2",
+                "123456789012345678901234567890123456789012345X",
+                "-123456789012345678901234567890123456789012345.",
+            ],
+        ),
+        ("xs:positiveInteger", &["1", "007"], &["0", "-1", "1.5"]),
+        ("xs:nonNegativeInteger", &["0", "-0"], &["-1"]),
+        (
+            "xs:unsignedByte",
+            &["255"],
+            &["256", "99999999999999999999999999999999999999999"],
+        ),
+        (
+            "xs:date",
+            &[
+                "2024-02-29",
+                "2024-03-15Z",
+                "2024-03-15-05:00",
+                "12024-02-29",
+            ],
+            &[
+                "2023-02-29",
+                "2024-3-15",
+                "2024-03-15+15:00",
+                "2024-03-15T00:00:00",
+                "é-05:00",
+            ],
+        ),
+        (
+            "xs:dateTime",
+            &[
+                "2024-03-15T10:30:00",
+                "2024-03-15T10:30:00.5Z",
+                "2024-03-15T24:00:00-05:00",
+            ],
+            &[
+                "2024-03-15",
+                "2024-03-15T",
+                "2024-03-15Tnoon",
+                "2024-03-15T25:00:00",
+                "2024-03-15T24:00:01",
+            ],
+        ),
+        ("xs:anyURI", &["urn:isbn:1", "report.htm", "mailto:a"], &[]),
+        ("xs:token", &["anything"], &[]),
+    ] {
+        let taxonomy = create_test_typed_taxonomy(value_type);
+        let rules = |value| {
+            let context = create_test_context_with_typed_dim("ctx-1", value);
+            validate_context_dimensions(&context, &us_gaap("Revenue"), &taxonomy)
+                .findings
+                .into_iter()
+                .map(|finding| finding.rule_id)
+                .collect::<Vec<_>>()
+        };
+        for value in valid {
+            anyhow::ensure!(rules(value).is_empty(), "{value_type} accepts {value}");
+        }
+        for value in invalid {
+            anyhow::ensure!(
+                rules(value) == ["XBRL.DIMENSION.INVALID_TYPED_VALUE"],
+                "{value_type} rejects {value}"
+            );
+        }
+    }
+
+    Ok(())
 }
 
 #[test]

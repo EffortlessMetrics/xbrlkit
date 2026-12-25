@@ -940,6 +940,11 @@ fn handle_taxonomy_storage_assertion(world: &mut World, step: &Step) -> anyhow::
         return Ok(true);
     }
 
+    if step.text == "a load with more than 1024 distinct schema requests should be refused" {
+        check_import_limit()?;
+        return Ok(true);
+    }
+
     if step.text == "imported schemas should be loaded" {
         let recorded = world
             .taxonomy_loader_context
@@ -991,6 +996,27 @@ fn handle_taxonomy_storage_assertion(world: &mut World, step: &Step) -> anyhow::
     }
 
     Ok(false)
+}
+
+/// The entrypoint and its siblings exceed the shared discovery limit.
+/// None of the named files exist, so an attempted read fails the proof.
+fn check_import_limit() -> anyhow::Result<()> {
+    use std::fmt::Write as _;
+    let root = tempfile::tempdir()?;
+    let entry = root.path().join("entry.xsd");
+    let mut schema = String::from(r#"<schema xmlns="http://www.w3.org/2001/XMLSchema">"#);
+    for i in 0..1024 {
+        write!(schema, r#"<include schemaLocation="{i}.xsd"/>"#)?;
+    }
+    schema.push_str("</schema>");
+    std::fs::write(&entry, schema)?;
+    let result = taxonomy_loader::TaxonomyLoader::offline().load(&entry.to_string_lossy());
+    anyhow::ensure!(
+        matches!(&result, Err(taxonomy_loader::TaxonomyLoaderError::InvalidSchemaRef(reason))
+            if reason.contains("1024 document views")),
+        "expected the taxonomy discovery limit, got {result:?}"
+    );
+    Ok(())
 }
 
 fn parse_count_suffix(step: &str, prefix: &str, noun_stem: &str) -> Option<usize> {

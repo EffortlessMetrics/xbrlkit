@@ -1,5 +1,8 @@
 //! Typed dimension value validation.
 
+use super::findings;
+use std::num::{IntErrorKind, ParseIntError};
+use std::ops::RangeInclusive;
 use xbrlkit_contexts::DimensionMember;
 use xbrlkit_report_types::ValidationFinding;
 use xbrlkit_taxonomy_types::Dimension;
@@ -31,109 +34,174 @@ pub(super) fn validate_typed_dimension_value(
         .with_subject(value));
     }
 
-    // Validate based on value_type
-    match value_type {
-        "xs:string" | "string" => Ok(()), // Any non-empty string is valid
-        "xs:decimal" | "decimal" => validate_decimal(value, dim_member),
-        "xs:integer" | "integer" => validate_integer(value, dim_member),
-        "xs:date" | "date" => validate_date(value, dim_member),
-        "xs:dateTime" | "dateTime" => validate_datetime(value, dim_member),
-        "xs:boolean" | "boolean" => validate_boolean(value, dim_member),
-        "xs:anyURI" | "anyURI" => validate_uri(value, dim_member),
-        _ => {
-            // Unknown types pass validation (extensibility)
-            Ok(())
-        }
-    }
-}
-
-/// Validate decimal format.
-fn validate_decimal(value: &str, dim_member: &DimensionMember) -> Result<(), ValidationFinding> {
-    // Check for valid decimal pattern: optional sign, digits, optional decimal point and digits
-    let trimmed = value.trim();
-    if trimmed
-        .chars()
-        .all(|c| c.is_ascii_digit() || c == '.' || c == '-' || c == '+')
-        && trimmed.chars().filter(|&c| c == '.').count() <= 1
-        && !trimmed.starts_with("..")
-        && !trimmed.ends_with('.')
-        && trimmed != "-"
-        && trimmed != "+"
-        && trimmed != "."
-        && trimmed != "-."
-        && trimmed != "+."
-    {
-        // Try to parse to ensure it's a valid number
-        if trimmed.parse::<f64>().is_ok() {
-            return Ok(());
-        }
-    }
-
-    Err(ValidationFinding::new(
-        "XBRL.DIMENSION.INVALID_TYPED_VALUE",
-        "error",
-        format!(
-            "Value '{}' is not a valid decimal for dimension {}",
-            value, dim_member.dimension
+    let value = value.trim();
+    let is_valid = match value_type {
+        // XSD 1.0 accepts any text as anyURI.
+        "xs:string" | "xs:normalizedString" | "xs:token" | "xs:anyURI" => true,
+        "xs:decimal" => is_decimal(value),
+        "xs:date" => is_date(value),
+        "xs:dateTime" => is_datetime(value),
+        "xs:boolean" => matches!(
+            value.to_ascii_lowercase().as_str(),
+            "true" | "false" | "1" | "0"
         ),
-    )
-    .with_member(&dim_member.dimension)
-    .with_subject(value))
-}
-
-/// Validate integer format.
-fn validate_integer(value: &str, dim_member: &DimensionMember) -> Result<(), ValidationFinding> {
-    let trimmed = value.trim();
-    if !trimmed.is_empty()
-        && trimmed
-            .chars()
-            .skip_while(|&c| c == '-' || c == '+')
-            .all(|c| c.is_ascii_digit())
-        && trimmed != "-"
-        && trimmed != "+"
-        && trimmed.parse::<i64>().is_ok()
-    {
+        _ => match integer_range(value_type) {
+            Some(range) => parse_integer(value).is_some_and(|integer| range.contains(&integer)),
+            None => return Err(findings::typed_value_not_checked(dim_member, value_type)),
+        },
+    };
+    if is_valid {
         return Ok(());
     }
-
     Err(ValidationFinding::new(
         "XBRL.DIMENSION.INVALID_TYPED_VALUE",
         "error",
         format!(
-            "Value '{}' is not a valid integer for dimension {}",
-            value, dim_member.dimension
+            "Value '{value}' is not a valid {value_type} for dimension {}",
+            dim_member.dimension
         ),
     )
     .with_member(&dim_member.dimension)
     .with_subject(value))
 }
 
-/// Whether `trimmed` matches YYYY-MM-DD with a real calendar day.
-fn is_valid_iso_date(trimmed: &str) -> bool {
-    if trimmed.len() != 10 {
-        return false;
-    }
-    let parts: Vec<&str> = trimmed.split('-').collect();
-    if parts.len() != 3
-        || parts[0].len() != 4
-        || parts[1].len() != 2
-        || parts[2].len() != 2
-        || !parts.iter().all(|p| p.chars().all(|c| c.is_ascii_digit()))
-    {
-        return false;
-    }
-    let (Ok(year), Ok(month), Ok(day)) = (
-        parts[0].parse::<u32>(),
-        parts[1].parse::<u32>(),
-        parts[2].parse::<u32>(),
-    ) else {
-        return false;
-    };
-    (1..=12).contains(&month) && day >= 1 && day <= days_in_month(year, month)
+/// Optional sign and digits with an optional point, such as `5.` or `-.5`.
+fn is_decimal(value: &str) -> bool {
+    let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    !(whole.is_empty() && fraction.is_empty()) && is_digits(whole) && is_digits(fraction)
 }
 
-/// Days in the given month for a proleptic Gregorian year.
-/// Returns 0 for months outside 1..=12; callers must range-check month first.
+fn is_digits(text: &str) -> bool {
+    text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// The values of `xs:integer` and the types derived from it; `None` for other
+/// types.
+fn integer_range(value_type: &str) -> Option<RangeInclusive<i128>> {
+    Some(match value_type {
+        "xs:integer" => i128::MIN..=i128::MAX,
+        "xs:nonNegativeInteger" => 0..=i128::MAX,
+        "xs:positiveInteger" => 1..=i128::MAX,
+        "xs:nonPositiveInteger" => i128::MIN..=0,
+        "xs:negativeInteger" => i128::MIN..=-1,
+        "xs:long" => i64::MIN.into()..=i64::MAX.into(),
+        "xs:int" => i32::MIN.into()..=i32::MAX.into(),
+        "xs:short" => i16::MIN.into()..=i16::MAX.into(),
+        "xs:byte" => i8::MIN.into()..=i8::MAX.into(),
+        "xs:unsignedLong" => 0..=u64::MAX.into(),
+        "xs:unsignedInt" => 0..=u32::MAX.into(),
+        "xs:unsignedShort" => 0..=u16::MAX.into(),
+        "xs:unsignedByte" => 0..=u8::MAX.into(),
+        _ => return None,
+    })
+}
+
+/// Parses an integer of any length. One beyond `i128` becomes the nearest bound,
+/// which [`integer_range`] places correctly for every type.
+fn parse_integer(value: &str) -> Option<i128> {
+    // Integer parsing can stop at overflow before reaching an invalid suffix.
+    let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
+    if digits.is_empty() || !is_digits(digits) {
+        return None;
+    }
+    value.parse().map_or_else(
+        |error: ParseIntError| match error.kind() {
+            IntErrorKind::PosOverflow => Some(i128::MAX),
+            IntErrorKind::NegOverflow => Some(i128::MIN),
+            _ => None,
+        },
+        Some,
+    )
+}
+
+/// An `xs:date`: a calendar day with an optional timezone.
+fn is_date(value: &str) -> bool {
+    is_calendar_day(without_timezone(value))
+}
+
+/// An `xs:dateTime`: a calendar day, `T` and a time with an optional timezone.
+fn is_datetime(value: &str) -> bool {
+    value
+        .split_once('T')
+        .is_some_and(|(day, time)| is_calendar_day(day) && is_time(without_timezone(time)))
+}
+
+/// Removes a valid timezone (`Z` or `+hh:mm`, at most 14:00); an invalid one
+/// stays and makes the rest invalid.
+fn without_timezone(value: &str) -> &str {
+    if let Some(rest) = value.strip_suffix('Z') {
+        return rest;
+    }
+    let Some((rest, zone)) = value
+        .len()
+        .checked_sub(6)
+        .and_then(|start| value.split_at_checked(start))
+    else {
+        return value;
+    };
+    let is_zone = zone.strip_prefix(['+', '-']).is_some_and(|offset| {
+        offset.split_once(':').is_some_and(|(hours, minutes)| {
+            match (two_digits(hours), two_digits(minutes)) {
+                (Some(hours), Some(minutes)) => {
+                    minutes < 60 && (hours < 14 || (hours == 14 && minutes == 0))
+                }
+                _ => false,
+            }
+        })
+    });
+    if is_zone { rest } else { value }
+}
+
+fn two_digits(text: &str) -> Option<u32> {
+    (text.len() == 2 && is_digits(text))
+        .then(|| text.parse().ok())
+        .flatten()
+}
+
+/// `hh:mm:ss` with an optional fraction; `24:00:00` is the end of the day.
+fn is_time(time: &str) -> bool {
+    let (whole, fraction) = match time.split_once('.') {
+        Some((_, "")) => return false,
+        Some(parts) => parts,
+        None => (time, ""),
+    };
+    let parts: Vec<_> = whole.split(':').map(two_digits).collect();
+    let &[Some(hours), Some(minutes), Some(seconds)] = parts.as_slice() else {
+        return false;
+    };
+    let is_midnight = minutes == 0 && seconds == 0 && fraction.bytes().all(|byte| byte == b'0');
+    is_digits(fraction)
+        && minutes < 60
+        && seconds < 60
+        && (hours < 24 || (hours == 24 && is_midnight))
+}
+
+/// Whether `day` is `YYYY-MM-DD`, with four or more year digits and an optional
+/// minus sign, and names a real calendar day.
+fn is_calendar_day(day: &str) -> bool {
+    let mut parts = day.strip_prefix('-').unwrap_or(day).splitn(3, '-');
+    let (Some(year), Some(month), Some(day)) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    if year.len() < 4 || !is_digits(year) || (year.len() > 4 && year.starts_with('0')) {
+        return false;
+    }
+    // Leap years repeat every 400 years, so the last four digits decide.
+    let Some(year) = year
+        .get(year.len().saturating_sub(4)..)
+        .and_then(|digits| digits.parse().ok())
+    else {
+        return false;
+    };
+    match (two_digits(month), two_digits(day)) {
+        (Some(month), Some(day)) => (1..=days_in_month(year, month)).contains(&day),
+        _ => false,
+    }
+}
+
+/// Days in the given month for a proleptic Gregorian year, or 0 for a month
+/// outside 1..=12.
 fn days_in_month(year: u32, month: u32) -> u32 {
     match month {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -147,96 +215,4 @@ fn days_in_month(year: u32, month: u32) -> u32 {
 /// Gregorian leap-year rule: divisible by 4, but not 100 unless also by 400.
 fn is_leap_year(year: u32) -> bool {
     (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400)
-}
-
-/// Validate date format (ISO 8601: YYYY-MM-DD with a real calendar day).
-fn validate_date(value: &str, dim_member: &DimensionMember) -> Result<(), ValidationFinding> {
-    if is_valid_iso_date(value.trim()) {
-        return Ok(());
-    }
-
-    Err(ValidationFinding::new(
-        "XBRL.DIMENSION.INVALID_TYPED_VALUE",
-        "error",
-        format!(
-            "Value '{}' is not a valid date (expected YYYY-MM-DD) for dimension {}",
-            value, dim_member.dimension
-        ),
-    )
-    .with_member(&dim_member.dimension)
-    .with_subject(value))
-}
-
-/// Validate datetime format (ISO 8601).
-fn validate_datetime(value: &str, dim_member: &DimensionMember) -> Result<(), ValidationFinding> {
-    let trimmed = value.trim();
-
-    // Check for 'T' separator
-    if trimmed.contains('T') {
-        let parts: Vec<&str> = trimmed.split('T').collect();
-        if parts.len() == 2 {
-            // Validate date portion (inherits the real-calendar check)
-            if validate_date(parts[0], dim_member).is_ok() {
-                // Time portion: HH:MM:SS or HH:MM:SS.sss with optional timezone
-                let time_part = parts[1];
-                if !time_part.is_empty() {
-                    // Basic time validation - could be extended for full RFC 3339
-                    return Ok(());
-                }
-            }
-        }
-    }
-
-    Err(ValidationFinding::new(
-        "XBRL.DIMENSION.INVALID_TYPED_VALUE",
-        "error",
-        format!(
-            "Value '{}' is not a valid dateTime for dimension {}",
-            value, dim_member.dimension
-        ),
-    )
-    .with_member(&dim_member.dimension)
-    .with_subject(value))
-}
-
-/// Validate boolean format.
-fn validate_boolean(value: &str, dim_member: &DimensionMember) -> Result<(), ValidationFinding> {
-    let trimmed = value.trim().to_lowercase();
-
-    if matches!(trimmed.as_str(), "true" | "false" | "1" | "0") {
-        return Ok(());
-    }
-
-    Err(ValidationFinding::new(
-        "XBRL.DIMENSION.INVALID_TYPED_VALUE",
-        "error",
-        format!(
-            "Value '{}' is not a valid boolean (expected true/false/1/0) for dimension {}",
-            value, dim_member.dimension
-        ),
-    )
-    .with_member(&dim_member.dimension)
-    .with_subject(value))
-}
-
-/// Validate URI format.
-fn validate_uri(value: &str, dim_member: &DimensionMember) -> Result<(), ValidationFinding> {
-    // Basic URI validation: must have scheme:// or be an absolute/relative path
-    let trimmed = value.trim();
-
-    // Check for common URI patterns
-    if trimmed.contains("://") || trimmed.starts_with('/') || trimmed.starts_with("./") {
-        return Ok(());
-    }
-
-    Err(ValidationFinding::new(
-        "XBRL.DIMENSION.INVALID_TYPED_VALUE",
-        "error",
-        format!(
-            "Value '{}' is not a valid URI for dimension {}",
-            value, dim_member.dimension
-        ),
-    )
-    .with_member(&dim_member.dimension)
-    .with_subject(value))
 }

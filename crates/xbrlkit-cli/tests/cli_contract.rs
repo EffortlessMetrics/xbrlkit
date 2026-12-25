@@ -206,6 +206,22 @@ fn unresolved_taxonomy_findings_name_submission_documents_only() -> anyhow::Resu
         "output is not repeatable"
     );
 
+    let alias = dir.path().join("temp-alias");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.path(), &alias)?;
+    #[cfg(not(unix))]
+    fs::create_dir(&alias)?;
+    let relocated = Command::new(env!("CARGO_BIN_EXE_xbrlkit-cli"))
+        .args(args)
+        .env("TMPDIR", &alias)
+        .env("TMP", &alias)
+        .env("TEMP", &alias)
+        .output()?;
+    anyhow::ensure!(taxonomy_error(&relocated)? == message);
+    anyhow::ensure!(
+        relocated.stdout == first.stdout,
+        "staging path changed the receipt"
+    );
     Ok(())
 }
 
