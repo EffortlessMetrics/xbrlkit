@@ -635,11 +635,21 @@ fn resolve_filing_taxonomy(
 /// Rewrites staged paths in a loader message as submission-relative names, so
 /// the report stays deterministic and does not disclose the local directory.
 fn without_staging_dir(message: &str, staging_dir: &Path) -> String {
-    let dir = staging_dir.to_string_lossy();
-    message
-        .replace(&format!("{dir}/"), "")
-        .replace(&format!("{dir}\\"), "")
-        .replace(&*dir, "the submission")
+    fn remove_dir(message: &str, dir: &Path) -> String {
+        let dir = dir.to_string_lossy();
+        message
+            .replace(&format!("{dir}/"), "")
+            .replace(&format!("{dir}\\"), "")
+            .replace(&*dir, "the submission")
+    }
+    match staging_dir.canonicalize() {
+        // A symlinked temporary root can be the suffix of its canonical path.
+        Ok(canonical) if canonical.as_os_str().len() > staging_dir.as_os_str().len() => {
+            remove_dir(&remove_dir(message, &canonical), staging_dir)
+        }
+        Ok(canonical) => remove_dir(&remove_dir(message, staging_dir), &canonical),
+        Err(_) => remove_dir(message, staging_dir),
+    }
 }
 
 /// Reports documents that a later offline run will miss. They do not affect

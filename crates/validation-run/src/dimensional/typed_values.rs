@@ -100,6 +100,11 @@ fn integer_range(value_type: &str) -> Option<RangeInclusive<i128>> {
 /// Parses an integer of any length. One beyond `i128` becomes the nearest bound,
 /// which [`integer_range`] places correctly for every type.
 fn parse_integer(value: &str) -> Option<i128> {
+    // Integer parsing can stop at overflow before reaching an invalid suffix.
+    let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
+    if digits.is_empty() || !is_digits(digits) {
+        return None;
+    }
     value.parse().map_or_else(
         |error: ParseIntError| match error.kind() {
             IntErrorKind::PosOverflow => Some(i128::MAX),

@@ -1,7 +1,7 @@
 //! Shared XML parsing and path-resolution utilities for taxonomy loaders.
 
 use crate::error::TaxonomyLoaderError;
-use roxmltree::Document;
+use roxmltree::{Document, Node};
 use std::collections::HashMap;
 
 /// Extracts namespace prefix-to-URI mappings from the root element of a document.
@@ -27,6 +27,62 @@ pub(crate) fn check_document_root(content: &str) -> Result<(), TaxonomyLoaderErr
             "schema or linkbase root (found {:?})",
             root.tag_name().name()
         )))
+    }
+}
+
+/// XML Schema attributes on elements and arcs are unqualified.
+pub(crate) fn unqualified_attribute<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
+    node.attributes()
+        .find(|attr| attr.namespace().is_none() && attr.name() == name)
+        .map(|attr| attr.value())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Reference {
+    pub document: String,
+    pub fragment: Option<String>,
+}
+
+/// Discovery and element lookup must resolve the exact same URI. Apply
+/// inherited XML Base values outermost first. Decode a fragment only after
+/// separating it from the document so encoded delimiters stay in the ID.
+pub(crate) fn resolve_reference(path: &str, node: Node<'_, '_>, href: &str) -> Reference {
+    const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+    let bases: Vec<_> = node
+        .ancestors()
+        .filter_map(|n| n.attribute((XML_NS, "base")))
+        .map(str::trim)
+        .filter(|base| !base.is_empty())
+        .collect();
+    let mut document = path.to_string();
+    for base in bases.into_iter().rev() {
+        document = resolve_against(&document, base);
+        if !has_uri_scheme(&document)
+            && (base.ends_with(['/', '\\'])
+                || matches!(base.rsplit(['/', '\\']).next(), Some("." | "..")))
+            && !document.ends_with(['/', '\\'])
+        {
+            document.push('/');
+        }
+    }
+    let href = href.trim();
+    let (location, fragment) = href.split_once('#').map_or((href, None), |(location, id)| {
+        let id = percent_encoding::percent_decode_str(id)
+            .decode_utf8()
+            .map_or_else(|_| id.to_string(), std::borrow::Cow::into_owned);
+        (location, Some(id))
+    });
+    if !location.is_empty() {
+        document = resolve_against(&document, location);
+    }
+    Reference { document, fragment }
+}
+
+fn resolve_against(base: &str, location: &str) -> String {
+    if has_uri_scheme(base) || base.ends_with(['/', '\\']) {
+        resolve_path(base, location)
+    } else {
+        resolve_path(&base_dir_from_path(base), location)
     }
 }
 
@@ -62,20 +118,32 @@ pub(crate) fn resolve_path(base_dir: &str, reference: &str) -> String {
     let decoded = percent_encoding::percent_decode_str(path)
         .decode_utf8()
         .unwrap_or_else(|_| path.into());
-    let resolved = if base_dir.is_empty() {
-        normalize_location(&decoded)
+    let joined = if base_dir.is_empty() {
+        decoded.to_string()
     } else if base_dir.ends_with(['/', '\\']) {
         // Two separators after a root base would start a UNC path.
         let relative = decoded.trim_start_matches(['/', '\\']);
-        normalize_location(&format!("{base_dir}{relative}"))
+        format!("{base_dir}{relative}")
     } else {
-        normalize_location(&format!("{base_dir}/{decoded}"))
+        format!("{base_dir}/{decoded}")
     };
+    let resolved = normalize_location(&joined);
     // Normalization can expose a prefix, as in `\.\??\UNC\host\share`.
     if is_network_path(&decoded) || (is_network_path(&resolved) && !is_network_path(base_dir)) {
         // Without `?`, which would hide the path as a query in the error.
         let location = decoded.trim_start_matches(['/', '\\', '?', '.']);
         return format!("file://{}", location.replace('\\', "/"));
+    }
+    // Unix follows symlinks before processing the following parent
+    // component. Don't collapse it away before asking the filesystem.
+    #[cfg(unix)]
+    if !is_network_path(&joined) && joined.split('/').any(|part| part == "..") {
+        let path = std::path::Path::new(&joined);
+        if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
+            && let Ok(canonical) = parent.canonicalize()
+        {
+            return canonical.join(name).to_string_lossy().into_owned();
+        }
     }
     resolved
 }

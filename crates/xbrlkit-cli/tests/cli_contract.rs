@@ -128,6 +128,20 @@ fn a_run_without_a_result_exits_2_and_an_error_verdict_exits_1() -> anyhow::Resu
         }
     }
 
+    #[cfg(unix)]
+    {
+        let alias = dir.path().join("temp-alias");
+        std::os::unix::fs::symlink(dir.path(), &alias)?;
+        let symlinked = Command::new(env!("CARGO_BIN_EXE_xbrlkit-cli"))
+            .args(args)
+            .env("TMPDIR", &alias)
+            .output()?;
+        anyhow::ensure!(taxonomy_error(&symlinked)? == message);
+        anyhow::ensure!(
+            symlinked.stdout == first.stdout,
+            "staging path changed the receipt"
+        );
+    }
     Ok(())
 }
 

@@ -57,6 +57,7 @@ Feature: Taxonomy Loader
     When I load the taxonomy
     Then imported schemas should be loaded
     And all dimension definitions should be available
+    And a load with more than 1024 distinct schema requests should be refused
 
   @alpha-active @SCN-XK-TAX-LOAD-007 @AC-XK-TAX-LOAD-007
   @speed.fast

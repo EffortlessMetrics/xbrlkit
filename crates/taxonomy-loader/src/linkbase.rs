@@ -11,10 +11,11 @@
 //! through `domain-member` arcs are not read.
 
 use crate::error::TaxonomyLoaderError;
-use crate::schema::{SchemaIndex, resolve_element_ref};
-use crate::xml_util;
+use crate::schema::SchemaIndex;
+use crate::xml_util::{self, Reference};
 use roxmltree::{Document, Node};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::rc::Rc;
 use xbrlkit_report_types::ExpandedName;
 use xbrlkit_taxonomy_types::{DimensionTaxonomy, Domain, DomainMember, Hypercube};
 
@@ -100,14 +101,32 @@ pub struct DefinitionArcs {
 /// `(role, parent)` to the domain-member relationships leaving the parent.
 type MemberNetwork<'a> = HashMap<(&'a str, &'a str), Vec<&'a Relationship>>;
 
+/// All dimension-domain roots in one starting role contribute to the
+/// effective domain, including exclusions reached via a target role.
+type AxisRole<'a> = (&'a str, &'a str);
+
+#[derive(Default)]
+struct EffectiveDomain<'a> {
+    included: BTreeSet<&'a str>,
+    excluded: BTreeSet<&'a str>,
+}
+
+impl<'a> EffectiveDomain<'a> {
+    fn add_root(&mut self, arc: &'a Relationship) {
+        if arc.is_usable() {
+            self.included.insert(&arc.to);
+        } else {
+            self.excluded.insert(&arc.to);
+        }
+    }
+}
+
 impl DefinitionArcs {
     /// Adds every relationship that is not prohibited to the taxonomy.
     pub fn add_to(&self, taxonomy: &mut DimensionTaxonomy) -> Result<(), TaxonomyLoaderError> {
-        // Each domain with the roles its member networks start in, and for each
-        // the dimensions that start there.
-        let mut domains: BTreeMap<&str, BTreeMap<&str, BTreeSet<&str>>> = BTreeMap::new();
-        // Each dimension with the members that its own networks make usable.
-        let mut reportable: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        // Each domain with its starting networks and the axis roles that use them.
+        let mut domains: BTreeMap<&str, BTreeMap<&str, BTreeSet<AxisRole<'_>>>> = BTreeMap::new();
+        let mut effective: BTreeMap<AxisRole<'_>, EffectiveDomain<'_>> = BTreeMap::new();
         let mut members = MemberNetwork::new();
 
         for (arc, (_, prohibited)) in &self.arcs {
@@ -122,16 +141,14 @@ impl DefinitionArcs {
                     .add_dimension(&arc.to, false),
                 ARCROLE_DIMENSION_DOMAIN => {
                     taxonomy.link_dimension_domain(&arc.from, &arc.to);
+                    let axis = (arc.from.as_str(), arc.role.as_str());
                     domains
                         .entry(&arc.to)
                         .or_default()
                         .entry(arc.next_role())
                         .or_default()
-                        .insert(&arc.from);
-                    let members = reportable.entry(&arc.from).or_default();
-                    if arc.is_usable() {
-                        members.insert(&arc.to);
-                    }
+                        .insert(axis);
+                    effective.entry(axis).or_default().add_root(arc);
                 }
                 ARCROLE_DOMAIN_MEMBER => {
                     members.entry((&arc.role, &arc.from)).or_default().push(arc);
@@ -162,12 +179,11 @@ impl DefinitionArcs {
                 .domains
                 .entry(qname.to_string())
                 .or_insert_with(|| Domain::new(qname));
-            let usable = |dimension: &&str| {
-                reportable
-                    .get(dimension)
-                    .is_some_and(|names| names.contains(qname))
-            };
-            if roles.values().flatten().any(usable) {
+            if roles.values().flatten().any(|axis| {
+                effective
+                    .get(axis)
+                    .is_some_and(|set| set.included.contains(qname))
+            }) {
                 domain.add_member(DomainMember {
                     qname: qname.to_string(),
                     ..DomainMember::default()
@@ -177,14 +193,29 @@ impl DefinitionArcs {
                 let reached = add_reachable_members(domain, role, &members, &mut followed)?;
                 // Counted like the relationships: dimensions that share a
                 // domain multiply its members.
-                followed = followed.saturating_add(reached.len().saturating_mul(dimensions.len()));
+                let size = reached
+                    .included
+                    .len()
+                    .saturating_add(reached.excluded.len());
+                followed = followed.saturating_add(size.saturating_mul(dimensions.len()));
                 if followed > MAX_RELATIONSHIPS {
                     return Err(too_many_relationships());
                 }
-                for dimension in dimensions {
-                    reportable.entry(dimension).or_default().extend(&reached);
+                for axis in dimensions {
+                    let set = effective.entry(axis).or_default();
+                    set.included.extend(&reached.included);
+                    set.excluded.extend(&reached.excluded);
                 }
             }
+        }
+        // Apply exclusions before unioning independent roles. An unusable
+        // member does not disable the descendants reached through it.
+        let mut reportable: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for ((dimension, _), set) in effective {
+            reportable
+                .entry(dimension)
+                .or_default()
+                .extend(set.included.difference(&set.excluded).copied());
         }
 
         // A domain holds the members of every dimension that uses it. Where
@@ -206,18 +237,14 @@ impl DefinitionArcs {
     }
 }
 
-/// Adds the usable members reachable from the domain in the network that starts
-/// in `role`, and returns them.
-///
-/// A member is left out when any arc of this network makes it unusable, while
-/// one that is usable in another network of the same domain stays. `followed`
-/// counts the relationships followed for all domains.
+/// Add usable descendants to the shared domain tree. Return both sets
+/// so exclusions apply across roots of the same effective domain.
 fn add_reachable_members<'a>(
     domain: &mut Domain,
     role: &str,
     members: &MemberNetwork<'a>,
     followed: &mut usize,
-) -> Result<BTreeSet<&'a str>, TaxonomyLoaderError> {
+) -> Result<EffectiveDomain<'a>, TaxonomyLoaderError> {
     let head = domain.qname.clone();
 
     let mut reached = Vec::new();
@@ -238,7 +265,7 @@ fn add_reachable_members<'a>(
             }
         }
     }
-    let unusable: HashSet<&str> = reached
+    let unusable: BTreeSet<&str> = reached
         .iter()
         .filter(|arc| !arc.is_usable())
         .map(|arc| arc.to.as_str())
@@ -272,30 +299,90 @@ fn add_reachable_members<'a>(
             pending.push_back((arc.next_role(), target, below));
         }
     }
-    Ok(reached
-        .iter()
-        .map(|arc| arc.to.as_str())
-        .filter(|target| *target != head && !unusable.contains(target))
-        .collect())
+    Ok(EffectiveDomain {
+        included: reached
+            .iter()
+            .map(|arc| arc.to.as_str())
+            .filter(|target| *target != head && !unusable.contains(target))
+            .collect(),
+        excluded: unusable,
+    })
 }
 
-/// Parses the definition links in a linkbase, or in a schema with embedded
-/// linkbases, read from `path`.
+/// One view of a linkbase. The same document may be referenced by
+/// distinct IDs or included under different target namespaces.
+pub(crate) struct DefinitionSource {
+    pub reference: Reference,
+    pub namespace: String,
+    pub content: Rc<str>,
+}
+
+impl DefinitionSource {
+    fn selects(&self, node: Node<'_, '_>) -> bool {
+        node.has_tag_name((LINK_NS, "linkbase"))
+            && self.reference.fragment.as_deref().is_none_or(|id| {
+                xml_util::unqualified_attribute(node, "id").map(str::trim) == Some(id)
+            })
+    }
+
+    fn links<'a, 'input>(
+        &'a self,
+        doc: &'a Document<'input>,
+    ) -> impl Iterator<Item = Node<'a, 'input>> {
+        doc.descendants()
+            .filter(|node| self.selects(*node))
+            .flat_map(|base| base.children())
+            .filter(|node| node.has_tag_name((LINK_NS, "definitionLink")))
+    }
+
+    /// Check the requested target even if its document was already imported.
+    pub fn check_linkbase(&self) -> Result<(), TaxonomyLoaderError> {
+        let doc = Document::parse(&self.content)?;
+        if doc.descendants().any(|node| self.selects(node)) {
+            return Ok(());
+        }
+        let path = &self.reference.document;
+        let location = if xml_util::has_uri_scheme(path) {
+            crate::scrub_url_from_message(path, path)
+        } else {
+            path.clone()
+        };
+        Err(TaxonomyLoaderError::InvalidLinkbaseRef(format!(
+            "{location} holds no matching linkbase"
+        )))
+    }
+
+    /// Locate only the schemas reached from the selected definition links.
+    pub fn locator_schemas(&self) -> Result<Option<BTreeSet<String>>, TaxonomyLoaderError> {
+        let doc = Document::parse(&self.content)?;
+        let mut schemas = None;
+        for link in self.links(&doc) {
+            let targets = schemas.get_or_insert_with(BTreeSet::new);
+            for loc in link
+                .children()
+                .filter(|node| node.has_tag_name((LINK_NS, "loc")))
+            {
+                if let Some(href) = loc.attribute((XLINK_NS, "href")) {
+                    let reference =
+                        xml_util::resolve_reference(&self.reference.document, loc, href);
+                    targets.insert(reference.document);
+                    crate::discovery::check_count(targets.len())?;
+                }
+            }
+        }
+        Ok(schemas)
+    }
+}
+
 pub(crate) fn parse_definition_linkbase(
-    content: &str,
-    path: &str,
+    source: &DefinitionSource,
     definition_arcs: &mut DefinitionArcs,
     schema_index: &SchemaIndex,
 ) -> Result<(), TaxonomyLoaderError> {
-    let doc = Document::parse(content)?;
-
-    // Extract namespace prefixes
+    let doc = Document::parse(&source.content)?;
     let ns_map = xml_util::extract_namespaces(&doc);
-
-    for node in doc.root_element().descendants() {
-        if node.tag_name().name() == "definitionLink" {
-            parse_definition_link(node, path, &ns_map, definition_arcs, schema_index)?;
-        }
+    for node in source.links(&doc) {
+        parse_definition_link(node, source, &ns_map, definition_arcs, schema_index)?;
     }
     Ok(())
 }
@@ -303,19 +390,18 @@ pub(crate) fn parse_definition_linkbase(
 /// Parses a single definitionLink element.
 fn parse_definition_link(
     link_node: Node<'_, '_>,
-    path: &str,
+    source: &DefinitionSource,
     ns_map: &HashMap<String, String>,
     definition_arcs: &mut DefinitionArcs,
     schema_index: &SchemaIndex,
 ) -> Result<(), TaxonomyLoaderError> {
-    let locators = extract_locators(link_node, path, ns_map, schema_index);
+    let locators = extract_locators(link_node, source, ns_map, schema_index);
 
-    let role = link_node.attribute((XLINK_NS, "role")).unwrap_or("");
+    let role = link_node.attribute((XLINK_NS, "role")).unwrap_or("").trim();
 
     // Collect all arcs
     for node in link_node.children() {
-        let tag_name = node.tag_name().name();
-        if tag_name == "definitionArc" {
+        if node.has_tag_name((LINK_NS, "definitionArc")) {
             parse_definition_arc(node, role, &locators, definition_arcs)?;
         }
     }
@@ -327,20 +413,26 @@ fn parse_definition_link(
 /// Locators can share a label; an arc then relates all of them.
 fn extract_locators<'a>(
     link_node: Node<'a, '_>,
-    path: &str,
+    source: &DefinitionSource,
     ns_map: &HashMap<String, String>,
     schema_index: &SchemaIndex,
 ) -> HashMap<&'a str, Vec<String>> {
     let mut locators: HashMap<&str, Vec<String>> = HashMap::new();
     for node in link_node.children() {
-        if node.tag_name().name() == "loc"
+        if node.has_tag_name((LINK_NS, "loc"))
             && let Some(label) = node.attribute((XLINK_NS, "label"))
             && let Some(href) = node.attribute((XLINK_NS, "href"))
         {
+            let reference = xml_util::resolve_reference(&source.reference.document, node, href);
             locators
-                .entry(label)
+                .entry(label.trim())
                 .or_default()
-                .push(extract_qname_from_href(href, path, ns_map, schema_index));
+                .push(extract_qname_from_href(
+                    &reference,
+                    &source.namespace,
+                    ns_map,
+                    schema_index,
+                ));
         }
     }
     locators
@@ -363,13 +455,13 @@ fn extract_locators<'a>(
 /// A fragment with no underscore and no index entry is treated as an
 /// unqualified local name.
 fn extract_qname_from_href(
-    href: &str,
-    path: &str,
+    reference: &Reference,
+    namespace: &str,
     ns_map: &HashMap<String, String>,
     schema_index: &SchemaIndex,
 ) -> String {
-    if let Some((schema, fragment)) = resolve_element_ref(path, href) {
-        if let Some(expanded) = schema_index.element(&schema, &fragment) {
+    if let Some(fragment) = reference.fragment.as_deref() {
+        if let Some(expanded) = schema_index.element(&reference.document, fragment, namespace) {
             return expanded.to_string();
         }
         if let Some((prefix, local)) = fragment.split_once('_') {
@@ -378,10 +470,9 @@ fn extract_qname_from_href(
             }
             return format!("?{prefix}:{local}");
         }
-        return ExpandedName::unqualified(&fragment).key();
+        return ExpandedName::unqualified(fragment).key();
     }
-
-    href.to_string()
+    reference.document.clone()
 }
 
 /// Adds the relationships of a definitionArc element: one from each locator
@@ -393,7 +484,7 @@ fn parse_definition_arc(
     locators: &HashMap<&str, Vec<String>>,
     definition_arcs: &mut DefinitionArcs,
 ) -> Result<(), TaxonomyLoaderError> {
-    let xlink = |name: &str| arc_node.attribute((XLINK_NS, name)).unwrap_or("");
+    let xlink = |name: &str| arc_node.attribute((XLINK_NS, name)).unwrap_or("").trim();
     let arcrole = xlink("arcrole");
     if !matches!(
         arcrole,
@@ -412,7 +503,9 @@ fn parse_definition_arc(
         return Ok(());
     };
     // Checked before the relationships are built, which takes the memory.
-    definition_arcs.read += sources.len().saturating_mul(targets.len());
+    definition_arcs.read = definition_arcs
+        .read
+        .saturating_add(sources.len().saturating_mul(targets.len()));
     if definition_arcs.read > MAX_RELATIONSHIPS {
         return Err(too_many_relationships());
     }
@@ -434,15 +527,15 @@ fn parse_definition_arc(
         attributes.insert((namespace.to_string(), attribute.name().to_string()), value);
     }
 
-    let order = arc_node.attribute("order").unwrap_or("1").trim();
+    let regular = |name: &str| xml_util::unqualified_attribute(arc_node, name).map(str::trim);
+    let order = regular("order").unwrap_or("1");
     let order = order
         .parse::<f64>()
         .map_or_else(|_| order.to_string(), |order| order.to_string());
-    let priority = arc_node
-        .attribute("priority")
-        .and_then(|priority| priority.trim().parse().ok())
+    let priority = regular("priority")
+        .and_then(|value| value.parse().ok())
         .unwrap_or(0);
-    let strength = (priority, arc_node.attribute("use") == Some("prohibited"));
+    let strength = (priority, regular("use") == Some("prohibited"));
     for from in sources {
         for to in targets {
             definition_arcs
@@ -460,24 +553,6 @@ fn parse_definition_arc(
         }
     }
     Ok(())
-}
-
-/// Checks that the target of a `linkbaseRef` holds a linkbase, either as its
-/// root or embedded in a schema.
-///
-/// Any other document would silently add no relationships.
-pub fn check_is_linkbase(content: &str, location: &str) -> Result<(), TaxonomyLoaderError> {
-    let doc = Document::parse(content)?;
-    if doc
-        .descendants()
-        .any(|node| node.has_tag_name((LINK_NS, "linkbase")))
-    {
-        Ok(())
-    } else {
-        Err(TaxonomyLoaderError::InvalidLinkbaseRef(format!(
-            "{location} holds no linkbase"
-        )))
-    }
 }
 
 /// Returns whether a `linkbaseRef` with this `xlink:role` can lead to
@@ -502,65 +577,27 @@ fn may_hold_definition_links(role: Option<&str>) -> bool {
 pub fn extract_linkbase_refs(
     content: &str,
     base_path: &str,
-) -> Result<Vec<String>, TaxonomyLoaderError> {
+) -> Result<Vec<Reference>, TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
-    let base_dir = xml_util::base_dir_from_path(base_path);
-
-    Ok(doc
-        .root_element()
+    let mut targets = Vec::new();
+    let mut seen = HashSet::new();
+    for node in doc
         .descendants()
-        .filter(|node| {
-            node.tag_name().name() == "linkbaseRef"
-                && may_hold_definition_links(node.attribute((XLINK_NS, "role")))
-        })
-        .filter_map(|node| {
-            node.attribute((XLINK_NS, "href"))
-                .or_else(|| node.attribute("href"))
-        })
-        .filter_map(|href| resolve_other_document(&base_dir, href))
-        .collect())
-}
-
-/// Collects the schemas that the definition links in a linkbase, or in a
-/// schema with embedded linkbases, point to. Returns `None` when the document
-/// holds no definition link.
-///
-/// XBRL 2.1 section 3.2 makes every locator target part of the DTS.
-pub fn extract_locator_schema_refs(
-    content: &str,
-    base_path: &str,
-) -> Result<Option<BTreeSet<String>>, TaxonomyLoaderError> {
-    let doc = Document::parse(content)?;
-    let base_dir = xml_util::base_dir_from_path(base_path);
-
-    // Embedded links can point into the schema that holds them, which a
-    // `linkbaseRef` reaches only as a linkbase.
-    let is_schema = doc.root_element().tag_name().name() == "schema";
-
-    let mut schema_refs = None;
-    for link in doc
-        .root_element()
-        .descendants()
-        .filter(|node| node.tag_name().name() == "definitionLink")
+        .filter(|node| node.has_tag_name((LINK_NS, "linkbaseRef")))
     {
-        schema_refs.get_or_insert_with(BTreeSet::new).extend(
-            link.children()
-                .filter(|node| node.tag_name().name() == "loc")
-                .filter_map(|loc| loc.attribute((XLINK_NS, "href")))
-                .filter_map(|href| {
-                    resolve_other_document(&base_dir, href)
-                        .or_else(|| is_schema.then(|| base_path.to_string()))
-                }),
-        );
+        if may_hold_definition_links(node.attribute((XLINK_NS, "role")).map(str::trim))
+            && let Some(href) = node
+                .attribute((XLINK_NS, "href"))
+                .or_else(|| xml_util::unqualified_attribute(node, "href"))
+        {
+            let reference = xml_util::resolve_reference(base_path, node, href);
+            if seen.insert(reference.clone()) {
+                targets.push(reference);
+                crate::discovery::check_count(targets.len())?;
+            }
+        }
     }
-    Ok(schema_refs)
-}
-
-/// Resolves the document part of an `xlink:href`, or `None` when the href only
-/// names a fragment of the document it appears in.
-fn resolve_other_document(base_dir: &str, href: &str) -> Option<String> {
-    let document = href.split_once('#').map_or(href, |(document, _)| document);
-    (!document.is_empty()).then(|| xml_util::resolve_path(base_dir, document))
+    Ok(targets)
 }
 
 #[cfg(test)]
@@ -589,12 +626,9 @@ mod tests {
             .iter()
             .map(|(prefix, namespace)| ((*prefix).to_string(), (*namespace).to_string()))
             .collect();
-        Ok(extract_qname_from_href(
-            href,
-            "linkbase.xml",
-            &ns_map,
-            &index,
-        ))
+        let doc = Document::parse(&schema)?;
+        let reference = xml_util::resolve_reference("linkbase.xml", doc.root_element(), href);
+        Ok(extract_qname_from_href(&reference, "", &ns_map, &index))
     }
 
     #[test]

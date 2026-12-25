@@ -16,10 +16,13 @@ local taxonomy cache. The verdict covers selected rules only.
    unsupported inline layout fails. Check both manifest scenarios, CLI exit codes, the
    facade, both pinned filings and the packaged profile.
 2. **Taxonomy, contexts and stream.** Review in two PRs.
-   - Integrate loader I/O and definition networks first. Check both HTTP
+   - [#526](https://github.com/EffortlessMetrics/xbrlkit/pull/526) integrates
+     loader I/O and definition networks. Check both HTTP
      feature states, local path confinement, defaults, typed values, the two
      pinned submissions and `@REQ-XK-TAXONOMY-LOADER`. Preserve the alpha.4
      string-valued domain map and test the published validator against it.
+     Include a negative control for excessive sibling references and check
+     membership across roots, roles and namespace-free schema includes.
    - Then integrate namespace-aware contexts and the plain instance reader.
      Check malformed inputs, member placement, the default namespace and
      streaming scenarios. Keep the inline filing path separate.
@@ -58,9 +61,11 @@ Confirm the eleven-package set against the registry, exercise the installed
 CLI outside the checkout, and build an external facade consumer. Also run
 the exact alpha.4 facade against the new siblings with the profile from the
 alpha.4 CLI archive. The valid DEI fixture must have all 14 required facts
-and zero missing-fact errors. Tag only
-the verified commit. After publication verify registry checksums, VCS commit
-IDs and fresh registry consumers. Record the result under
+and zero missing-fact errors. Follow the publication order in
+[#524](https://github.com/EffortlessMetrics/xbrlkit/pull/524). Publish the
+qualified commit, check registry checksums and VCS commit IDs, then run a
+fresh registry consumer and CLI installation. Only then tag that commit
+and create the GitHub prerelease. Record the result under
 [release-campaign](../docs/release-campaign/).
 
 Before publication, revert a failing group via a reviewed PR or repair it

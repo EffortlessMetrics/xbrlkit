@@ -539,11 +539,60 @@ fn unusable_members_are_left_out_but_their_children_stay() -> anyhow::Result<()>
 }
 
 #[test]
+fn exclusions_span_roots_in_one_axis_role_only() -> anyhow::Result<()> {
+    let roots: (&str, &[Arc<'_>]) = (
+        "a",
+        &[
+            ("dimension-domain", "Axis", "Domain"),
+            (
+                r#"dimension-domain xbrldt:targetRole="urn:role:elsewhere""#,
+                "Axis",
+                "OtherDomain",
+            ),
+            ("domain-member", "Domain", "Child"),
+            ("domain-member", "Child", "OtherChild"),
+            ("dimension-domain", "OtherAxis", "Domain"),
+        ],
+    );
+    let exclusion: (&str, &[Arc<'_>]) = (
+        "elsewhere",
+        &[(
+            r#"domain-member xbrldt:usable="false""#,
+            "OtherDomain",
+            "Child",
+        )],
+    );
+    let taxonomy = load_links(&[roots, exclusion])?;
+    anyhow::ensure!(!accepts(&taxonomy, "Axis", "Child"));
+    anyhow::ensure!(accepts(&taxonomy, "Axis", "OtherChild"));
+    anyhow::ensure!(accepts(&taxonomy, "OtherAxis", "Child"));
+
+    let taxonomy = load_links(&[
+        roots,
+        exclusion,
+        (
+            "b",
+            &[
+                ("dimension-domain", "Axis", "Domain"),
+                ("domain-member", "Domain", "Child"),
+            ],
+        ),
+    ])?;
+    anyhow::ensure!(accepts(&taxonomy, "Axis", "Child"));
+    Ok(())
+}
+
+#[test]
 fn prohibition_applies_to_equivalent_arcs_by_priority() -> anyhow::Result<()> {
     let base = r#"domain-member order="1.0" priority="1""#;
     for (other, kept) in [
         // Equal priority: the prohibition wins.
         (r#"domain-member use="prohibited" priority="1""#, false),
+        (r#"domain-member use=" prohibited " priority=" 1 ""#, false),
+        (
+            r#"domain-member xbrldt:use="prohibited" priority="2""#,
+            true,
+        ),
         (r#"domain-member use="prohibited" priority="2""#, false),
         (r#"domain-member use="prohibited""#, true),
         // Another order makes another relationship.
@@ -712,12 +761,107 @@ fn a_definition_linkbase_reference_must_lead_to_a_linkbase() -> anyhow::Result<(
         ),
         (
             "base.xsd",
-            &schema(&linkbase(&definition_link("a", "", AXIS_ARCS))),
+            &schema(&named_linkbase("lb", &definition_link("a", "", AXIS_ARCS))),
         ),
     ])
     .context("embedded linkbase")?;
     anyhow::ensure!(accepts(&taxonomy, "Axis", "Parent"));
 
+    Ok(())
+}
+
+#[test]
+fn fragments_select_only_the_named_linkbases_even_on_repeat_reads() -> anyhow::Result<()> {
+    let base = schema(
+        &[
+            named_linkbase("first", &definition_link("a", "", AXIS_ARCS)),
+            named_linkbase(
+                "second",
+                &definition_link("a", "", &[("domain-member", "Domain", "Child")]),
+            ),
+            named_linkbase("other", &definition_link("a", "missing.xsd", AXIS_ARCS)),
+        ]
+        .concat(),
+    );
+    let first = linkbase_ref("definition", "base.xsd#f%69rst");
+    let second = linkbase_ref("definition", "base.xsd#second");
+    let run = |refs: &str| load(&[("entry.xsd", &schema(refs)), ("base.xsd", &base)]);
+    let taxonomy = run(&first)?;
+    anyhow::ensure!(accepts(&taxonomy, "Axis", "Parent"));
+    anyhow::ensure!(!accepts(&taxonomy, "Axis", "Child"));
+    let taxonomy = run(&format!("{first}{second}"))?;
+    anyhow::ensure!(accepts(&taxonomy, "Axis", "Parent"));
+    anyhow::ensure!(accepts(&taxonomy, "Axis", "Child"));
+    for id in ["missing", "t_Axis"] {
+        let absent = linkbase_ref("definition", &format!("base.xsd#{id}"));
+        anyhow::ensure!(matches!(
+            run(&format!("{first}{absent}")),
+            Err(TaxonomyLoaderError::InvalidLinkbaseRef(_))
+        ));
+    }
+    Ok(())
+}
+
+fn named_linkbase(id: &str, links: &str) -> String {
+    linkbase(links).replacen(
+        "<link:linkbase ",
+        &format!(r#"<link:linkbase id="{id}" "#),
+        1,
+    )
+}
+
+#[test]
+fn an_import_or_self_reference_cannot_hide_a_missing_linkbase() -> anyhow::Result<()> {
+    let import = r#"<xs:import schemaLocation="base.xsd" namespace="urn:base"/>"#;
+    for href in ["base.xsd", "base.xsd#missing", "#missing"] {
+        let reference = linkbase_ref("definition", href);
+        let entry = plain_schema(
+            "urn:t",
+            &format!("{import}<xs:annotation><xs:appinfo>{reference}</xs:appinfo></xs:annotation>"),
+        );
+        let result = load(&[
+            ("entry.xsd", &entry),
+            ("base.xsd", &plain_schema("urn:base", "")),
+        ]);
+        anyhow::ensure!(
+            matches!(result, Err(TaxonomyLoaderError::InvalidLinkbaseRef(_))),
+            "{href}: {result:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn padded_or_percent_encoded_fragment_locators_resolve_the_actual_id() -> anyhow::Result<()> {
+    for href in ["  #t_Axis  ", "#t_Ax%69s"] {
+        let links = definition_link("a", "", AXIS_ARCS).replace("#t_Axis", href);
+        let taxonomy = load(&[("entry.xsd", &schema(&linkbase(&links)))])?;
+        anyhow::ensure!(accepts(&taxonomy, "Axis", "Parent"), "{href}");
+    }
+    Ok(())
+}
+
+#[test]
+fn xml_base_applies_at_each_reference_and_its_ancestors() -> anyhow::Result<()> {
+    let entry = plain_schema(
+        "urn:entry",
+        &format!(
+            r#"<xs:annotation xml:base="links/"><xs:appinfo>{}</xs:appinfo></xs:annotation>"#,
+            linkbase_ref("definition", "d.xml")
+        ),
+    );
+    let links = definition_link("a", "schema.xsd", AXIS_ARCS)
+        .replace(
+            "<link:definitionLink ",
+            r#"<link:definitionLink xml:base="../types/" "#,
+        )
+        .replace("<link:loc ", r#"<link:loc xml:base="v1/" "#);
+    let taxonomy = load(&[
+        ("entry.xsd", &entry),
+        ("links/d.xml", &linkbase(&links)),
+        ("types/v1/schema.xsd", &schema("")),
+    ])?;
+    anyhow::ensure!(accepts(&taxonomy, "Axis", "Parent"));
     Ok(())
 }
 
@@ -769,6 +913,7 @@ fn plain_schema(namespace: &str, body: &str) -> String {
 fn typed_dimensions_take_the_type_of_their_domain_element() -> anyhow::Result<()> {
     let axes = [
         ("Date", "types.xsd#d_date"),
+        ("Encoded", "types.xsd#d%5Fdate"),
         ("Alias", "types.xsd#d_alias"),
         ("Anonymous", "types.xsd#d_anonymous"),
         ("Faceted", "types.xsd#d_faceted"),
@@ -819,6 +964,7 @@ fn typed_dimensions_take_the_type_of_their_domain_element() -> anyhow::Result<()
     };
 
     anyhow::ensure!(value_type("Date")? == "xs:date");
+    anyhow::ensure!(value_type("Encoded")? == "xs:date");
     anyhow::ensure!(value_type("Alias")? == "xs:dateTime");
     anyhow::ensure!(value_type("Anonymous")? == "xs:dateTime");
     anyhow::ensure!(value_type("Local")? == "xs:positiveInteger");
@@ -896,6 +1042,32 @@ fn an_included_schema_without_a_namespace_takes_that_of_each_including_schema() 
         "{error}"
     );
 
+    Ok(())
+}
+
+#[test]
+fn embedded_links_bind_to_each_including_namespace() -> anyhow::Result<()> {
+    let chameleon = schema(&linkbase(&definition_link("a", "", AXIS_ARCS)))
+        .replace(r#"targetNamespace="urn:t""#, "");
+    let include = r#"<xs:include schemaLocation="chameleon.xsd"/>"#;
+    let import = r#"<xs:import namespace="urn:u" schemaLocation="u.xsd"/>"#;
+    let taxonomy = load(&[
+        (
+            "entry.xsd",
+            &plain_schema("urn:t", &format!("{include}{import}")),
+        ),
+        ("u.xsd", &plain_schema("urn:u", include)),
+        ("chameleon.xsd", &chameleon),
+    ])?;
+    for (own, other) in [("urn:t", "urn:u"), ("urn:u", "urn:t")] {
+        let axis = format!("{{{own}}}Axis");
+        taxonomy.validate_member(&axis, &format!("{{{own}}}Parent"))?;
+        anyhow::ensure!(
+            taxonomy
+                .validate_member(&axis, &format!("{{{other}}}Parent"))
+                .is_err()
+        );
+    }
     Ok(())
 }
 

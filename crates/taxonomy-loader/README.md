@@ -19,4 +19,14 @@ xbrlkit-taxonomy-loader = { version = "=0.1.0-alpha.5", features = ["http"] }
 Loading blocks the calling thread. In async code, run it inside
 `tokio::task::spawn_blocking` or an equivalent.
 
+## Discovery limits
+
+One load follows at most 128 schemas in an import chain and schedules at
+most 1,024 distinct requests, including the entrypoint. An include under
+a different namespace or a reference to a different embedded linkbase ID
+can require a separate view of the same document. The loader fetches that
+document once and charges each parsed view against a 256 MiB total XML
+budget. Cached documents count too. Each HTTP response is limited to 10 MiB.
+Exceeding a limit fails the load instead of returning a partial taxonomy.
+
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

@@ -1798,6 +1798,7 @@ version = "0.1.0-alpha.5"
 dependencies = [
  "anyhow",
  "serde_json",
+ "tempfile",
  "walkdir",
  "xbrlkit-contexts",
  "xbrlkit-feature-grid",
