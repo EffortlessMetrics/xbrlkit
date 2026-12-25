@@ -55,44 +55,29 @@ const INLINE_NAMESPACES: [&str; 2] = [
     "http://www.xbrl.org/2008/inlineXBRL",
 ];
 
-/// Whether the text has a start tag that belongs to an inline namespace.
-///
-/// This reads the text rather than a parsed document, so it also works for
-/// HTML that is not well-formed XML. Naming the namespace is not enough: a
-/// document may only mention it, or declare a prefix that it never uses.
+/// Look for an element in the inline vocabulary even in ordinary HTML with
+/// unclosed tags. Resolve names in scope and ignore comments and CDATA.
+/// Namespace values can use character references.
 fn has_inline_start_tag(source: &str) -> bool {
-    INLINE_NAMESPACES.iter().any(|namespace| {
-        source.match_indices(namespace).any(|(start, _)| {
-            let Some((before, after)) = source.split_at_checked(start) else {
-                return false;
-            };
-            let Some(after) = after.strip_prefix(namespace) else {
-                return false;
-            };
-            let Some(before) = ['"', '\'']
-                .into_iter()
-                .find_map(|quote| {
-                    after.strip_prefix(quote)?;
-                    before.strip_suffix(quote)
-                })
-                .and_then(|before| before.trim_end().strip_suffix('='))
-            else {
-                return false;
-            };
-            let attribute = before
-                .trim_end()
-                .rsplit(|c: char| c.is_whitespace() || matches!(c, '"' | '\''))
-                .next();
-            match attribute.and_then(|name| name.strip_prefix("xmlns")) {
-                // A default namespace applies to the element that declares it.
-                Some("") => true,
-                Some(prefix) => prefix
-                    .strip_prefix(':')
-                    .is_some_and(|prefix| source.contains(&format!("<{prefix}:"))),
-                None => false,
-            }
-        })
-    })
+    use quick_xml::{NsReader, events::Event, name::ResolveResult};
+
+    let mut reader = NsReader::from_str(source);
+    reader.config_mut().check_end_names = false;
+    reader.config_mut().allow_unmatched_ends = true;
+    while let Ok((namespace, event)) = reader.read_resolved_event() {
+        if matches!(event, Event::Eof) {
+            break;
+        }
+        if matches!(event, Event::Start(_) | Event::Empty(_))
+            && let ResolveResult::Bound(ns) = namespace
+            && let Ok(raw) = std::str::from_utf8(ns.as_ref())
+            && let Ok(uri) = quick_xml::escape::unescape(raw)
+            && INLINE_NAMESPACES.contains(&uri.as_ref())
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn has_inline_markup(inline: &InlineDocument) -> bool {
@@ -115,12 +100,7 @@ fn is_inline_member(document: &Document) -> bool {
                 .iter()
                 .any(|html| extension.eq_ignore_ascii_case(html))
         });
-    is_html
-        && document.content().is_some_and(|source| {
-            has_inline_start_tag(source)
-                && parse_inline_document(source, &document.filename)
-                    .map_or(true, |inline| has_inline_markup(&inline))
-        })
+    is_html && document.content().is_some_and(has_inline_start_tag)
 }
 
 /// `'a.htm' (EX-13), 'b.htm' (EX-99.1)`.
@@ -396,6 +376,34 @@ mod tests {
             .context("malformed")?;
         anyhow::ensure!(matches!(error, FilingLoadError::Malformed(_)), "{error}");
 
+        Ok(())
+    }
+
+    #[test]
+    fn exhibit_namespaces_are_resolved_on_start_tags() -> anyhow::Result<()> {
+        let escaped =
+            r#"<html xmlns:n="http://www.xbrl.org/2013/inline&#88;BRL"><n:header/></html>"#;
+        let message = unsupported(&submission(
+            "10-Q",
+            &[("10-Q", "q.htm", INLINE), ("EX-99", "extra.htm", escaped)],
+        )?)?;
+        anyhow::ensure!(message.contains("extra.htm"), "{message}");
+        Ok(())
+    }
+
+    #[test]
+    fn comments_and_rebound_prefixes_in_loose_html_do_not_add_members() -> anyhow::Result<()> {
+        for html in [
+            r#"<html xmlns:i="http://www.xbrl.org/2013/inlineXBRL"><br><!-- <i:header/> --></html>"#,
+            r#"<html xmlns:i="http://www.xbrl.org/2013/inlineXBRL"><br><i:header xmlns:i="urn:other"/></html>"#,
+            r#"<html><br><!-- <i:header xmlns:i="http://www.xbrl.org/2013/inlineXBRL"/> --></html>"#,
+        ] {
+            let filing = submission(
+                "10-Q",
+                &[("10-Q", "q.htm", INLINE), ("EX-99", "extra.htm", html)],
+            )?;
+            anyhow::ensure!(assemble_submission(&filing)?.primary_member() == "q.htm");
+        }
         Ok(())
     }
 }

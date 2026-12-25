@@ -1873,8 +1873,6 @@
       "module": "FEAT-XK-SEC-INLINE:inline-restrictions",
       "crates": [
         "xbrlkit-inline",
-        "xbrlkit-inline",
-        "xbrlkit-validation",
         "xbrlkit-validation",
         "xbrlkit-profiles",
         "xbrlkit-report-types",
@@ -1894,8 +1892,6 @@
       ],
       "allowed_edit_roots": [
         "crates/ixhtml-scan",
-        "crates/ixhtml-scan",
-        "crates/validation-run",
         "crates/validation-run",
         "crates/sec-profile-types",
         "crates/xbrl-report-types",
@@ -1905,6 +1901,7 @@
         "crates/xbrlkit-cli",
         "xtask",
         "specs/features/sec",
+        "fixtures/synthetic/sec/inline",
         "profiles/sec/efm-77/opco"
       ],
       "suite": "synthetic",
@@ -1930,8 +1927,6 @@
       "module": "FEAT-XK-SEC-INLINE:inline-restrictions",
       "crates": [
         "xbrlkit-inline",
-        "xbrlkit-inline",
-        "xbrlkit-validation",
         "xbrlkit-validation",
         "xbrlkit-profiles",
         "xbrlkit-report-types",
@@ -1951,8 +1946,6 @@
       ],
       "allowed_edit_roots": [
         "crates/ixhtml-scan",
-        "crates/ixhtml-scan",
-        "crates/validation-run",
         "crates/validation-run",
         "crates/sec-profile-types",
         "crates/xbrl-report-types",
@@ -1962,6 +1955,7 @@
         "crates/xbrlkit-cli",
         "xtask",
         "specs/features/sec",
+        "fixtures/synthetic/sec/inline",
         "profiles/sec/efm-77/opco"
       ],
       "suite": "synthetic",

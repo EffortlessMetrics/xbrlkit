@@ -173,7 +173,8 @@ pub fn load_profile_from_strs(
         );
         for form in forms {
             anyhow::ensure!(
-                *form == base_form(form)
+                !form.is_empty()
+                    && *form == base_form(form)
                     && (profile.forms.is_empty() || profile.forms.contains(form)),
                 "profile {profile_id}: required_fact_forms for '{fact}' names form '{form}', \
                  which is not a base form declared by the profile"
@@ -307,6 +308,27 @@ mod tests {
         let yaml = serde_yaml::to_string(&pack).context("serializes")?;
         anyhow::ensure!(!yaml.contains("required_fact_forms"), "{yaml}");
 
+        Ok(())
+    }
+
+    #[test]
+    fn a_missing_form_list_does_not_permit_blank_scopes() -> anyhow::Result<()> {
+        for form in ["", " ", " 10-K"] {
+            let yaml =
+                format!("required_facts: [dei:A]\nrequired_fact_forms: {{dei:A: [{form:?}]}}");
+            let result = load_profile_from_strs(
+                &ProfileFiles {
+                    profile_yaml: "{id: p, label: p}",
+                    inline_rules_yaml: "{}",
+                    accepted_taxonomies_yaml: "{}",
+                    edgartaxonomies_xml: "",
+                    required_facts_yaml: &yaml,
+                },
+                "p",
+            );
+            let error = result.err().context("invalid fact scope loaded")?;
+            anyhow::ensure!(error.to_string().contains("required_fact_forms"), "{error}");
+        }
         Ok(())
     }
 

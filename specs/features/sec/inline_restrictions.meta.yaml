@@ -5,7 +5,7 @@ scenarios:
   SCN-XK-SEC-INLINE-001:
     ac_id: AC-XK-SEC-INLINE-001
     req_id: REQ-XK-SEC-INLINE
-    crates: [xbrlkit-inline, xbrlkit-inline, xbrlkit-validation, xbrlkit-validation, xbrlkit-profiles, xbrlkit-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps, xbrlkit-cli, xtask]
+    crates: [xbrlkit-inline, xbrlkit-validation, xbrlkit-profiles, xbrlkit-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps, xbrlkit-cli, xtask]
     fixtures: [synthetic/sec/inline/ix-fraction-01]
     profile_pack: sec/efm-77/opco
     receipts: [validation.report.v1, scenario.run.v1]
@@ -14,8 +14,6 @@ scenarios:
     execution: direct
     allowed_edit_roots:
       - crates/ixhtml-scan
-      - crates/ixhtml-scan
-      - crates/validation-run
       - crates/validation-run
       - crates/sec-profile-types
       - crates/xbrl-report-types
@@ -25,11 +23,12 @@ scenarios:
       - crates/xbrlkit-cli
       - xtask
       - specs/features/sec
+      - fixtures/synthetic/sec/inline
       - profiles/sec/efm-77/opco
   SCN-XK-SEC-INLINE-002:
     ac_id: AC-XK-SEC-INLINE-002
     req_id: REQ-XK-SEC-INLINE
-    crates: [xbrlkit-inline, xbrlkit-inline, xbrlkit-validation, xbrlkit-validation, xbrlkit-profiles, xbrlkit-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps, xbrlkit-cli, xtask]
+    crates: [xbrlkit-inline, xbrlkit-validation, xbrlkit-profiles, xbrlkit-report-types, scenario-runner, xbrlkit-bdd, xbrlkit-bdd-steps, xbrlkit-cli, xtask]
     fixtures: [synthetic/sec/inline/ix-tuple-01]
     profile_pack: sec/efm-77/opco
     receipts: [validation.report.v1, scenario.run.v1]
@@ -38,8 +37,6 @@ scenarios:
     execution: direct
     allowed_edit_roots:
       - crates/ixhtml-scan
-      - crates/ixhtml-scan
-      - crates/validation-run
       - crates/validation-run
       - crates/sec-profile-types
       - crates/xbrl-report-types
@@ -49,4 +46,5 @@ scenarios:
       - crates/xbrlkit-cli
       - xtask
       - specs/features/sec
+      - fixtures/synthetic/sec/inline
       - profiles/sec/efm-77/opco

@@ -94,7 +94,20 @@ fn the_facade_alone_validates_a_submission() -> anyhow::Result<()> {
         run.report.findings
     );
     let (json, _) = export_json(&run.report).context("export succeeds")?;
-    anyhow::ensure!(json.contains("dei:DocumentType"), "{json}");
+    let exported: serde_json::Value = serde_json::from_str(&json)?;
+    let facts = exported
+        .get("facts")
+        .and_then(serde_json::Value::as_array)
+        .context("facts array")?;
+    anyhow::ensure!(
+        facts.iter().any(|fact| {
+            let field = |key: &str| fact.get(key).and_then(serde_json::Value::as_str);
+            field("concept") == Some("{http://xbrl.sec.gov/dei/2024}DocumentType")
+                && field("context_ref") == Some("c1")
+                && field("value") == Some("10-K")
+        }),
+        "exported facts: {facts:?}"
+    );
 
     Ok(())
 }

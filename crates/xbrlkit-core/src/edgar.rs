@@ -381,7 +381,7 @@ fn parse_documents(input: &str) -> Result<(Vec<Document>, bool), FilingLoadError
         }
         documents.push(document);
     }
-    let terminated = rest.trim_start().starts_with("</SEC-DOCUMENT>");
+    let terminated = rest.trim() == "</SEC-DOCUMENT>";
     Ok((documents, terminated))
 }
 
@@ -615,6 +615,16 @@ FILER:\n\
         anyhow::ensure!(warning.rule_id == "SEC.SUBMISSION.DOCUMENT_COUNT");
         anyhow::ensure!(warning.severity == "warning");
         anyhow::ensure!(receipt.notes == [warning.message]);
+
+        for suffix in ["trailing data", "</SEC-DOCUMENT>", "<DOCUMENT"] {
+            anyhow::ensure!(
+                matches!(
+                    load_from_submission(&format!("{short}{suffix}")),
+                    Err(FilingLoadError::Malformed(_))
+                ),
+                "data after the terminator: {suffix}"
+            );
+        }
 
         let inline = short.replace(
             "<html>",

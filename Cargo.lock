@@ -1902,6 +1902,7 @@ name = "xbrlkit-rs"
 version = "0.1.0-alpha.5"
 dependencies = [
  "anyhow",
+ "quick-xml",
  "serde",
  "serde_json",
  "tempfile",

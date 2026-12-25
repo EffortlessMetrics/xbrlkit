@@ -14,6 +14,8 @@
 - `diff_reports` also compares unit, decimals, language and nil state. Each change line now starts with `-` (left only) or `+` (right only), and the receipt notes that context and unit ids are compared as written.
 - `export_json` and `export_json_to` keep the cause of a failure in the error chain, so a caller can test for a broken pipe or full disk.
 - The JSON export is documented as a dump of the internal report. It was called OIM before, but it never had that structure.
+- Fragment scanning follows scoped namespace aliases and nested inline markup, including hidden elements. Only a schema-instance `nil` attribute marks a fact as nil. Text in comments and CDATA cannot introduce inline elements.
+- The English month-name date transform requires a year and expands two-digit years. The SEC year duration transform converts fractional years into whole years, months and days.
 
 ### 0.1.0-alpha.4 - 2026-12-14 (published)
 

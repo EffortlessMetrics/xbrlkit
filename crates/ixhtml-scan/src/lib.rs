@@ -15,150 +15,273 @@ pub struct InlineFragment {
     pub attributes: BTreeMap<String, String>,
 }
 
+/// Scans fragments of markup that need not be well-formed XML.
+///
+/// Returns all inline elements in document order, including nested and hidden
+/// ones. An unbound `ix` prefix is accepted in loose fixtures. Explicit
+/// namespace bindings take precedence and are scoped to their element.
+/// Inline names are returned as `ix:local`. Values omit excluded text and
+/// resolve character references. Prefer [`parse_inline_document`] for filings.
 #[must_use]
 pub fn scan_inline_fragments(html: &str) -> Vec<InlineFragment> {
-    let mut fragments = Vec::new();
-    let mut offset = 0;
-    while let Some(relative_start) = html[offset..].find("<ix:") {
-        let start = offset + relative_start;
-        let Some(tag_end) = find_tag_end(html, start) else {
-            break;
-        };
-        let tag_body = &html[start + 1..tag_end];
-        if tag_body.starts_with('/') {
-            offset = tag_end + 1;
-            continue;
-        }
-        let self_closing = tag_body.trim_end().ends_with('/');
-        let trimmed_tag = tag_body.trim_end_matches('/').trim();
-        let (element_name, attributes) = parse_start_tag(trimmed_tag);
-        if !element_name.starts_with("ix:") {
-            offset = tag_end + 1;
-            continue;
-        }
-        let (value, next_offset) = if self_closing {
-            (String::new(), tag_end + 1)
-        } else {
-            let close_tag = format!("</{element_name}>");
-            if let Some(relative_close) = html[tag_end + 1..].find(&close_tag) {
-                let value_end = tag_end + 1 + relative_close;
-                (
-                    strip_tags(&html[tag_end + 1..value_end]).trim().to_string(),
-                    value_end + close_tag.len(),
-                )
-            } else {
-                (String::new(), tag_end + 1)
-            }
-        };
-        fragments.push(InlineFragment {
-            element_name: element_name.to_string(),
-            fact_name: attributes.get("name").cloned(),
-            context_ref: attributes.get("contextRef").cloned(),
-            unit_ref: attributes.get("unitRef").cloned(),
-            decimals: attributes.get("decimals").cloned(),
-            value,
-            attributes,
-        });
-        offset = next_offset;
-    }
-    fragments
+    scan_fragments(html)
+        .into_iter()
+        .map(|item| item.fragment)
+        .collect()
 }
 
-fn find_tag_end(html: &str, start: usize) -> Option<usize> {
+struct Scanned {
+    fragment: InlineFragment,
+    nil: bool,
+}
+
+/// Keep only the bindings shadowed by each open tag, to avoid copying all
+/// the root's taxonomy declarations at every level of the document.
+struct Open<'a> {
+    name: &'a str,
+    previous: Vec<(String, Option<String>)>,
+    value: Option<(usize, usize)>,
+}
+
+#[derive(Default)]
+struct Scanner<'a> {
+    open: Vec<Open<'a>>,
+    namespaces: BTreeMap<String, String>,
+    fragments: Vec<Scanned>,
+    text: String,
+}
+
+impl<'a> Scanner<'a> {
+    fn start(&mut self, tag: &'a str) {
+        let (tag, empty) = tag.strip_suffix('/').map_or((tag, false), |s| (s, true));
+        let (name, attributes) = parse_start_tag(tag.trim());
+        let mut previous = Vec::new();
+        for (key, value) in &attributes {
+            let prefix = if key == "xmlns" {
+                ""
+            } else if let Some(prefix) = key.strip_prefix("xmlns:") {
+                prefix
+            } else {
+                continue;
+            };
+            let old = self.namespaces.insert(prefix.to_string(), value.clone());
+            previous.push((prefix.to_string(), old));
+        }
+        let (prefix, local) = name.split_once(':').unwrap_or(("", name));
+        let bound = self.namespaces.get(prefix).map(String::as_str);
+        let value = if inline::is_inline_namespace(bound) || (prefix == "ix" && bound.is_none()) {
+            let position = (self.fragments.len(), self.text.len());
+            let nil = attributes.iter().any(|(key, value)| {
+                key.split_once(':').is_some_and(|(prefix, local)| {
+                    !prefix.is_empty()
+                        && local == "nil"
+                        && self.namespaces.get(prefix).map(String::as_str) == Some(inline::XSI)
+                        && matches!(value.trim(), "true" | "1")
+                })
+            });
+            self.fragments.push(Scanned {
+                nil,
+                fragment: InlineFragment {
+                    element_name: format!("ix:{local}"),
+                    fact_name: attributes.get("name").cloned(),
+                    context_ref: attributes.get("contextRef").cloned(),
+                    unit_ref: attributes.get("unitRef").cloned(),
+                    decimals: attributes.get("decimals").cloned(),
+                    value: String::new(),
+                    attributes,
+                },
+            });
+            Some(position)
+        } else {
+            None
+        };
+        self.open.push(Open {
+            name,
+            previous,
+            value,
+        });
+        if empty {
+            self.end(name);
+        }
+    }
+
+    fn end(&mut self, name: &str) {
+        let Some(position) = self.open.iter().rposition(|element| element.name == name) else {
+            return;
+        };
+        while self.open.len() > position {
+            let Some(element) = self.open.pop() else {
+                break;
+            };
+            for (prefix, old) in element.previous {
+                if let Some(uri) = old {
+                    self.namespaces.insert(prefix, uri);
+                } else {
+                    self.namespaces.remove(&prefix);
+                }
+            }
+            if self.open.len() == position
+                && let Some((index, start)) = element.value
+                && let Some(scanned) = self.fragments.get_mut(index)
+                && let Some(value) = self.text.get(start..)
+            {
+                scanned.fragment.value = value.trim().to_string();
+                if scanned.fragment.element_name == "ix:exclude" {
+                    self.text.truncate(start);
+                }
+            }
+        }
+    }
+}
+
+fn scan_fragments(mut rest: &str) -> Vec<Scanned> {
+    let mut scanner = Scanner::default();
+    while let Some((data, markup)) = rest.split_once('<') {
+        push_character_data(data, &mut scanner.text);
+        let Some(tag) = rest.get(data.len()..) else {
+            break;
+        };
+        if let Some((content, after)) = split_non_markup(tag) {
+            scanner.text.push_str(content);
+            rest = after;
+            continue;
+        }
+        let Some((body, after)) = find_tag_end(tag)
+            .and_then(|end| tag.split_at_checked(end))
+            .and_then(|(body, after)| Some((body.strip_prefix('<')?, after.strip_prefix('>')?)))
+        else {
+            scanner.text.push('<');
+            rest = markup;
+            continue;
+        };
+        rest = after;
+        if let Some(name) = body.strip_prefix('/') {
+            scanner.end(name.trim());
+        } else if !body.starts_with('!') {
+            scanner.start(body.trim_end());
+        }
+    }
+    scanner.fragments
+}
+
+/// Appends character data to `out`, resolving numeric character references and
+/// the named ones that occur in numbers and plain text. Any other `&` is kept.
+fn push_character_data(mut data: &str, out: &mut String) {
+    while let Some((before, after)) = data.split_once('&') {
+        out.push_str(before);
+        let reference = after.split_once(['&', ';']).and_then(|(name, rest)| {
+            if !after.strip_prefix(name)?.starts_with(';') {
+                return None;
+            }
+            let ch = match name {
+                "amp" => '&',
+                "lt" => '<',
+                "gt" => '>',
+                "quot" => '"',
+                "apos" => '\'',
+                "nbsp" => '\u{a0}',
+                "ndash" => '\u{2013}',
+                "mdash" => '\u{2014}',
+                _ => {
+                    let number = name.strip_prefix('#')?;
+                    let code = match number.strip_prefix(['x', 'X']) {
+                        Some(hex) => u32::from_str_radix(hex, 16),
+                        None => number.parse(),
+                    };
+                    char::from_u32(code.ok()?)?
+                }
+            };
+            Some((ch, rest))
+        });
+        let (ch, rest) = reference.unwrap_or(('&', after));
+        out.push(ch);
+        data = rest;
+    }
+    out.push_str(data);
+}
+
+/// Splits a leading comment, CDATA section or processing instruction off
+/// `markup`, returning the character data it contributes and what follows it.
+/// An unterminated one runs to the end of the input.
+fn split_non_markup(markup: &str) -> Option<(&str, &str)> {
+    let (is_text, body, close) = if let Some(body) = markup.strip_prefix("<!--") {
+        (false, body, "-->")
+    } else if let Some(body) = markup.strip_prefix("<![CDATA[") {
+        (true, body, "]]>")
+    } else {
+        (false, markup.strip_prefix("<?")?, "?>")
+    };
+    let (content, after) = body.split_once(close).unwrap_or((body, ""));
+    Some((if is_text { content } else { "" }, after))
+}
+
+/// Finds the `>` that ends the tag at the start of `markup`. `None` means the
+/// leading `<` does not start a tag. Only a quote that opens an attribute value
+/// hides delimiters, so a stray one cannot swallow the tags that follow.
+fn find_tag_end(markup: &str) -> Option<usize> {
+    let body = markup.strip_prefix('<')?;
+    if !body.starts_with(|ch: char| ch.is_alphabetic() || matches!(ch, '_' | '/' | '!')) {
+        return None;
+    }
     let mut quote = None;
-    for (relative_index, ch) in html[start..].char_indices() {
-        match ch {
-            '"' | '\'' if quote.is_none() => quote = Some(ch),
-            _ if quote == Some(ch) => quote = None,
-            '>' if quote.is_none() => return Some(start + relative_index),
+    let mut after_equals = false;
+    for (index, ch) in body.char_indices() {
+        match (quote, ch) {
+            (Some(open), _) => {
+                if ch == open {
+                    quote = None;
+                }
+            }
+            (None, '"' | '\'') if after_equals => quote = Some(ch),
+            (None, '>') => return index.checked_add(1),
+            (None, '<') => return None,
             _ => {}
         }
+        after_equals = ch == '=' || (after_equals && ch.is_whitespace());
     }
     None
 }
 
-fn parse_start_tag(tag_body: &str) -> (&str, BTreeMap<String, String>) {
-    let mut split_index = tag_body.len();
-    for (index, ch) in tag_body.char_indices() {
-        if ch.is_whitespace() {
-            split_index = index;
-            break;
-        }
-    }
-    let element_name = &tag_body[..split_index];
-    let attributes = parse_attributes(&tag_body[split_index..]);
-    (element_name, attributes)
-}
-
-fn parse_attributes(raw: &str) -> BTreeMap<String, String> {
-    let bytes = raw.as_bytes();
+fn parse_start_tag(body: &str) -> (&str, BTreeMap<String, String>) {
+    let (name, mut rest) = body.split_once(char::is_whitespace).unwrap_or((body, ""));
     let mut attributes = BTreeMap::new();
-    let mut index = 0;
-    while index < bytes.len() {
-        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
-        if index >= bytes.len() {
+    loop {
+        rest = rest.trim_start();
+        if rest.is_empty() {
             break;
         }
-        let key_start = index;
-        while index < bytes.len() && !bytes[index].is_ascii_whitespace() && bytes[index] != b'=' {
-            index += 1;
-        }
-        let key = raw[key_start..index].trim();
-        while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-            index += 1;
-        }
-        if index < bytes.len() && bytes[index] == b'=' {
-            index += 1;
-            while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-                index += 1;
-            }
-            let value = if index < bytes.len() && matches!(bytes[index], b'"' | b'\'') {
-                let quote = bytes[index];
-                index += 1;
-                let value_start = index;
-                while index < bytes.len() && bytes[index] != quote {
-                    index += 1;
+        let key = rest
+            .split(|ch: char| ch.is_whitespace() || ch == '=')
+            .next()
+            .unwrap_or_default();
+        let Some(after) = rest.strip_prefix(key) else {
+            break;
+        };
+        rest = after.trim_start();
+        let mut value = String::new();
+        if let Some(raw) = rest.strip_prefix('=') {
+            let raw = raw.trim_start();
+            let (token, tail) = match raw.chars().next() {
+                Some(quote @ ('"' | '\'')) => {
+                    let inner = raw.strip_prefix(quote).unwrap_or(raw);
+                    inner.split_once(quote).unwrap_or((inner, ""))
                 }
-                let value = raw[value_start..index].to_string();
-                if index < bytes.len() {
-                    index += 1;
-                }
-                value
-            } else {
-                let value_start = index;
-                while index < bytes.len() && !bytes[index].is_ascii_whitespace() {
-                    index += 1;
-                }
-                raw[value_start..index].to_string()
+                _ => raw.split_once(char::is_whitespace).unwrap_or((raw, "")),
             };
-            if !key.is_empty() {
-                attributes.insert(key.to_string(), value);
-            }
-        } else if !key.is_empty() {
-            attributes.insert(key.to_string(), String::new());
+            push_character_data(token, &mut value);
+            rest = tail;
+        }
+        if !key.is_empty() {
+            attributes.insert(key.to_string(), value);
         }
     }
-    attributes
-}
-
-fn strip_tags(value: &str) -> String {
-    let mut text = String::new();
-    let mut in_tag = false;
-    for ch in value.chars() {
-        match ch {
-            '<' => in_tag = true,
-            '>' => in_tag = false,
-            _ if !in_tag => text.push(ch),
-            _ => {}
-        }
-    }
-    text
+    (name, attributes)
 }
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context as _;
+
     use super::scan_inline_fragments;
 
     #[test]
@@ -198,6 +321,98 @@ mod tests {
             Some("x>y")
         );
         assert_eq!(fragments[0].value, "10-K");
+    }
+
+    /// Name and value of every fragment.
+    fn scanned(html: &str) -> Vec<(String, String)> {
+        scan_inline_fragments(html)
+            .into_iter()
+            .map(|fragment| (fragment.element_name, fragment.value))
+            .collect()
+    }
+
+    fn pair(name: &str, value: &str) -> (String, String) {
+        (name.to_string(), value.to_string())
+    }
+
+    #[test]
+    fn finds_elements_nested_in_facts_and_headers() -> anyhow::Result<()> {
+        let html = r#"<ix:header><ix:hidden><ix:tuple/></ix:hidden><ix:references target="t"></ix:references></ix:header>
+            <ix:nonNumeric name="note">Note <ix:nonNumeric name="inner">in<b>ner</b></ix:nonNumeric > and <ix:fraction>1/2</ix:fraction> end</ix:nonNumeric>"#;
+        anyhow::ensure!(
+            scanned(html)
+                == [
+                    pair("ix:header", ""),
+                    pair("ix:hidden", ""),
+                    pair("ix:tuple", ""),
+                    pair("ix:references", ""),
+                    pair("ix:nonNumeric", "Note inner and 1/2 end"),
+                    pair("ix:nonNumeric", "inner"),
+                    pair("ix:fraction", "1/2"),
+                ]
+        );
+        anyhow::ensure!(
+            scan_inline_fragments(html)
+                .get(3)
+                .context("references")?
+                .attributes
+                .contains_key("target")
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn values_drop_excluded_text_and_resolve_references() -> anyhow::Result<()> {
+        let html = "<ix:nonFraction>1&#160;0&#x30;0<ix:exclude> (<ix:nonNumeric>a</ix:nonNumeric>)</ix:exclude></ix:nonFraction>
+            <ix:nonNumeric>A&amp;lt;&mdash;&other; & B</ix:nonNumeric>";
+        anyhow::ensure!(
+            scanned(html)
+                == [
+                    pair("ix:nonFraction", "1\u{a0}000"),
+                    pair("ix:exclude", "(a)"),
+                    pair("ix:nonNumeric", "a"),
+                    pair("ix:nonNumeric", "A&lt;\u{2014}&other; & B"),
+                ]
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn comments_and_cdata_are_not_markup() -> anyhow::Result<()> {
+        let html = r"<!-- > <ix:fraction/> --><?pi <ix:tuple/> ?>
+            <ix:nonNumeric>a<!-- <b>x</b> --><![CDATA[<ix:tuple/>]]></ix:nonNumeric>";
+        anyhow::ensure!(scanned(html) == [pair("ix:nonNumeric", "a<ix:tuple/>")]);
+
+        Ok(())
+    }
+
+    #[test]
+    fn follows_other_prefixes_bound_to_an_inline_namespace() -> anyhow::Result<()> {
+        let html = r#"<html xmlns:i="http://www.xbrl.org/2013/inlineXBRL" xmlns:o="urn:other">
+            <i:fraction>1</i:fraction><o:tuple>2</o:tuple>
+            <p xmlns:i="urn:other"><i:tuple/></p>
+            <i:tuple/><ix:tuple xmlns:ix="urn:other"/>
+            <tuple xmlns="http://www.xbrl.org/2008/inlineXBRL"/></html><i:tuple/>"#;
+        anyhow::ensure!(
+            scanned(html)
+                == [
+                    pair("ix:fraction", "1"),
+                    pair("ix:tuple", ""),
+                    pair("ix:tuple", "")
+                ]
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_markup_does_not_hide_later_elements() -> anyhow::Result<()> {
+        let html = r#"<p it's>1 < 2 <a title="x>y" <ix:tuple><ix:nonNumeric>a</ix:nonNumeric>"#;
+        anyhow::ensure!(scanned(html) == [pair("ix:tuple", ""), pair("ix:nonNumeric", "a")]);
+
+        Ok(())
     }
 }
 

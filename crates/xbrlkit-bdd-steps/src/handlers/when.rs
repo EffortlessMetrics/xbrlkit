@@ -81,7 +81,7 @@ pub(crate) fn synthesize_dimension_context_xml(ctx: &DimensionContext) -> String
         let member = lexical_qname_for_xml(member, &mut extra_namespaces);
         let _ = write!(
             members_xml,
-            "<xbrli:explicitMember dimension=\"{}\">{}</xbrli:explicitMember>",
+            "<xbrldi:explicitMember dimension=\"{}\">{}</xbrldi:explicitMember>",
             escape(&axis),
             escape(&member)
         );
@@ -92,7 +92,7 @@ pub(crate) fn synthesize_dimension_context_xml(ctx: &DimensionContext) -> String
         let value = ctx.member.as_deref().unwrap_or("");
         let _ = write!(
             typed_xml,
-            "<xbrli:typedMember dimension=\"{}\"><xbrli:value>{}</xbrli:value></xbrli:typedMember>",
+            "<xbrldi:typedMember dimension=\"{}\"><xbrli:value>{}</xbrli:value></xbrldi:typedMember>",
             escape(&axis),
             escape(value)
         );
@@ -108,7 +108,9 @@ pub(crate) fn synthesize_dimension_context_xml(ctx: &DimensionContext) -> String
             format!("<xbrli:scenario>{members_xml}{typed_xml}</xbrli:scenario>"),
         )
     };
-    let mut xmlns = String::from("xmlns:xbrli=\"http://www.xbrl.org/2003/instance\"");
+    let mut xmlns = String::from(
+        r#"xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:xbrldi="http://xbrl.org/2006/xbrldi""#,
+    );
     for (prefix, namespace) in test_fixtures::TEST_PREFIX_NAMESPACES {
         let _ = write!(xmlns, " xmlns:{prefix}=\"{namespace}\"");
     }

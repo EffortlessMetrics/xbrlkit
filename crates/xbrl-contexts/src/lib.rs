@@ -281,14 +281,17 @@ fn parse_context_element(
         .ok_or_else(|| ContextError::MissingElement("entity".to_string()))?;
 
     let entity = parse_entity(&entity_node)?;
-    let entity_segment =
-        find_child(&entity_node, "segment").map(|n| parse_dimensional_container(&n, dropped));
+    let entity_segment = find_child(&entity_node, "segment")
+        .map(|n| parse_dimensional_container(&n, dropped))
+        .transpose()?;
 
     let period_node = find_child(node, "period")
         .ok_or_else(|| ContextError::MissingElement("period".to_string()))?;
     let period = parse_period(&period_node)?;
 
-    let scenario = find_child(node, "scenario").map(|n| parse_dimensional_container(&n, dropped));
+    let scenario = find_child(node, "scenario")
+        .map(|n| parse_dimensional_container(&n, dropped))
+        .transpose()?;
 
     Ok(Context {
         id: normalize_context_id(id),
@@ -352,41 +355,42 @@ fn parse_period(node: &roxmltree::Node<'_, '_>) -> Result<Period, ContextError> 
 fn parse_dimensional_container(
     node: &roxmltree::Node<'_, '_>,
     dropped: &mut Vec<String>,
-) -> DimensionalContainer {
+) -> Result<DimensionalContainer, ContextError> {
     let container = node.tag_name().name();
     let mut dimensions = Vec::new();
 
     for child in node.children().filter(roxmltree::Node::is_element) {
         let tag_name = child.tag_name().name();
 
-        // Look for explicitMember elements (XBRL Dimensions)
-        if tag_name == "explicitMember" {
-            if let Some(dim_attr) = child.attribute("dimension") {
-                let dimension = resolve_qname_value(&child, dim_attr);
-                let member_text = child.text().unwrap_or("");
-                let member = resolve_qname_value(&child, member_text);
-
-                dimensions.push(DimensionMember {
-                    dimension,
-                    member,
-                    is_typed: false,
-                    typed_value: None,
-                });
-            } else {
-                dropped.push(format!(
-                    "an explicitMember without a dimension in the {container}"
-                ));
-            }
-        }
-        // Handle typedMember for typed dimensions
-        else if tag_name == "typedMember"
-            && let Some(dim_attr) = child.attribute("dimension")
+        if !matches!(tag_name, "explicitMember" | "typedMember")
+            || child.tag_name().namespace() != Some("http://xbrl.org/2006/xbrldi")
         {
+            dropped.push(format!("element {tag_name} in the {container}"));
+            continue;
+        }
+        let dim_attr = child
+            .attribute("dimension")
+            .filter(|axis| !axis.trim().is_empty())
+            .ok_or_else(|| {
+                ContextError::MissingElement(format!(
+                    "dimension attribute on {tag_name} in the {container}"
+                ))
+            })?;
+        if tag_name == "explicitMember" {
+            dimensions.push(DimensionMember {
+                dimension: resolve_qname_value(&child, dim_attr),
+                member: resolve_qname_value(&child, child.text().unwrap_or_default()),
+                is_typed: false,
+                typed_value: None,
+            });
+        } else {
             let typed_member = parse_typed_member(&child);
             if child
                 .children()
                 .filter(roxmltree::Node::is_element)
-                .any(|value| value.children().any(|inner| inner.is_element()))
+                .any(|value| {
+                    value.attributes().len() > 0 || value.children().any(|inner| inner.is_element())
+                })
             {
                 dropped.push(format!(
                     "the structured value of typed dimension {dim_attr} in the {container}"
@@ -399,15 +403,13 @@ fn parse_dimensional_container(
                 is_typed: true,
                 typed_value: Some(typed_member.value),
             });
-        } else {
-            dropped.push(format!("element {tag_name} in the {container}"));
         }
     }
 
-    DimensionalContainer {
+    Ok(DimensionalContainer {
         dimensions,
         raw_xml: None,
-    }
+    })
 }
 
 /// Resolves a QName-valued attribute or element text to its canonical
@@ -1019,8 +1021,9 @@ mod tests {
             context(r#"id="good""#, "", "<instant>2025-12-31</instant>"),
             context(
                 r#"id="extra""#,
-                r#"<segment><e:note/><d:explicitMember>e:M</d:explicitMember>
-                <d:typedMember dimension="e:A"><e:v><e:part>1</e:part></e:v></d:typedMember></segment>"#,
+                r#"<segment><e:note/>
+                <d:typedMember dimension="e:A"><e:v><e:part>1</e:part></e:v></d:typedMember>
+                <d:typedMember dimension="e:B"><e:v code="A">1</e:v></d:typedMember></segment>"#,
                 instant
             ),
             context(

@@ -21,7 +21,7 @@ const IX_2008: &str = "http://www.xbrl.org/2008/inlineXBRL";
 const XBRLI: &str = "http://www.xbrl.org/2003/instance";
 const LINKBASE: &str = "http://www.xbrl.org/2003/linkbase";
 const XLINK: &str = "http://www.w3.org/1999/xlink";
-const XSI: &str = "http://www.w3.org/2001/XMLSchema-instance";
+pub(super) const XSI: &str = "http://www.w3.org/2001/XMLSchema-instance";
 const XML: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// Why an inline document could not be parsed at all.
@@ -188,7 +188,7 @@ impl InlineDocument {
     }
 }
 
-fn is_inline_namespace(namespace: Option<&str>) -> bool {
+pub(super) fn is_inline_namespace(namespace: Option<&str>) -> bool {
     matches!(namespace, Some(IX_2013 | IX_2008))
 }
 
@@ -600,10 +600,10 @@ fn read_fact_attributes(
         );
     }
 
-    let nil = node.attribute((XSI, "nil")) == Some("true")
-        || node
-            .attributes()
-            .any(|attribute| attribute.name() == "nil" && attribute.value() == "true");
+    let nil = matches!(
+        node.attribute((XSI, "nil")).map(str::trim),
+        Some("true" | "1")
+    );
     let hidden = node
         .ancestors()
         .any(|ancestor| ancestor.is_element() && is_inline_element(&ancestor, "hidden"));
@@ -1089,13 +1089,14 @@ mod tests {
         let filing = r#"<html xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
             xmlns:alias="http://www.xbrl.org/inlineXBRL/transformation/2020-02-12" xmlns:ixt="urn:foreign">
             <ix:nonNumeric name="a" contextRef="c" format="alias:date-monthname-day-year-en">May 1, 2026</ix:nonNumeric>
+            <ix:nonNumeric name="short" contextRef="c" format="alias:date-monthname-day-year-en">May 1, 26</ix:nonNumeric>
             <ix:nonNumeric name="b" contextRef="c" format="alias:date-monthname-day-year-en">banana</ix:nonNumeric>
             <ix:nonNumeric name="d" contextRef="c" format="ixt:fixed-true">foreign</ix:nonNumeric>
             <ix:nonNumeric name="e" contextRef="c" format="nope:fixed-true">unbound</ix:nonNumeric>
         </html>"#;
         let document = parse_inline_document(filing, "member.htm").context("parse")?;
         let values: Vec<_> = document.facts.iter().map(|f| f.value.as_str()).collect();
-        anyhow::ensure!(values == ["2026-05-01", "banana", "foreign", "unbound"]);
+        anyhow::ensure!(values == ["2026-05-01", "2026-05-01", "banana", "foreign", "unbound"]);
         let findings: Vec<_> = document
             .findings
             .iter()
@@ -1213,5 +1214,46 @@ mod tests {
             parse_inline_document("{\"facts\": []}", "report.json"),
             Err(InlineParseError::Xml(_))
         ));
+    }
+
+    #[test]
+    fn only_schema_instance_nil_marks_a_fact_nil() -> anyhow::Result<()> {
+        let xml = r#"<html xmlns:ix="http://www.xbrl.org/2013/inlineXBRL"
+            xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns:other="urn:other">
+            <ix:nonNumeric name="a" contextRef="c" i:nil=" 1 "/>
+            <ix:nonNumeric name="b" contextRef="c" other:nil="true">b</ix:nonNumeric>
+            <ix:nonNumeric name="c" contextRef="c" nil="true">c</ix:nonNumeric></html>"#;
+        let report = parse_inline_document(xml, "member.htm")?.to_report();
+        let nil = report.facts.iter().map(|fact| fact.nil).collect::<Vec<_>>();
+        anyhow::ensure!(nil == [true, false, false], "nil flags: {nil:?}");
+        anyhow::ensure!(
+            !report
+                .findings
+                .iter()
+                .any(|f| f.rule_id == "XBRL.INLINE.EMPTY_VALUE")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_dimension_member_without_an_axis_is_malformed() -> anyhow::Result<()> {
+        for member in ["explicitMember", "typedMember"] {
+            let xml = format!(
+                r#"<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:d="http://xbrl.org/2006/xbrldi">
+                <context id="c"><entity><identifier scheme="urn:test">1</identifier>
+                <segment><d:{member}/></segment></entity>
+                <period><instant>2026-01-01</instant></period></context></xbrl>"#
+            );
+            let report = parse_inline_document(&xml, "member.htm")?.to_report();
+            anyhow::ensure!(
+                report
+                    .findings
+                    .iter()
+                    .any(|f| f.severity == "error" && f.message.contains("dimension")),
+                "{member}: {:?}",
+                report.findings
+            );
+        }
+        Ok(())
     }
 }

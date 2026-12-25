@@ -58,7 +58,7 @@ stories:
                 tag: "@AC-XK-SEC-INLINE-001"
                 file: "specs/features/sec/inline_restrictions.feature"
           - id: AC-XK-SEC-INLINE-002
-            title: Reject ix:tuple in inline content
+            title: Reject an aliased ix:tuple nested inside ix:hidden
             tests:
               - type: bdd
                 tag: "@AC-XK-SEC-INLINE-002"

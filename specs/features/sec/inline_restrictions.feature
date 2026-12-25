@@ -17,7 +17,7 @@ Feature: SEC inline restrictions
   @AC-XK-SEC-INLINE-002
   @SCN-XK-SEC-INLINE-002
   @speed.fast
-  Scenario: Reject ix:tuple in inline content
+  Scenario: Reject an aliased ix:tuple nested inside ix:hidden
     Given the profile pack "sec/efm-77/opco"
     And the fixture directory "synthetic/sec/inline/ix-tuple-01"
     When I validate the filing
