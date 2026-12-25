@@ -182,13 +182,20 @@ impl Hypercube {
 }
 
 /// Association between a concept and its hypercubes.
+///
+/// Holds only the hypercubes attached to the concept itself. Hypercubes that a
+/// concept inherits through `domain-member` arcs are not recorded here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct ConceptHypercubes {
     /// Concept `QName`
     pub concept_qname: String,
     /// Hypercubes that apply (`QName` -> `is_all`)
-    /// `is_all=true` means all dimensions are required (closed hypercube)
-    /// `is_all=false` means dimensions are optional (open hypercube)
+    ///
+    /// `is_all=true` records an `all` arc: a positive hypercube, which the
+    /// concept must be valid against. `is_all=false` records a `notAll` arc:
+    /// an excluding hypercube, which the concept must not be valid against.
+    /// Neither says whether the hypercube is closed; that is the separate
+    /// `xbrldt:closed` attribute, which this model does not hold.
     pub hypercubes: BTreeMap<String, bool>,
 }
 
@@ -270,6 +277,11 @@ impl DimensionTaxonomy {
     }
 
     /// Get all required dimensions for a concept.
+    ///
+    /// Counts every dimension of a hypercube attached with an `all` arc, and
+    /// only the explicitly required ones of a `notAll` hypercube. This is not
+    /// hypercube validation: inherited hypercubes, dimension defaults and
+    /// `xbrldt:closed` are not considered.
     #[must_use]
     pub fn required_dimensions_for_concept(&self, concept_qname: &str) -> Vec<String> {
         let mut required = BTreeSet::new();
@@ -278,10 +290,10 @@ impl DimensionTaxonomy {
             for (hypercube_qname, is_all) in &ch.hypercubes {
                 if let Some(hypercube) = self.hypercubes.get(hypercube_qname) {
                     if *is_all {
-                        // Closed hypercube: all dimensions required
+                        // `all` arc: every dimension counts as required
                         required.extend(hypercube.dimension_qnames());
                     } else {
-                        // Open hypercube: only explicitly required dimensions
+                        // `notAll` arc: only explicitly required dimensions
                         required.extend(hypercube.required_dimensions());
                     }
                 }
