@@ -14,7 +14,7 @@ use crate::error::TaxonomyLoaderError;
 use crate::schema::{SchemaIndex, resolve_element_ref};
 use crate::xml_util;
 use roxmltree::{Document, Node};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use xbrlkit_report_types::ExpandedName;
 use xbrlkit_taxonomy_types::{DimensionTaxonomy, Domain, DomainMember, Hypercube};
 
@@ -72,6 +72,11 @@ impl Relationship {
         self.xbrldt_attribute("usable").is_none()
     }
 
+    /// The `order` attribute as a number, 1 if it is invalid.
+    fn position(&self) -> f64 {
+        self.order.parse().unwrap_or(1.0)
+    }
+
     /// The role that relationships leaving the target are looked up in.
     fn next_role(&self) -> &str {
         self.xbrldt_attribute("targetRole").unwrap_or(&self.role)
@@ -98,9 +103,11 @@ type MemberNetwork<'a> = HashMap<(&'a str, &'a str), Vec<&'a Relationship>>;
 impl DefinitionArcs {
     /// Adds every relationship that is not prohibited to the taxonomy.
     pub fn add_to(&self, taxonomy: &mut DimensionTaxonomy) -> Result<(), TaxonomyLoaderError> {
-        // Each domain with the roles its member network starts in, and whether
-        // a dimension may report the domain itself.
-        let mut domains: BTreeMap<&str, (BTreeSet<&str>, bool)> = BTreeMap::new();
+        // Each domain with the roles its member networks start in, and for each
+        // the dimensions that start there.
+        let mut domains: BTreeMap<&str, BTreeMap<&str, BTreeSet<&str>>> = BTreeMap::new();
+        // Each dimension with the members that its own networks make usable.
+        let mut reportable: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         let mut members = MemberNetwork::new();
 
         for (arc, (_, prohibited)) in &self.arcs {
@@ -115,9 +122,16 @@ impl DefinitionArcs {
                     .add_dimension(&arc.to, false),
                 ARCROLE_DIMENSION_DOMAIN => {
                     taxonomy.link_dimension_domain(&arc.from, &arc.to);
-                    let (roles, usable) = domains.entry(&arc.to).or_default();
-                    roles.insert(arc.next_role());
-                    *usable |= arc.is_usable();
+                    domains
+                        .entry(&arc.to)
+                        .or_default()
+                        .entry(arc.next_role())
+                        .or_default()
+                        .insert(&arc.from);
+                    let members = reportable.entry(&arc.from).or_default();
+                    if arc.is_usable() {
+                        members.insert(&arc.to);
+                    }
                 }
                 ARCROLE_DOMAIN_MEMBER => {
                     members.entry((&arc.role, &arc.from)).or_default().push(arc);
@@ -137,20 +151,50 @@ impl DefinitionArcs {
             }
         }
 
+        // The arcs are sorted by the text of `order`, where 10 precedes 2.
+        for arcs in members.values_mut() {
+            arcs.sort_by(|a, b| a.position().total_cmp(&b.position()));
+        }
+
         let mut followed = 0;
-        for (qname, (roles, usable)) in domains {
+        for (qname, roles) in domains {
             let domain = taxonomy
                 .domains
                 .entry(qname.to_string())
                 .or_insert_with(|| Domain::new(qname));
-            if usable {
+            let usable = |dimension: &&str| reportable[dimension].contains(qname);
+            if roles.values().flatten().any(usable) {
                 domain.add_member(DomainMember {
                     qname: qname.to_string(),
                     ..DomainMember::default()
                 });
             }
-            for role in roles {
-                add_reachable_members(domain, role, &members, &mut followed)?;
+            for (role, dimensions) in roles {
+                let reached = add_reachable_members(domain, role, &members, &mut followed)?;
+                // Counted like the relationships: dimensions that share a
+                // domain multiply its members.
+                followed += reached.len().saturating_mul(dimensions.len());
+                if followed > MAX_RELATIONSHIPS {
+                    return Err(too_many_relationships());
+                }
+                for dimension in dimensions {
+                    reportable.entry(dimension).or_default().extend(&reached);
+                }
+            }
+        }
+
+        // A domain holds the members of every dimension that uses it. Where
+        // that is more than the dimension itself reaches, keep the difference.
+        for (dimension, members) in reportable {
+            let is_shared = taxonomy.dimension_domains[dimension]
+                .iter()
+                .flat_map(|domain| taxonomy.domains[domain].members.keys())
+                .any(|member| !members.contains(member.as_str()));
+            if is_shared {
+                taxonomy.dimension_members.insert(
+                    dimension.to_string(),
+                    members.into_iter().map(str::to_string).collect(),
+                );
             }
         }
         Ok(())
@@ -158,17 +202,17 @@ impl DefinitionArcs {
 }
 
 /// Adds the usable members reachable from the domain in the network that starts
-/// in `role`.
+/// in `role`, and returns them.
 ///
 /// A member is left out when any arc of this network makes it unusable, while
 /// one that is usable in another network of the same domain stays. `followed`
 /// counts the relationships followed for all domains.
-fn add_reachable_members(
+fn add_reachable_members<'a>(
     domain: &mut Domain,
     role: &str,
-    members: &MemberNetwork<'_>,
+    members: &MemberNetwork<'a>,
     followed: &mut usize,
-) -> Result<(), TaxonomyLoaderError> {
+) -> Result<BTreeSet<&'a str>, TaxonomyLoaderError> {
     let head = domain.qname.clone();
 
     let mut reached = Vec::new();
@@ -194,11 +238,12 @@ fn add_reachable_members(
         .collect();
 
     // The second walk carries the nearest usable ancestor of each source. The
-    // first path to a member decides its parent, and a parent is always added
-    // before its children, which keeps the hierarchy free of cycles.
-    let mut pending = vec![(role, head.as_str(), None)];
+    // shortest path to a member decides its parent, then the order of the arcs.
+    // A parent is always added before its children, which keeps the hierarchy
+    // free of cycles.
+    let mut pending = VecDeque::from([(role, head.as_str(), None)]);
     visited.clear();
-    while let Some((role, source, parent)) = pending.pop() {
+    while let Some((role, source, parent)) = pending.pop_front() {
         if !visited.insert((role, source)) {
             continue;
         }
@@ -217,10 +262,14 @@ fn add_reachable_members(
             } else {
                 parent
             };
-            pending.push((arc.next_role(), target, below));
+            pending.push_back((arc.next_role(), target, below));
         }
     }
-    Ok(())
+    Ok(reached
+        .iter()
+        .map(|arc| arc.to.as_str())
+        .filter(|target| *target != head && !unusable.contains(target))
+        .collect())
 }
 
 /// Parses the definition links in a linkbase, or in a schema with embedded

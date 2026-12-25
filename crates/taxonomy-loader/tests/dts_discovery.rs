@@ -358,6 +358,78 @@ fn a_dimension_keeps_the_domains_of_every_role() {
 }
 
 #[test]
+fn axes_that_share_a_domain_keep_their_own_members() {
+    let unusable = r#"dimension-domain xbrldt:usable="false""#;
+    let first: (&str, &[Arc<'_>]) = (
+        "a",
+        &[
+            ("dimension-domain", "Axis", "Domain"),
+            ("domain-member", "Domain", "Child"),
+        ],
+    );
+    let taxonomy = load_links(&[
+        first,
+        (
+            "b",
+            &[
+                (unusable, "OtherAxis", "Domain"),
+                ("domain-member", "Domain", "OtherChild"),
+            ],
+        ),
+    ]);
+    for (axis, accepted, rejected) in [
+        ("Axis", ["Domain", "Child"].as_slice(), "OtherChild"),
+        ("OtherAxis", &["OtherChild"], "Child"),
+    ] {
+        for member in accepted {
+            assert!(accepts(&taxonomy, axis, member), "{axis} {member}");
+        }
+        assert!(!accepts(&taxonomy, axis, rejected), "{axis}");
+    }
+    assert!(!accepts(&taxonomy, "OtherAxis", "Domain"));
+
+    // Every role of one axis counts, and equal networks need no record.
+    let taxonomy = load_links(&[
+        first,
+        (
+            "b",
+            &[
+                ("dimension-domain", "Axis", "Domain"),
+                ("domain-member", "Domain", "OtherChild"),
+            ],
+        ),
+    ]);
+    assert!(accepts(&taxonomy, "Axis", "Child"));
+    assert!(accepts(&taxonomy, "Axis", "OtherChild"));
+    assert!(taxonomy.dimension_members.is_empty());
+}
+
+#[test]
+fn members_are_ordered_by_the_number_in_their_order_attribute() {
+    // `Child` is below `Parent` and, at the same distance, below `OtherChild`.
+    let taxonomy = load_links(&[(
+        "a",
+        &[
+            ("dimension-domain", "Axis", "Domain"),
+            (r#"domain-member order="10""#, "Domain", "OtherChild"),
+            (r#"domain-member order="2""#, "Domain", "Parent"),
+            (r#"domain-member order="1.5""#, "Domain", "OtherDomain"),
+            ("domain-member", "OtherChild", "Child"),
+            ("domain-member", "Parent", "Child"),
+        ],
+    )]);
+    let domain = &taxonomy.domains["{urn:t}Domain"];
+    assert_eq!(
+        domain.roots,
+        ["Domain", "OtherDomain", "Parent", "OtherChild"].map(|name| format!("{{urn:t}}{name}"))
+    );
+    assert_eq!(
+        domain.members["{urn:t}Child"].parent.as_deref(),
+        Some("{urn:t}Parent")
+    );
+}
+
+#[test]
 fn a_domain_is_a_member_of_itself_unless_unusable() {
     for (arc, usable) in [
         ("dimension-domain", true),

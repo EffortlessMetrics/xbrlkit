@@ -238,6 +238,11 @@ pub struct DimensionTaxonomy {
     pub concept_hypercubes: BTreeMap<String, ConceptHypercubes>,
     /// Dimension to its domains, over all link roles (for explicit dimensions)
     pub dimension_domains: BTreeMap<String, BTreeSet<String>>,
+    /// The members a dimension may report, for each dimension whose domains also
+    /// hold members that only other dimensions reach. Every other dimension
+    /// accepts all members of its domains
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dimension_members: BTreeMap<String, BTreeSet<String>>,
     /// Dimension to its default member, which applies wherever a context does
     /// not report the dimension
     #[serde(default)]
@@ -334,8 +339,8 @@ impl DimensionTaxonomy {
 
     /// Validate a dimension-member pair.
     ///
-    /// Link roles and hypercubes are not considered: a member of any domain of
-    /// the dimension is accepted.
+    /// Hypercubes are not considered: a member that the dimension reaches in any
+    /// link role is accepted.
     ///
     /// # Errors
     ///
@@ -384,7 +389,11 @@ impl DimensionTaxonomy {
                 dimension: dimension_qname.to_string(),
             });
         }
-        if domains.iter().any(|domain| domain.contains(member_qname)) {
+        let is_member = self.dimension_members.get(dimension_qname).map_or_else(
+            || domains.iter().any(|domain| domain.contains(member_qname)),
+            |members| members.contains(member_qname),
+        );
+        if is_member {
             return Ok(());
         }
         let domains: Vec<&str> = domains.iter().map(|domain| domain.qname.as_str()).collect();
