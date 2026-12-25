@@ -1819,6 +1819,7 @@ version = "0.1.0-alpha.5"
 dependencies = [
  "anyhow",
  "clap",
+ "roxmltree",
  "serde",
  "serde_json",
  "serde_yaml_ng",

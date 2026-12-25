@@ -3,7 +3,9 @@
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use xbrlkit_contexts::{Period, get_dimensional_members, parse_contexts};
 use xbrlkit_profiles::{
     ProfileFiles, ProfilePack, load_profile_from_strs, load_profile_from_workspace,
@@ -11,9 +13,20 @@ use xbrlkit_profiles::{
 use xbrlkit_report_types::ValidationFinding;
 use xbrlkit_validation::validate_html_members;
 
+const EXIT_CODES: &str = "\
+Exit codes:
+  0  Completed without error-severity findings (warnings do not change the code)
+  1  Validation reported at least one error-severity finding, including an
+     unresolved taxonomy
+  2  No result: invalid arguments, an unreadable, malformed or unsupported
+     input, a profile that cannot be loaded, or output that cannot be written";
+
+/// Exit code for a run that could not produce a result; see [`EXIT_CODES`].
+const EXIT_UNUSABLE: u8 = 2;
+
 #[derive(Debug, Parser)]
 #[command(name = "xbrlkit")]
-#[command(about = "Scenario-driven XBRL / EDGAR workspace CLI")]
+#[command(about = "Scenario-driven XBRL / EDGAR workspace CLI", after_help = EXIT_CODES)]
 struct Cli {
     /// Load profile packs from this directory tree instead of the packaged
     /// snapshot. Without it the binary always uses its packaged profile, so an
@@ -27,6 +40,7 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Validate one or more HTML fixtures using the selected SEC profile pack.
+    #[command(after_help = EXIT_CODES)]
     ValidateFixture {
         #[arg(long)]
         profile: String,
@@ -43,6 +57,7 @@ enum Command {
         json: bool,
     },
     /// Run the integrated filing-validation pipeline on one complete SEC submission.
+    #[command(after_help = EXIT_CODES)]
     ValidateFiling {
         #[arg(required = true)]
         submission: PathBuf,
@@ -92,8 +107,17 @@ enum Command {
     },
 }
 
-fn main() -> anyhow::Result<()> {
-    let cli = Cli::parse();
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(code) => ExitCode::from(code),
+        Err(error) => {
+            eprintln!("Error: {error:?}");
+            ExitCode::from(EXIT_UNUSABLE)
+        }
+    }
+}
+
+fn run(cli: Cli) -> anyhow::Result<u8> {
     let profile_root = cli.profile_root.as_deref();
     let exit_code = match cli.command {
         Command::ValidateFixture {
@@ -122,22 +146,20 @@ fn main() -> anyhow::Result<()> {
                 let (json_output, _) = xbrlkit_rs::export_json(&run.report)?;
                 write_stdout(&json_output)?;
             } else {
-                print_validation_summary(&profile, &run);
+                write_stdout(validation_summary(&profile, &run).trim_end())?;
             }
             exit_code_from_findings(&run.report.findings)
         }
         Command::DescribeProfile { profile, json } => {
             let profile = load_profile(&profile, profile_root)?;
             if json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&profile).context("serializing profile json")?
-                );
+                write_stdout(
+                    &serde_json::to_string_pretty(&profile).context("serializing profile json")?,
+                )?;
             } else {
-                println!(
-                    "{}",
-                    serde_yaml::to_string(&profile).context("serializing profile yaml")?
-                );
+                write_stdout(
+                    &serde_yaml::to_string(&profile).context("serializing profile yaml")?,
+                )?;
             }
             0
         }
@@ -166,41 +188,51 @@ fn main() -> anyhow::Result<()> {
                                 .context("serializing submission")?,
                         )?;
                     } else {
-                        println!("accession: {}", manifest.filing.accession);
+                        let mut out = String::new();
+                        let _ = writeln!(out, "accession: {}", manifest.filing.accession);
                         if let Some(cik) = &manifest.filing.cik {
-                            println!("cik: {cik}");
+                            let _ = writeln!(out, "cik: {cik}");
                         }
                         if let Some(form) = &manifest.filing.form {
-                            println!("form: {form}");
+                            let _ = writeln!(out, "form: {form}");
                         }
                         if let Some(period) = &manifest.filing.period_of_report {
-                            println!("period: {period}");
+                            let _ = writeln!(out, "period: {period}");
                         }
                         if let Some(primary) = &manifest.primary_document {
-                            println!("primary: {primary}");
+                            let _ = writeln!(out, "primary: {primary}");
                         }
-                        println!("documents: {}", manifest.documents.len());
+                        let _ = writeln!(out, "documents: {}", manifest.documents.len());
                         for d in &manifest.documents {
-                            println!(
+                            let _ = writeln!(
+                                out,
                                 "  [{}] {} ({})",
                                 d.sequence.unwrap_or(0),
                                 d.filename,
                                 d.kind
                             );
                         }
-                        println!("receipt: {} / {:?}", receipt.kind, receipt.result);
+                        let _ = writeln!(out, "receipt: {} / {:?}", receipt.kind, receipt.result);
+                        write_stdout(out.trim_end())?;
                     }
                     0
                 }
                 Err(e) => {
                     eprintln!("error loading submission: {e}");
-                    1
+                    EXIT_UNUSABLE
                 }
             }
         }
         Command::InspectContexts { file, json } => {
             let xml = xbrlkit_cli::corpus::read_to_string(&file)?;
             match parse_contexts(&xml) {
+                Ok(context_set) if context_set.is_empty() && !has_xbrl_content(&xml) => {
+                    eprintln!(
+                        "error: unsupported input: {} is not an XBRL instance or Inline XBRL document",
+                        file.display()
+                    );
+                    EXIT_UNUSABLE
+                }
                 Ok(context_set) => {
                     if json {
                         let contexts: Vec<&xbrlkit_contexts::Context> =
@@ -209,34 +241,41 @@ fn main() -> anyhow::Result<()> {
                             .context("serializing contexts")?;
                         write_stdout(&json)?;
                     } else {
-                        println!("contexts: {}", context_set.len());
+                        let mut out = String::new();
+                        let _ = writeln!(out, "contexts: {}", context_set.len());
                         for context in context_set.iter() {
-                            println!("\ncontext: {}", context.id);
-                            println!(
+                            let _ = writeln!(out, "\ncontext: {}", context.id);
+                            let _ = writeln!(
+                                out,
                                 "  entity: {} / {}",
                                 context.entity.scheme, context.entity.value
                             );
                             match &context.period {
-                                Period::Instant(date) => println!("  period: instant {date}"),
-                                Period::Duration { start, end } => {
-                                    println!("  period: {start} to {end}");
+                                Period::Instant(date) => {
+                                    let _ = writeln!(out, "  period: instant {date}");
                                 }
-                                Period::Forever => println!("  period: forever"),
+                                Period::Duration { start, end } => {
+                                    let _ = writeln!(out, "  period: {start} to {end}");
+                                }
+                                Period::Forever => {
+                                    let _ = writeln!(out, "  period: forever");
+                                }
                             }
                             let dims = get_dimensional_members(context);
                             if !dims.is_empty() {
-                                println!("  dimensions:");
+                                let _ = writeln!(out, "  dimensions:");
                                 for dim in dims {
-                                    println!("    {} = {}", dim.dimension, dim.member);
+                                    let _ = writeln!(out, "    {} = {}", dim.dimension, dim.member);
                                 }
                             }
                         }
+                        write_stdout(out.trim_end())?;
                     }
                     0
                 }
                 Err(e) => {
                     eprintln!("error parsing contexts: {e}");
-                    1
+                    EXIT_UNUSABLE
                 }
             }
         }
@@ -259,18 +298,36 @@ fn main() -> anyhow::Result<()> {
                             .context("serializing taxonomy")?;
                         write_stdout(&json)?;
                     } else {
-                        print_taxonomy_summary(&taxonomy);
+                        write_stdout(taxonomy_summary(&taxonomy).trim_end())?;
                     }
                     0
                 }
                 Err(e) => {
                     eprintln!("error loading taxonomy: {e}");
-                    1
+                    EXIT_UNUSABLE
                 }
             }
         }
     };
-    std::process::exit(exit_code)
+    Ok(exit_code)
+}
+
+/// Whether the document has any element from the XBRL instance namespace or an
+/// Inline XBRL namespace. An Inline XBRL member may hold facts only, with its
+/// contexts in a sibling member, so an empty context set alone is not an error.
+fn has_xbrl_content(xml: &str) -> bool {
+    roxmltree::Document::parse(xml).is_ok_and(|document| {
+        document.descendants().any(|node| {
+            matches!(
+                node.tag_name().namespace(),
+                Some(
+                    "http://www.xbrl.org/2003/instance"
+                        | "http://www.xbrl.org/2008/inlineXBRL"
+                        | "http://www.xbrl.org/2013/inlineXBRL"
+                )
+            )
+        })
+    })
 }
 
 #[cfg(test)]
@@ -320,15 +377,20 @@ fn load_embedded_profile(profile_id: &str) -> anyhow::Result<ProfilePack> {
     }
 }
 
-/// Write to stdout, propagating broken-pipe/write failures instead of
-/// panicking inside `println!`.
+/// Writes one line of output, propagating write failures instead of panicking
+/// as `println!` does.
+///
+/// A reader that stopped early, such as `| head`, is not a failure: the run
+/// still ends with the exit code of its result.
 fn write_stdout(text: &str) -> anyhow::Result<()> {
     use std::io::Write as _;
     let mut stdout = std::io::stdout().lock();
-    stdout
-        .write_all(text.as_bytes())
-        .context("writing output to stdout")?;
-    stdout.write_all(b"\n").context("writing output to stdout")
+    match writeln!(stdout, "{text}").and_then(|()| stdout.flush()) {
+        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+            Err(error).context("writing output to stdout")
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Validates one complete SEC submission end to end.
@@ -344,14 +406,14 @@ fn validate_filing_command(
     taxonomy_cache: Option<&Path>,
     allow_network: bool,
     json: bool,
-) -> anyhow::Result<i32> {
+) -> anyhow::Result<u8> {
     let input = xbrlkit_cli::corpus::read_to_string(submission)?;
     let profile = load_profile(profile_id, profile_root)?;
     let assembly = match xbrlkit_rs::assemble_submission(&input) {
         Ok(assembly) => assembly,
         Err(error) => {
             eprintln!("error: {error}");
-            return Ok(2);
+            return Ok(EXIT_UNUSABLE);
         }
     };
     let mut report = assembly.report();
@@ -391,7 +453,6 @@ fn validate_filing_command(
         });
         write_stdout(&serde_json::to_string_pretty(&output).context("serializing filing run")?)?;
     } else {
-        use std::fmt::Write as _;
         let mut out = String::new();
         let errors = run
             .report
@@ -489,7 +550,8 @@ fn resolve_filing_taxonomy(
         Err(error) => {
             return unresolved(
                 report,
-                format!("could not create a staging directory: {error}"),
+                // The full error names a random temporary path.
+                format!("could not create a staging directory: {}", error.kind()),
             );
         }
     };
@@ -544,9 +606,22 @@ fn resolve_filing_taxonomy(
         Ok(taxonomy) => taxonomy,
         Err(error) => unresolved(
             report,
-            format!("Taxonomy {href} could not be resolved: {error}"),
+            format!(
+                "Taxonomy {href} could not be resolved: {}",
+                without_staging_dir(&error.to_string(), entry_dir)
+            ),
         ),
     }
+}
+
+/// Rewrites staged paths in a loader message as submission-relative names, so
+/// the report stays deterministic and does not disclose the local directory.
+fn without_staging_dir(message: &str, staging_dir: &Path) -> String {
+    let dir = staging_dir.to_string_lossy();
+    message
+        .replace(&format!("{dir}/"), "")
+        .replace(&format!("{dir}\\"), "")
+        .replace(&*dir, "the submission")
 }
 
 /// This filing lane stages flat EDGAR attachment names, not filesystem paths.
@@ -560,15 +635,14 @@ fn is_taxonomy_basename(name: &str) -> bool {
         && !name.ends_with('.')
 }
 
-fn exit_code_from_result(result: xbrlkit_rs::RunResult) -> i32 {
+fn exit_code_from_result(result: xbrlkit_rs::RunResult) -> u8 {
     match result {
         xbrlkit_rs::RunResult::Error => 1,
         xbrlkit_rs::RunResult::Success | xbrlkit_rs::RunResult::Warning => 0,
     }
 }
 
-fn print_validation_summary(profile: &ProfilePack, run: &xbrlkit_validation::ValidationRun) {
-    use std::fmt::Write as _;
+fn validation_summary(profile: &ProfilePack, run: &xbrlkit_validation::ValidationRun) -> String {
     let mut summary = String::new();
     let _ = writeln!(summary, "profile: {}", profile.id);
     let _ = writeln!(summary, "members: {}", run.report.members.len());
@@ -584,20 +658,27 @@ fn print_validation_summary(profile: &ProfilePack, run: &xbrlkit_validation::Val
             );
         }
     }
-    write_stdout(summary.trim_end()).expect("writing validation summary");
+    summary
 }
 
-fn exit_code_from_findings(findings: &[ValidationFinding]) -> i32 {
-    i32::from(findings.iter().any(|finding| finding.severity == "error"))
+fn exit_code_from_findings(findings: &[ValidationFinding]) -> u8 {
+    u8::from(findings.iter().any(|finding| finding.severity == "error"))
 }
 
-fn print_taxonomy_summary(taxonomy: &xbrlkit_taxonomy_types::DimensionTaxonomy) {
-    println!("taxonomy summary:");
-    println!("  hypercubes: {}", taxonomy.hypercubes.len());
+fn taxonomy_summary(taxonomy: &xbrlkit_taxonomy_types::DimensionTaxonomy) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "taxonomy summary:");
+    let _ = writeln!(out, "  hypercubes: {}", taxonomy.hypercubes.len());
     for (qname, hypercube) in &taxonomy.hypercubes {
-        println!("    {} ({} dimensions)", qname, hypercube.dimensions.len());
+        let _ = writeln!(
+            out,
+            "    {} ({} dimensions)",
+            qname,
+            hypercube.dimensions.len()
+        );
         for (dim_qname, required) in &hypercube.dimensions {
-            println!(
+            let _ = writeln!(
+                out,
                 "      - {} {}",
                 dim_qname,
                 if *required { "(required)" } else { "" }
@@ -605,25 +686,28 @@ fn print_taxonomy_summary(taxonomy: &xbrlkit_taxonomy_types::DimensionTaxonomy) 
         }
     }
 
-    println!("  dimensions: {}", taxonomy.dimensions.len());
+    let _ = writeln!(out, "  dimensions: {}", taxonomy.dimensions.len());
     for qname in taxonomy.dimensions.keys() {
-        println!("    {qname}");
+        let _ = writeln!(out, "    {qname}");
     }
 
-    println!("  domains: {}", taxonomy.domains.len());
+    let _ = writeln!(out, "  domains: {}", taxonomy.domains.len());
     for (qname, domain) in &taxonomy.domains {
-        println!("    {} ({} members)", qname, domain.members.len());
+        let _ = writeln!(out, "    {} ({} members)", qname, domain.members.len());
         for root in &domain.roots {
-            println!("      - {root}");
+            let _ = writeln!(out, "      - {root}");
         }
     }
 
     if !taxonomy.concept_hypercubes.is_empty() {
-        println!(
+        let _ = writeln!(
+            out,
             "  concept-hypercube associations: {}",
             taxonomy.concept_hypercubes.len()
         );
     }
+
+    out
 }
 
 #[cfg(test)]
