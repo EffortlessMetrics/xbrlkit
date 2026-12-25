@@ -119,7 +119,12 @@ impl TaxonomyLoader {
 1. Check cache first (if configured)
 2. Cache hit → return cached content
 3. Cache miss → fetch via HTTP
-4. On successful fetch → write to cache, then return content
+4. On successful fetch → check for a schema or linkbase root, write to the cache
+   through a temporary file and a rename, then return content
+
+A cached document that fails the same check is an error that names the file; it
+is never refetched silently. A failed cache write is not fatal, and is available
+from `TaxonomyLoader::cache_write_errors()`.
 
 ```rust
 fn fetch_url(&self, url: &str) -> Result<String, TaxonomyLoaderError> {

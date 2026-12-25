@@ -1,5 +1,6 @@
 //! Shared XML parsing and path-resolution utilities for taxonomy loaders.
 
+use crate::error::TaxonomyLoaderError;
 use roxmltree::Document;
 use std::collections::HashMap;
 
@@ -11,6 +12,22 @@ pub(crate) fn extract_namespaces(doc: &Document<'_>) -> HashMap<String, String> 
         ns_map.insert(prefix.to_string(), ns.uri().to_string());
     }
     ns_map
+}
+
+/// Checks that a remote document is complete XML with a schema or linkbase root.
+pub(crate) fn check_document_root(content: &str) -> Result<(), TaxonomyLoaderError> {
+    let doc = Document::parse(content)?;
+    let root = doc.root_element();
+    if root.has_tag_name(("http://www.w3.org/2001/XMLSchema", "schema"))
+        || root.has_tag_name(("http://www.xbrl.org/2003/linkbase", "linkbase"))
+    {
+        Ok(())
+    } else {
+        Err(TaxonomyLoaderError::MissingElement(format!(
+            "schema or linkbase root (found {:?})",
+            root.tag_name().name()
+        )))
+    }
 }
 
 /// Resolves a schema or linkbase reference against the base directory returned
@@ -62,6 +79,10 @@ pub(crate) fn resolve_path(base_dir: &str, reference: &str) -> String {
 /// separator they contain throughout. Both `/` and `\` separate components,
 /// because taxonomies written on Windows are read on other hosts.
 pub(crate) fn normalize_location(location: &str) -> String {
+    // URL parsers ignore surrounding whitespace, which a file name may contain.
+    if location.trim() != location && has_uri_scheme(location.trim()) {
+        return normalize_location(location.trim());
+    }
     if has_uri_scheme(location) {
         // An unparsable URL stays as written and is reported when fetched.
         return url::Url::parse(location).map_or_else(|_| location.to_string(), without_fragment);
