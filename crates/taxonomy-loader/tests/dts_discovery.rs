@@ -415,3 +415,142 @@ fn a_dimension_with_a_default_is_not_required() {
     assert!(accepts(&with_default, "Axis", "Parent"));
     assert!(!accepts(&with_default, "Axis", "Domain"));
 }
+
+/// One arc in role `a` from the label `source` to the label `target`, and a
+/// locator `(label, element)` per entry.
+fn shared_label_link(arcrole: &str, locators: &[(&str, String)]) -> String {
+    let locators: Vec<String> = locators
+        .iter()
+        .map(|(label, name)| {
+            format!(
+                r#"<link:loc xlink:type="locator" xlink:href="entry.xsd#t_{name}" xlink:label="{label}"/>"#
+            )
+        })
+        .collect();
+    format!(
+        r#"<link:definitionLink xlink:type="extended" xlink:role="urn:role:a">{}
+        <link:definitionArc xlink:type="arc" xlink:from="source" xlink:to="target"
+            xlink:arcrole="http://xbrl.org/int/dim/arcrole/{arcrole}"/></link:definitionLink>"#,
+        locators.concat()
+    )
+}
+
+fn load_linkbase(links: &str) -> Result<DimensionTaxonomy, TaxonomyLoaderError> {
+    load(&[
+        ("entry.xsd", &schema(&linkbase_ref("definition", "d.xml"))),
+        ("d.xml", &linkbase(links)),
+    ])
+}
+
+#[test]
+fn an_arc_relates_every_locator_that_shares_its_labels() {
+    let domains = shared_label_link(
+        "dimension-domain",
+        &[
+            ("source", "Axis".to_string()),
+            ("source", "OtherAxis".to_string()),
+            ("target", "Domain".to_string()),
+        ],
+    );
+    let members = shared_label_link(
+        "domain-member",
+        &[
+            ("target", "Parent".to_string()),
+            ("source", "Domain".to_string()),
+            ("target", "Child".to_string()),
+        ],
+    );
+    let taxonomy = load_linkbase(&(domains + &members)).expect("load");
+    for axis in ["Axis", "OtherAxis"] {
+        for member in ["Parent", "Child"] {
+            assert!(accepts(&taxonomy, axis, member), "{axis} {member}");
+        }
+        assert!(!accepts(&taxonomy, axis, "OtherChild"), "{axis}");
+    }
+}
+
+#[test]
+fn relationships_that_multiply_beyond_the_limit_are_refused() {
+    let both_ends = |count: usize| -> Vec<(&str, String)> {
+        ["source", "target"]
+            .into_iter()
+            .flat_map(|label| (0..count).map(move |index| (label, format!("M{index}"))))
+            .collect()
+    };
+    // One arc between two labels of 1001 locators each.
+    let one_arc = shared_label_link("domain-member", &both_ends(1001));
+    // 101 domains that each reach the same 101 x 101 member relationships.
+    let mut domains = both_ends(101);
+    domains.retain(|(label, _)| *label == "target");
+    domains.push(("source", "Axis".to_string()));
+    let shared_members = shared_label_link("dimension-domain", &domains)
+        + &shared_label_link("domain-member", &both_ends(101));
+
+    for links in [one_arc, shared_members] {
+        let error = load_linkbase(&links).expect_err("too many relationships");
+        assert!(
+            matches!(&error, TaxonomyLoaderError::InvalidLinkbaseRef(message)
+                if message.contains("more than 1000000")),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_definition_linkbase_reference_must_lead_to_a_linkbase() {
+    let entry = schema(&linkbase_ref("definition", "d.xml"));
+    for substitute in [
+        "<html/>",
+        r#"<linkbase xmlns="urn:other"/>"#,
+        &schema(""),
+        &definition_link("a", "entry.xsd", &[]).replace(
+            "<link:definitionLink",
+            r#"<link:definitionLink xmlns:link="http://www.xbrl.org/2003/linkbase" xmlns:xlink="http://www.w3.org/1999/xlink""#,
+        ),
+    ] {
+        let error = load(&[("entry.xsd", &entry), ("d.xml", substitute)])
+            .expect_err("not a linkbase");
+        assert!(
+            matches!(&error, TaxonomyLoaderError::InvalidLinkbaseRef(message)
+                if message.contains("d.xml")),
+            "{substitute}: {error}"
+        );
+    }
+
+    // The reference can name a linkbase embedded in a schema.
+    let taxonomy = load(&[
+        (
+            "entry.xsd",
+            &schema(&linkbase_ref("definition", "base.xsd#lb")),
+        ),
+        (
+            "base.xsd",
+            &schema(&linkbase(&definition_link("a", "", AXIS_ARCS))),
+        ),
+    ])
+    .expect("embedded linkbase");
+    assert!(accepts(&taxonomy, "Axis", "Parent"));
+}
+
+#[test]
+fn the_dts_digest_follows_the_content_of_every_document() {
+    let entry = schema(&linkbase_ref("definition", "d.xml"));
+    let digest = |entry: &str, definitions: &str| {
+        let dir = tempfile::tempdir().expect("temp dir");
+        std::fs::write(dir.path().join("entry.xsd"), entry).expect("write schema");
+        std::fs::write(dir.path().join("d.xml"), definitions).expect("write linkbase");
+        let loader = TaxonomyLoader::offline();
+        let path = dir.path().join("entry.xsd");
+        loader.load(&path.to_string_lossy()).expect("load");
+        let digest = loader.dts_digest();
+        loader.load(&path.to_string_lossy()).expect("load again");
+        assert_eq!(loader.dts_digest(), digest);
+        digest
+    };
+
+    let empty = linkbase("");
+    let original = digest(&entry, &empty);
+    assert_eq!(digest(&entry, &empty), original, "directory must not count");
+    assert_ne!(digest(&entry, &format!("{empty} ")), original);
+    assert_ne!(digest(&format!("{entry} "), &empty), original);
+}

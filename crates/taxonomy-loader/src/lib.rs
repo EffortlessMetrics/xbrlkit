@@ -28,7 +28,8 @@ pub use error::TaxonomyLoaderError;
 pub use xbrlkit_taxonomy_types::DimensionTaxonomy;
 pub use xbrlkit_taxonomy_types::{Dimension, Domain, Hypercube};
 
-use std::collections::{HashMap, HashSet};
+use sha2::{Digest as _, Sha256};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::net::ToSocketAddrs;
 use std::path::Path;
 use std::time::Duration;
@@ -506,6 +507,8 @@ pub struct TaxonomyLoader {
     /// while parsing schemas so linkbase locators resolve fragments by schema
     /// element identity rather than document prefixes.
     element_index: std::cell::RefCell<HashMap<String, String>>,
+    /// Location to hexadecimal SHA-256 of each document of the last load.
+    document_digests: std::cell::RefCell<BTreeMap<String, String>>,
 }
 
 impl Default for TaxonomyLoader {
@@ -527,6 +530,7 @@ impl TaxonomyLoader {
             http_transport: None,
             offline: false,
             element_index: std::cell::RefCell::new(HashMap::new()),
+            document_digests: std::cell::RefCell::default(),
         }
     }
 
@@ -566,6 +570,7 @@ impl TaxonomyLoader {
             http_transport,
             offline: false,
             element_index: std::cell::RefCell::new(HashMap::new()),
+            document_digests: std::cell::RefCell::default(),
         }
     }
 
@@ -606,6 +611,23 @@ impl TaxonomyLoader {
     #[must_use]
     pub fn loaded_schemas(&self) -> HashSet<String> {
         self.loaded_schemas.borrow().clone()
+    }
+
+    /// Returns a SHA-256 that identifies the content of the documents read by
+    /// the last load, from the cache or elsewhere.
+    ///
+    /// It is computed over the distinct hexadecimal SHA-256 digests of the
+    /// documents, sorted, each followed by a newline. Locations do not count,
+    /// so the same taxonomy has the same digest in every directory.
+    #[must_use]
+    pub fn dts_digest(&self) -> String {
+        let digests = self.document_digests.borrow();
+        let mut hasher = Sha256::new();
+        for digest in digests.values().collect::<BTreeSet<_>>() {
+            hasher.update(digest);
+            hasher.update("\n");
+        }
+        format!("{:x}", hasher.finalize())
     }
 
     /// Builds the HTTP transport with proper configuration.
@@ -660,6 +682,7 @@ impl TaxonomyLoader {
         // entrypoint and schema identities fresh.
         self.visited.borrow_mut().clear();
         self.element_index.borrow_mut().clear();
+        self.document_digests.borrow_mut().clear();
         let mut taxonomy = DimensionTaxonomy::new();
 
         // Discover every schema first, so that arcs are read only once the
@@ -672,7 +695,7 @@ impl TaxonomyLoader {
         for (_, content) in &definition_sources {
             linkbase::parse_definition_linkbase(content, &mut definition_arcs, &element_index)?;
         }
-        definition_arcs.add_to(&mut taxonomy);
+        definition_arcs.add_to(&mut taxonomy)?;
 
         Ok(taxonomy)
     }
@@ -722,31 +745,40 @@ impl TaxonomyLoader {
 
         // Linkbases can be linked from the schema or embedded in it.
         for linkbase_ref in linkbase::extract_linkbase_refs(&content, path)? {
-            if definition_sources
-                .iter()
-                .any(|(source, _)| *source == linkbase_ref)
-            {
+            if self.document_digests.borrow().contains_key(&linkbase_ref) {
                 continue;
             }
             let linkbase = self.fetch_content(&linkbase_ref)?;
-            self.add_definition_source(linkbase_ref, linkbase, taxonomy, definition_sources)?;
+            let is_remote =
+                linkbase_ref.starts_with("http://") || linkbase_ref.starts_with("https://");
+            let location = if is_remote {
+                scrub_url_from_message(&linkbase_ref, &linkbase_ref)
+            } else {
+                linkbase_ref.clone()
+            };
+            linkbase::check_is_linkbase(&linkbase, &location)?;
+            self.add_document(linkbase_ref, linkbase, taxonomy, definition_sources)?;
         }
-        self.add_definition_source(path.to_string(), content, taxonomy, definition_sources)?;
+        self.add_document(path.to_string(), content, taxonomy, definition_sources)?;
 
         self.loaded_schemas.borrow_mut().insert(path.to_string());
 
         Ok(())
     }
 
-    /// Records a document that holds definition links and loads the schemas its
-    /// locators point to.
-    fn add_definition_source(
+    /// Records a document of the DTS and, if it holds definition links, loads
+    /// the schemas their locators point to.
+    fn add_document(
         &self,
         path: String,
         content: String,
         taxonomy: &mut DimensionTaxonomy,
         definition_sources: &mut Vec<(String, String)>,
     ) -> Result<(), TaxonomyLoaderError> {
+        self.document_digests.borrow_mut().insert(
+            path.clone(),
+            format!("{:x}", Sha256::digest(content.as_bytes())),
+        );
         let Some(schema_refs) = linkbase::extract_locator_schema_refs(&content, &path)? else {
             return Ok(());
         };
@@ -954,7 +986,6 @@ impl TaxonomyLoader {
         // SHA-256 is stable across processes and releases (unlike the
         // default hasher), so disk cache entries remain valid; a hex
         // digest has neither collision nor separator problem.
-        use sha2::{Digest, Sha256};
         let mut hasher = Sha256::new();
         hasher.update(url.as_bytes());
         cache_dir.join(format!("{:x}.taxonomy", hasher.finalize()))
@@ -1036,6 +1067,7 @@ mod tests {
             http_transport: Some(transport),
             offline: false,
             element_index: std::cell::RefCell::new(HashMap::new()),
+            document_digests: std::cell::RefCell::default(),
         }
     }
 

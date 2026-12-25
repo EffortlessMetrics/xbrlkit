@@ -412,6 +412,14 @@ fn assert_required_facts(json: &serde_json::Value, manifest: &Manifest) {
     }
 }
 
+/// The digest of the taxonomy documents recorded in the receipt.
+fn taxonomy_note(json: &serde_json::Value) -> Option<&str> {
+    json["receipt"]["notes"]
+        .as_array()?
+        .iter()
+        .find_map(|note| note.as_str()?.strip_prefix("taxonomy: sha256 "))
+}
+
 /// Findings, receipt and exit status agree with the pinned expectation.
 fn assert_verdict(json: &serde_json::Value, manifest: &Manifest) {
     let expected: Vec<(String, String)> = manifest
@@ -433,6 +441,10 @@ fn assert_verdict(json: &serde_json::Value, manifest: &Manifest) {
                 .is_some_and(|text| text == "profile: sec/efm-77/opco be4493c6f0cf42ee3be7f3f7a55438cac20f8f686a063c5039a0f1ee281a227a")
         }),
         "receipt is not bound to the exact profile digest: {notes:?}"
+    );
+    assert!(
+        taxonomy_note(json).is_some_and(|digest| digest.len() == 64),
+        "receipt does not identify the taxonomy content: {notes:?}"
     );
     let facts = json["report"]["facts"].as_array().expect("facts");
     assert_eq!(facts.len(), manifest.expected.fact_count);
@@ -593,6 +605,7 @@ fn assert_taxonomy_rejected(corpus: &StagedCorpus, manifest: &Manifest, detail: 
         json["report"]["findings"]
     );
     assert_eq!(json["receipt"]["result"].as_str(), Some("error"));
+    assert_eq!(taxonomy_note(&json), None);
     let taxonomy_findings: Vec<_> = json["report"]["findings"]
         .as_array()
         .expect("findings")

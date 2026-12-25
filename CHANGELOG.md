@@ -5,6 +5,8 @@
 ### 0.1.0-alpha.5 (unreleased)
 
 - Add an offline SEC submission-to-verdict CLI path with namespace-aware facts, pinned taxonomy inputs, and a profile-bound receipt. The pinned Apple and Boot Barn filings exercise selected rules; this is not a full EFM conformance claim.
+- Definition linkbases: an arc relates every locator that shares its labels, a `linkbaseRef` target without a linkbase is an error, and more than 1,000,000 relationships are refused. `notAll` hypercubes no longer require dimensions; their exclusions are not evaluated.
+- `validate-filing` records a SHA-256 of the resolved taxonomy documents in the receipt, from the new `TaxonomyLoader::dts_digest`.
 
 ### 0.1.0-alpha.4 - 2026-12-14 (published)
 

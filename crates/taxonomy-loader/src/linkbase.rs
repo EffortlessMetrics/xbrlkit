@@ -18,6 +18,7 @@ use xbrlkit_report_types::ExpandedName;
 use xbrlkit_taxonomy_types::{DimensionTaxonomy, Domain, DomainMember, Hypercube};
 
 const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
+const LINK_NS: &str = "http://www.xbrl.org/2003/linkbase";
 const XBRLDT_NS: &str = "http://xbrl.org/2005/xbrldt";
 
 /// Arc role URIs for dimension relationships.
@@ -27,6 +28,20 @@ pub const ARCROLE_DOMAIN_MEMBER: &str = "http://xbrl.org/int/dim/arcrole/domain-
 pub const ARCROLE_DIMENSION_DEFAULT: &str = "http://xbrl.org/int/dim/arcrole/dimension-default";
 pub const ARCROLE_ALL: &str = "http://xbrl.org/int/dim/arcrole/all";
 pub const ARCROLE_NOT_ALL: &str = "http://xbrl.org/int/dim/arcrole/notAll";
+
+/// The most relationships read from a DTS, and the most followed to build its
+/// domains.
+///
+/// Arcs between shared labels and domains that share members multiply, so a
+/// small hostile linkbase can stand for more relationships than fit in memory.
+/// The largest pinned filing has fewer than 2,000.
+const MAX_RELATIONSHIPS: usize = 1_000_000;
+
+fn too_many_relationships() -> TaxonomyLoaderError {
+    TaxonomyLoaderError::InvalidLinkbaseRef(format!(
+        "the definition linkbases hold more than {MAX_RELATIONSHIPS} dimensional relationships"
+    ))
+}
 
 /// A dimensional relationship, identified as XBRL 2.1 section 3.5.3.9.7.4
 /// identifies equivalent ones: every attribute counts except `use`, `priority`
@@ -72,6 +87,8 @@ pub struct DefinitionArcs {
     /// Each relationship with the highest `(priority, is prohibited)` among its
     /// equivalent arcs. At equal priority the prohibiting arc wins.
     arcs: BTreeMap<Relationship, (i64, bool)>,
+    /// The number of relationships read, equivalent ones included.
+    read: usize,
 }
 
 /// `(role, parent)` to the domain-member relationships leaving the parent.
@@ -79,7 +96,7 @@ type MemberNetwork<'a> = HashMap<(&'a str, &'a str), Vec<&'a Relationship>>;
 
 impl DefinitionArcs {
     /// Adds every relationship that is not prohibited to the taxonomy.
-    pub fn add_to(&self, taxonomy: &mut DimensionTaxonomy) {
+    pub fn add_to(&self, taxonomy: &mut DimensionTaxonomy) -> Result<(), TaxonomyLoaderError> {
         // Each domain with the roles its member network starts in, and whether
         // a dimension may report the domain itself.
         let mut domains: BTreeMap<&str, (BTreeSet<&str>, bool)> = BTreeMap::new();
@@ -119,6 +136,7 @@ impl DefinitionArcs {
             }
         }
 
+        let mut followed = 0;
         for (qname, (roles, usable)) in domains {
             let domain = taxonomy
                 .domains
@@ -131,9 +149,10 @@ impl DefinitionArcs {
                 });
             }
             for role in roles {
-                add_reachable_members(domain, role, &members);
+                add_reachable_members(domain, role, &members, &mut followed)?;
             }
         }
+        Ok(())
     }
 }
 
@@ -141,8 +160,14 @@ impl DefinitionArcs {
 /// in `role`.
 ///
 /// A member is left out when any arc of this network makes it unusable, while
-/// one that is usable in another network of the same domain stays.
-fn add_reachable_members(domain: &mut Domain, role: &str, members: &MemberNetwork<'_>) {
+/// one that is usable in another network of the same domain stays. `followed`
+/// counts the relationships followed for all domains.
+fn add_reachable_members(
+    domain: &mut Domain,
+    role: &str,
+    members: &MemberNetwork<'_>,
+    followed: &mut usize,
+) -> Result<(), TaxonomyLoaderError> {
     let head = domain.qname.clone();
 
     let mut reached = Vec::new();
@@ -150,7 +175,12 @@ fn add_reachable_members(domain: &mut Domain, role: &str, members: &MemberNetwor
     let mut visited = HashSet::new();
     while let Some(source) = pending.pop() {
         if visited.insert(source) {
-            for arc in members.get(&source).into_iter().flatten() {
+            let arcs = members.get(&source).map_or(&[][..], Vec::as_slice);
+            *followed += arcs.len();
+            if *followed > MAX_RELATIONSHIPS {
+                return Err(too_many_relationships());
+            }
+            for arc in arcs {
                 pending.push((arc.next_role(), &arc.to));
                 reached.push(*arc);
             }
@@ -189,6 +219,7 @@ fn add_reachable_members(domain: &mut Domain, role: &str, members: &MemberNetwor
             pending.push((arc.next_role(), target, below));
         }
     }
+    Ok(())
 }
 
 /// Parses the definition links in a linkbase, or in a schema with embedded
@@ -205,7 +236,7 @@ pub fn parse_definition_linkbase(
 
     for node in doc.root_element().descendants() {
         if node.tag_name().name() == "definitionLink" {
-            parse_definition_link(node, &ns_map, definition_arcs, element_index);
+            parse_definition_link(node, &ns_map, definition_arcs, element_index)?;
         }
     }
     Ok(())
@@ -217,8 +248,7 @@ fn parse_definition_link(
     ns_map: &HashMap<String, String>,
     definition_arcs: &mut DefinitionArcs,
     element_index: &HashMap<String, String>,
-) {
-    // Collect all locators (xlink:href -> canonical expanded-name mappings)
+) -> Result<(), TaxonomyLoaderError> {
     let locators = extract_locators(link_node, ns_map, element_index);
 
     let role = link_node.attribute((XLINK_NS, "role")).unwrap_or("");
@@ -227,40 +257,32 @@ fn parse_definition_link(
     for node in link_node.children() {
         let tag_name = node.tag_name().name();
         if tag_name == "definitionArc" {
-            parse_definition_arc(node, role, &locators, definition_arcs);
+            parse_definition_arc(node, role, &locators, definition_arcs)?;
         }
     }
+    Ok(())
 }
 
-/// Extracts locator elements mapping xlink:label to canonical expanded names.
-fn extract_locators(
-    link_node: Node<'_, '_>,
+/// Maps each `xlink:label` to the expanded names of the locators that carry it.
+///
+/// Locators can share a label; an arc then relates all of them.
+fn extract_locators<'a>(
+    link_node: Node<'a, '_>,
     ns_map: &HashMap<String, String>,
     element_index: &HashMap<String, String>,
-) -> HashMap<String, String> {
-    let mut locators = HashMap::new();
-
+) -> HashMap<&'a str, Vec<String>> {
+    let mut locators: HashMap<&str, Vec<String>> = HashMap::new();
     for node in link_node.children() {
-        if node.tag_name().name() == "loc" {
-            // Access attributes by iterating since namespaced attributes aren't accessible by local name only
-            let mut label = None;
-            let mut href = None;
-
-            for attr in node.attributes() {
-                if attr.name().ends_with("label") {
-                    label = Some(attr.value());
-                } else if attr.name().ends_with("href") {
-                    href = Some(attr.value());
-                }
-            }
-
-            if let (Some(label), Some(href)) = (label, href) {
-                let qname = extract_qname_from_href(href, ns_map, element_index);
-                locators.insert(label.to_string(), qname);
-            }
+        if node.tag_name().name() == "loc"
+            && let Some(label) = node.attribute((XLINK_NS, "label"))
+            && let Some(href) = node.attribute((XLINK_NS, "href"))
+        {
+            locators
+                .entry(label)
+                .or_default()
+                .push(extract_qname_from_href(href, ns_map, element_index));
         }
     }
-
     locators
 }
 
@@ -300,54 +322,17 @@ fn extract_qname_from_href(
     href.to_string()
 }
 
-/// Parses a definitionArc element.
+/// Adds the relationships of a definitionArc element: one from each locator
+/// labelled `xlink:from` to each labelled `xlink:to` (XBRL 2.1 section
+/// 3.5.3.9).
 fn parse_definition_arc(
     arc_node: Node<'_, '_>,
     role: &str,
-    locators: &HashMap<String, String>,
+    locators: &HashMap<&str, Vec<String>>,
     definition_arcs: &mut DefinitionArcs,
-) {
-    // Try to get arcrole with namespace first, then without
-    let arcrole = arc_node
-        .attribute("{http://www.w3.org/1999/xlink}arcrole")
-        .or_else(|| arc_node.attribute("arcrole"))
-        .or_else(|| {
-            arc_node
-                .attributes()
-                .find(|a| a.name().ends_with("arcrole"))
-                .map(|a| a.value())
-        })
-        .unwrap_or("");
-
-    let from_label = arc_node
-        .attribute("{http://www.w3.org/1999/xlink}from")
-        .or_else(|| arc_node.attribute("from"))
-        .or_else(|| {
-            arc_node
-                .attributes()
-                .find(|a| a.name().ends_with("from"))
-                .map(|a| a.value())
-        })
-        .unwrap_or("");
-
-    let to_label = arc_node
-        .attribute("{http://www.w3.org/1999/xlink}to")
-        .or_else(|| arc_node.attribute("to"))
-        .or_else(|| {
-            arc_node
-                .attributes()
-                .find(|a| a.name().ends_with("to"))
-                .map(|a| a.value())
-        })
-        .unwrap_or("");
-
-    let from_qname = locators.get(from_label).cloned().unwrap_or_default();
-    let to_qname = locators.get(to_label).cloned().unwrap_or_default();
-
-    if from_qname.is_empty() || to_qname.is_empty() {
-        return;
-    }
-
+) -> Result<(), TaxonomyLoaderError> {
+    let xlink = |name: &str| arc_node.attribute((XLINK_NS, name)).unwrap_or("");
+    let arcrole = xlink("arcrole");
     if !matches!(
         arcrole,
         ARCROLE_HYPERCUBE_DIMENSION
@@ -357,7 +342,17 @@ fn parse_definition_arc(
             | ARCROLE_ALL
             | ARCROLE_NOT_ALL
     ) {
-        return;
+        return Ok(());
+    }
+
+    let (Some(sources), Some(targets)) = (locators.get(xlink("from")), locators.get(xlink("to")))
+    else {
+        return Ok(());
+    };
+    // Checked before the relationships are built, which takes the memory.
+    definition_arcs.read += sources.len().saturating_mul(targets.len());
+    if definition_arcs.read > MAX_RELATIONSHIPS {
+        return Err(too_many_relationships());
     }
 
     let mut attributes = BTreeMap::new();
@@ -378,26 +373,49 @@ fn parse_definition_arc(
     }
 
     let order = arc_node.attribute("order").unwrap_or("1").trim();
-    let relationship = Relationship {
-        role: role.to_string(),
-        arcrole: arcrole.to_string(),
-        from: from_qname,
-        order: order
-            .parse::<f64>()
-            .map_or_else(|_| order.to_string(), |order| order.to_string()),
-        to: to_qname,
-        attributes,
-    };
+    let order = order
+        .parse::<f64>()
+        .map_or_else(|_| order.to_string(), |order| order.to_string());
     let priority = arc_node
         .attribute("priority")
         .and_then(|priority| priority.trim().parse().ok())
         .unwrap_or(0);
     let strength = (priority, arc_node.attribute("use") == Some("prohibited"));
-    definition_arcs
-        .arcs
-        .entry(relationship)
-        .and_modify(|strongest| *strongest = strength.max(*strongest))
-        .or_insert(strength);
+    for from in sources {
+        for to in targets {
+            definition_arcs
+                .arcs
+                .entry(Relationship {
+                    role: role.to_string(),
+                    arcrole: arcrole.to_string(),
+                    from: from.clone(),
+                    order: order.clone(),
+                    to: to.clone(),
+                    attributes: attributes.clone(),
+                })
+                .and_modify(|strongest| *strongest = strength.max(*strongest))
+                .or_insert(strength);
+        }
+    }
+    Ok(())
+}
+
+/// Checks that the target of a `linkbaseRef` holds a linkbase, either as its
+/// root or embedded in a schema.
+///
+/// Any other document would silently add no relationships.
+pub fn check_is_linkbase(content: &str, location: &str) -> Result<(), TaxonomyLoaderError> {
+    let doc = Document::parse(content)?;
+    if doc
+        .descendants()
+        .any(|node| node.has_tag_name((LINK_NS, "linkbase")))
+    {
+        Ok(())
+    } else {
+        Err(TaxonomyLoaderError::InvalidLinkbaseRef(format!(
+            "{location} holds no linkbase"
+        )))
+    }
 }
 
 /// Returns whether a `linkbaseRef` with this `xlink:role` can lead to
