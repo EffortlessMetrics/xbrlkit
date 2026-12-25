@@ -5,9 +5,7 @@ use anyhow::Context;
 use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use xbrlkit_contexts::{Period, get_dimensional_members, parse_contexts};
-use xbrlkit_profiles::{
-    ProfileFiles, ProfilePack, load_profile_from_strs, load_profile_from_workspace,
-};
+use xbrlkit_profiles::{ProfilePack, load_packaged_profile, load_profile_from_workspace};
 use xbrlkit_report_types::ValidationFinding;
 use xbrlkit_validation::validate_html_members;
 
@@ -273,14 +271,6 @@ fn main() -> anyhow::Result<()> {
     std::process::exit(exit_code)
 }
 
-#[cfg(test)]
-fn workspace_root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .and_then(Path::parent)
-        .expect("workspace root")
-}
-
 fn load_profile(profile_id: &str, root: Option<&Path>) -> anyhow::Result<ProfilePack> {
     // Precedence: an explicit `--profile-root` wins; otherwise the packaged
     // snapshot is used. The build checkout is never consulted implicitly.
@@ -295,29 +285,9 @@ fn load_profile(profile_id: &str, root: Option<&Path>) -> anyhow::Result<Profile
         return load_profile_from_workspace(root, profile_id)
             .with_context(|| format!("loading profile pack {profile_id} from {}", root.display()));
     }
-    load_embedded_profile(profile_id).with_context(|| {
+    load_packaged_profile(profile_id).with_context(|| {
         format!("profile pack {profile_id} has no packaged snapshot (use --profile-root)")
     })
-}
-
-/// Profile packs shipped inside the CLI package so an installed binary works
-/// without a workspace checkout. The snapshots mirror
-/// `profiles/<id>/` at the workspace root; `embedded_profile_matches_workspace`
-/// fails the build if they drift.
-fn load_embedded_profile(profile_id: &str) -> anyhow::Result<ProfilePack> {
-    const OPCO: ProfileFiles<'static> = ProfileFiles {
-        profile_yaml: include_str!("../profiles/sec/efm-77/opco/profile.yaml"),
-        inline_rules_yaml: include_str!("../profiles/sec/efm-77/opco/inline_rules.yaml"),
-        accepted_taxonomies_yaml: include_str!(
-            "../profiles/sec/efm-77/opco/accepted_taxonomies.yaml"
-        ),
-        edgartaxonomies_xml: include_str!("../profiles/sec/efm-77/opco/edgartaxonomies.xml"),
-        required_facts_yaml: include_str!("../profiles/sec/efm-77/opco/required_facts.yaml"),
-    };
-    match profile_id {
-        "sec/efm-77/opco" => load_profile_from_strs(&OPCO, profile_id),
-        _ => anyhow::bail!("no packaged snapshot for profile pack {profile_id}"),
-    }
 }
 
 /// Write to stdout, propagating broken-pipe/write failures instead of
@@ -623,62 +593,5 @@ fn print_taxonomy_summary(taxonomy: &xbrlkit_taxonomy_types::DimensionTaxonomy) 
             "  concept-hypercube associations: {}",
             taxonomy.concept_hypercubes.len()
         );
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{load_embedded_profile, workspace_root};
-    use std::path::Path;
-
-    /// The packaged profile snapshots must match the workspace sources.
-    /// Skipped file-by-file when the workspace checkout is absent (e.g. when
-    /// building from a published crate), where the snapshot is authoritative.
-    #[test]
-    fn embedded_profile_matches_workspace() {
-        let cases = [
-            "profile.yaml",
-            "inline_rules.yaml",
-            "accepted_taxonomies.yaml",
-            "edgartaxonomies.xml",
-            "required_facts.yaml",
-        ];
-        for name in cases {
-            let workspace_path = workspace_root()
-                .join("profiles")
-                .join("sec")
-                .join("efm-77")
-                .join("opco")
-                .join(name);
-            if !workspace_path.exists() {
-                continue;
-            }
-            let workspace_bytes = std::fs::read(&workspace_path).expect("read workspace profile");
-            let packaged_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("profiles")
-                .join("sec")
-                .join("efm-77")
-                .join("opco")
-                .join(name);
-            let packaged_bytes = std::fs::read(&packaged_path).expect("read packaged profile");
-            assert_eq!(
-                workspace_bytes, packaged_bytes,
-                "packaged snapshot {name} drifted from workspace source"
-            );
-        }
-    }
-
-    /// The embedded snapshot must assemble into the same pack as the
-    /// filesystem loader produces.
-    #[test]
-    fn embedded_profile_loads_like_workspace() {
-        if !workspace_root().join("profiles").exists() {
-            return;
-        }
-        let from_files =
-            xbrlkit_profiles::load_profile_from_workspace(workspace_root(), "sec/efm-77/opco")
-                .expect("load workspace profile");
-        let embedded = load_embedded_profile("sec/efm-77/opco").expect("load embedded profile");
-        assert_eq!(from_files, embedded);
     }
 }

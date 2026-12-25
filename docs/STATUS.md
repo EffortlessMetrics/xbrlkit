@@ -9,5 +9,5 @@
 | SEC rules | Active | Inline restriction and taxonomy-year checks consume real profile-pack data for the current fixtures |
 | BDD runtime | Active | Active alpha slices execute real steps through the shared scenario runner; broader feature coverage is still pending |
 | Contribution policy | Active | Public alpha posture is `AGPL-3.0-or-later` plus CLA for external contributions |
-| Export and diff | Minimal | OIM, export, and diff crates exist, but they are not a broad public promise yet |
+| Export and diff | Minimal | The JSON export dumps the internal report and is not an OIM format; its context and unit references are not resolved. The diff compares facts by those unresolved references |
 | Oracle lane | Planned | Arelle differential lane not wired yet |
