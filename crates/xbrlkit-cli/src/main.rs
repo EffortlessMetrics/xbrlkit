@@ -539,7 +539,9 @@ fn resolve_filing_taxonomy(
         taxonomy_loader::TaxonomyLoader::with_cache_dir(cache_dir)
     } else {
         taxonomy_loader::TaxonomyLoader::offline_with_cache_dir(cache_dir)
-    };
+    }
+    // The filed schema is untrusted: it may only reach its own attachments.
+    .with_local_root(entry_dir);
     match loader.load(&entrypoint.to_string_lossy()) {
         Ok(taxonomy) => taxonomy,
         Err(error) => unresolved(

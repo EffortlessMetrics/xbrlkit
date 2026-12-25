@@ -35,6 +35,14 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(feature = "http")]
 const MAX_REMOTE_BYTES: usize = 10 * 1024 * 1024;
 
+/// Maximum local taxonomy document size (256 MiB). Far above any published
+/// schema or definition linkbase; it only bounds memory for a hostile reference.
+const MAX_LOCAL_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Maximum length of an import/include chain. Circular references are caught by
+/// the visited set, so this only bounds the stack for a non-circular chain.
+const MAX_IMPORT_DEPTH: usize = 128;
+
 /// Maximum HTTP redirects followed for a taxonomy fetch.
 #[cfg(feature = "http")]
 const MAX_REDIRECTS: usize = 5;
@@ -371,7 +379,11 @@ fn validate_remote_url_dns(url: &url::Url) -> Result<(), TaxonomyLoaderError> {
 /// removed so secrets cannot leak through diagnostics.
 fn redacted_url(url: &url::Url) -> String {
     let mut sanitized = url.clone();
-    if sanitized.set_username("").is_err() || sanitized.set_password(None).is_err() {
+    // Setters fail on URLs that cannot carry credentials (`file://host/x`), so
+    // call them only when there is something to remove.
+    if (!url.username().is_empty() && sanitized.set_username("").is_err())
+        || (url.password().is_some() && sanitized.set_password(None).is_err())
+    {
         return "<invalid url>".to_string();
     }
     sanitized.set_query(None);
@@ -496,6 +508,8 @@ pub struct TaxonomyLoader {
     /// Runtime network policy: when true, URL fetches fail instead of
     /// opening a socket (cache and offline content still resolve).
     offline: bool,
+    /// When set, local documents must be direct children of this directory.
+    local_root: Option<std::path::PathBuf>,
     /// Schema element `id` (or `name`) to canonical expanded-name key, built
     /// while parsing schemas so linkbase locators resolve fragments by schema
     /// element identity rather than document prefixes.
@@ -520,6 +534,7 @@ impl TaxonomyLoader {
             offline_contents: None,
             http_transport: None,
             offline: false,
+            local_root: None,
             element_index: std::cell::RefCell::new(HashMap::new()),
         }
     }
@@ -542,7 +557,7 @@ impl TaxonomyLoader {
         content: impl Into<String>,
     ) -> Self {
         let mut offline_contents = HashMap::new();
-        offline_contents.insert(url.into(), content.into());
+        offline_contents.insert(xml_util::normalize_location(&url.into()), content.into());
         Self::with_cache_dir_and_offline_contents(path.into(), Some(offline_contents))
     }
 
@@ -559,6 +574,7 @@ impl TaxonomyLoader {
             offline_contents,
             http_transport,
             offline: false,
+            local_root: None,
             element_index: std::cell::RefCell::new(HashMap::new()),
         }
     }
@@ -587,6 +603,22 @@ impl TaxonomyLoader {
             offline: true,
             http_transport: None,
             ..Self::with_cache_dir(path)
+        }
+    }
+
+    /// Confines local documents to the direct children of `root`.
+    ///
+    /// Use this when the entrypoint schema is untrusted, as in a filed
+    /// submission: a schema or linkbase reference that leads to any other
+    /// local file, through `..` or into a subdirectory, fails the load.
+    /// Remote references and the cache are not affected.
+    #[must_use]
+    pub fn with_local_root(self, root: impl AsRef<Path>) -> Self {
+        // Same normalization as the document paths it is compared with.
+        let root = xml_util::normalize_location(&root.as_ref().to_string_lossy());
+        Self {
+            local_root: Some(root.into()),
+            ..self
         }
     }
 
@@ -657,7 +689,8 @@ impl TaxonomyLoader {
         let mut taxonomy = DimensionTaxonomy::new();
 
         // Load the entrypoint schema
-        self.load_schema_recursive(entrypoint, None, &mut taxonomy)?;
+        let entrypoint = xml_util::normalize_location(entrypoint);
+        self.load_schema_recursive(&entrypoint, None, 1, &mut taxonomy)?;
 
         Ok(taxonomy)
     }
@@ -666,6 +699,7 @@ impl TaxonomyLoader {
         &self,
         path: &str,
         namespace: Option<&str>,
+        depth: usize,
         taxonomy: &mut DimensionTaxonomy,
     ) -> Result<(), TaxonomyLoaderError> {
         let check_namespace = |actual: &str| {
@@ -682,6 +716,11 @@ impl TaxonomyLoader {
         // when two import edges reference the same document.
         if let Some(actual) = self.visited.borrow().get(path) {
             return check_namespace(actual);
+        }
+        if depth > MAX_IMPORT_DEPTH {
+            return Err(TaxonomyLoaderError::InvalidSchemaRef(format!(
+                "import chain is longer than {MAX_IMPORT_DEPTH} schemas at {path}"
+            )));
         }
 
         let content = self.fetch_content(path)?;
@@ -701,6 +740,7 @@ impl TaxonomyLoader {
             self.load_schema_recursive(
                 &import_ref.path,
                 import_ref.namespace.as_deref(),
+                depth + 1,
                 taxonomy,
             )?;
         }
@@ -728,11 +768,11 @@ impl TaxonomyLoader {
     }
 
     fn fetch_content(&self, path: &str) -> Result<String, TaxonomyLoaderError> {
-        // Check if it's a URL or local path
-        if path.starts_with("http://") || path.starts_with("https://") {
+        // `fetch_url` refuses every scheme except http and https.
+        if xml_util::has_uri_scheme(path) {
             self.fetch_url(path)
         } else {
-            Self::fetch_file(path)
+            self.fetch_file(path)
         }
     }
 
@@ -844,8 +884,30 @@ impl TaxonomyLoader {
         std::fs::write(cache_path, content)
     }
 
-    fn fetch_file(path: &str) -> Result<String, TaxonomyLoaderError> {
-        std::fs::read_to_string(path).map_err(|e| TaxonomyLoaderError::Io(path.to_string(), e))
+    fn fetch_file(&self, path: &str) -> Result<String, TaxonomyLoaderError> {
+        if let Some(root) = &self.local_root
+            && Path::new(path).parent() != Some(root)
+        {
+            return Err(TaxonomyLoaderError::InvalidSchemaRef(format!(
+                "local reference is outside the permitted directory: {path}"
+            )));
+        }
+        let io_error = |e| TaxonomyLoaderError::Io(path.to_string(), e);
+        // Checked before opening: opening a pipe or device can block.
+        let metadata = std::fs::metadata(path).map_err(io_error)?;
+        if !metadata.is_file() {
+            return Err(io_error(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "not a regular file",
+            )));
+        }
+        if metadata.len() > MAX_LOCAL_BYTES {
+            return Err(io_error(std::io::Error::new(
+                std::io::ErrorKind::FileTooLarge,
+                format!("file exceeds {MAX_LOCAL_BYTES} byte limit"),
+            )));
+        }
+        std::fs::read_to_string(path).map_err(io_error)
     }
 
     /// Streams a response body into memory with a hard byte budget enforced
@@ -1003,6 +1065,7 @@ mod tests {
             offline_contents: None,
             http_transport: Some(transport),
             offline: false,
+            local_root: None,
             element_index: std::cell::RefCell::new(HashMap::new()),
         }
     }
@@ -1884,5 +1947,201 @@ mod tests {
             .expect_err("host not allowlisted");
         let message = error.to_string();
         assert!(!message.contains("token"), "query leaked: {message}");
+    }
+
+    /// Writes a schema without a target namespace, holding `body`.
+    fn write_schema(path: &Path, body: &str) {
+        std::fs::create_dir_all(path.parent().expect("schema directory")).expect("create dir");
+        std::fs::write(
+            path,
+            format!(
+                r#"<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                    xmlns:link="http://www.xbrl.org/2003/linkbase"
+                    xmlns:xlink="http://www.w3.org/1999/xlink">{body}</xsd:schema>"#
+            ),
+        )
+        .expect("write schema");
+    }
+
+    fn include(location: &str) -> String {
+        format!(r#"<xsd:include schemaLocation="{location}"/>"#)
+    }
+
+    #[test]
+    fn circular_references_through_parent_directories_load_each_schema_once() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        write_schema(
+            &dir.path().join("a/a.xsd"),
+            &(include("../b/b.xsd") + &include("z/../a.xsd")),
+        );
+        write_schema(&dir.path().join("b/b.xsd"), &include("../a/a.xsd"));
+
+        let loader = TaxonomyLoader::offline();
+        loader
+            .load(&dir.path().join("b/../a/./a.xsd").to_string_lossy())
+            .expect("circular includes are legal");
+        let schemas = loader.loaded_schemas();
+        assert_eq!(schemas.len(), 2, "{schemas:?}");
+        assert!(
+            schemas.iter().all(|path| !path.contains("..")),
+            "{schemas:?}"
+        );
+    }
+
+    #[test]
+    fn over_long_import_chain_is_an_error() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        for index in 1..=MAX_IMPORT_DEPTH {
+            write_schema(
+                &dir.path().join(format!("{index}.xsd")),
+                &include(&format!("{}.xsd", index + 1)),
+            );
+        }
+        let last = dir.path().join(format!("{}.xsd", MAX_IMPORT_DEPTH + 1));
+        write_schema(&last, "");
+        let load = |first: &str| {
+            let entrypoint = dir.path().join(first).to_string_lossy().into_owned();
+            // Smaller than the 1 MiB main thread stack on Windows.
+            std::thread::Builder::new()
+                .stack_size(768 * 1024)
+                .spawn(move || TaxonomyLoader::offline().load(&entrypoint))
+                .expect("spawn loader")
+                .join()
+                .expect("the depth limit must precede stack exhaustion")
+        };
+
+        let error = load("1.xsd").expect_err("chain over the limit");
+        assert!(
+            matches!(&error, TaxonomyLoaderError::InvalidSchemaRef(message)
+                if message.contains("import chain is longer")),
+            "{error}"
+        );
+        load("2.xsd").expect("chain at the limit");
+    }
+
+    #[test]
+    fn equivalent_reference_spellings_share_one_cache_entry() {
+        let cache = tempfile::tempdir().expect("temp cache dir");
+        for (url, schema_location) in [
+            ("https://example.com/t/entry.xsd", "../elts/e.xsd"),
+            ("https://example.com/elts/e.xsd", "/t/entry.xsd"),
+        ] {
+            write_schema(
+                &TaxonomyLoader::url_to_cache_path(url, cache.path()),
+                &include(schema_location),
+            );
+        }
+        let dir = tempfile::tempdir().expect("temp dir");
+        let entrypoint = dir.path().join("root.xsd");
+        write_schema(
+            &entrypoint,
+            &include("HTTPS://Example.com:443/x/../t/entry.xsd#id"),
+        );
+
+        let loader = TaxonomyLoader::offline_with_cache_dir(cache.path());
+        loader
+            .load(&entrypoint.to_string_lossy())
+            .expect("every spelling resolves from the cache");
+        assert_eq!(
+            loader.cache_hits(),
+            HashSet::from([
+                "https://example.com/t/entry.xsd".to_string(),
+                "https://example.com/elts/e.xsd".to_string(),
+            ])
+        );
+    }
+
+    #[test]
+    fn percent_encoded_local_reference_opens_the_decoded_file() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let entrypoint = dir.path().join("root.xsd");
+        write_schema(&entrypoint, &include("my%20ext.xsd"));
+        write_schema(&dir.path().join("my ext.xsd"), "");
+        TaxonomyLoader::offline()
+            .load(&entrypoint.to_string_lossy())
+            .expect("schemaLocation is a URI");
+    }
+
+    #[test]
+    fn references_to_other_hosts_are_refused_without_opening_them() {
+        // `localhost` and the device namespace reach an existing local file on
+        // Windows, so only a policy refusal can make these loads fail there.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let target = dir.path().join("target.xsd");
+        write_schema(&target, "");
+        let target = target.to_string_lossy().replace('\\', "/");
+        for reference in [
+            "//localhost/share/x.xsd".to_string(),
+            r"\\localhost\share\x.xsd".to_string(),
+            format!("//?/{target}"),
+            format!(r"\\.\{target}"),
+        ] {
+            // An entrypoint without a directory part has an empty base.
+            let resolved = xml_util::resolve_path("", &reference);
+            let error = TaxonomyLoader::offline()
+                .fetch_content(&resolved)
+                .expect_err("network path must be refused");
+            assert!(
+                matches!(&error, TaxonomyLoaderError::UnsupportedUrl(url)
+                    if url.starts_with("file://")),
+                "{reference}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn local_root_confines_every_kind_of_local_reference() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let root = dir.path().join("filing");
+        write_schema(&dir.path().join("out.xsd"), "");
+        write_schema(&dir.path().join("out_def.xml"), "");
+        write_schema(&root.join("sub/in.xsd"), "");
+        write_schema(&root.join("sibling.xsd"), "");
+        let entrypoint = root.join("entry.xsd");
+        let load = |body: &str| {
+            write_schema(&entrypoint, body);
+            let entrypoint = entrypoint.to_string_lossy();
+            // The references are only invalid because of the root.
+            TaxonomyLoader::offline()
+                .load(&entrypoint)
+                .expect("unconfined load");
+            TaxonomyLoader::offline()
+                .with_local_root(root.join("sub/.."))
+                .load(&entrypoint)
+        };
+
+        load(&include("./sibling.xsd")).expect("flat sibling");
+        for body in [
+            include("../out.xsd"),
+            include("%2e%2e/out.xsd"),
+            include("sub/in.xsd"),
+            r#"<xsd:import schemaLocation="..\out.xsd"/>"#.to_string(),
+            r#"<link:linkbaseRef xlink:href="../out_def.xml"/>"#.to_string(),
+        ] {
+            let error = load(&body).expect_err(&body);
+            assert!(
+                matches!(&error, TaxonomyLoaderError::InvalidSchemaRef(message)
+                    if message.contains("outside the permitted directory")),
+                "{body}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn local_documents_must_be_regular_files_of_bounded_size() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let oversized = dir.path().join("oversized.xsd");
+        std::fs::File::create(&oversized)
+            .and_then(|file| file.set_len(MAX_LOCAL_BYTES + 1))
+            .expect("sparse file");
+        for (path, expected) in [
+            (dir.path(), "not a regular file"),
+            (oversized.as_path(), "byte limit"),
+        ] {
+            let error = TaxonomyLoader::offline()
+                .load(&path.to_string_lossy())
+                .expect_err("must be refused");
+            assert!(error.to_string().contains(expected), "{error}");
+        }
     }
 }

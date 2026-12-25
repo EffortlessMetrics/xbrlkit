@@ -5,6 +5,7 @@
 ### 0.1.0-alpha.5 (unreleased)
 
 - Add an offline SEC submission-to-verdict CLI path with namespace-aware facts, pinned taxonomy inputs, and a profile-bound receipt. The pinned Apple and Boot Barn filings exercise selected rules; this is not a full EFM conformance claim.
+- Taxonomy loader: schema and linkbase references resolve as URIs to one canonical location, so circular imports through `..` terminate, mixed-case schemes and percent-encoded paths load, and equivalent URLs share a cache entry. References to UNC, device and `file:` locations are refused, import chains are limited to 128 schemas, and `TaxonomyLoader::with_local_root` confines a filed schema to its own attachments.
 
 ### 0.1.0-alpha.4 - 2026-12-14 (published)
 
