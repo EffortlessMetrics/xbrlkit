@@ -29,7 +29,7 @@ xbrlkit-cli describe-profile --profile sec/efm-77/opco --json
 xbrlkit-cli validate-fixture --profile sec/efm-77/opco --json fixtures/synthetic/inline/ixds-two-file-01/member-a.html
 ```
 
-Library consumers depend on the facade, which re-exports the report, receipt, profile, context and taxonomy types needed to build a workflow:
+Library consumers depend on the facade, which re-exports the types, submission loader, taxonomy loader and validation pipeline needed to build a workflow. The SEC profile ships with the library: call `load_packaged_profile("sec/efm-77/opco")`. The taxonomies a filing references are not packaged. The JSON export is a dump of the internal report, not an OIM format, and its context and unit references are not resolved. The [crate documentation](crates/xbrlkit-core/src/lib.rs) has a complete example.
 
 ```toml
 [dependencies]
@@ -51,7 +51,7 @@ Published cohort: `xbrlkit-rs`, `xbrlkit-cli`, `xbrlkit-contexts`, `xbrlkit-stre
 
 Working today:
 
-- profile-pack loading from disk for `profiles/sec/efm-77/opco`, with the same pack embedded in the CLI for installed use
+- profile-pack loading from disk for `profiles/sec/efm-77/opco`, with the same pack packaged in `xbrlkit-profiles` for library users and the installed CLI
 - `cargo run -p xbrlkit-cli -- describe-profile --profile sec/efm-77/opco --json`
 - `cargo run -p xbrlkit-cli -- validate-fixture --profile sec/efm-77/opco [--json] <files...>`
 - `cargo xtask doctor`

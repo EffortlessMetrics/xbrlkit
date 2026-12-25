@@ -8,7 +8,7 @@ Command-line interface for the xbrlkit XBRL toolkit.
 cargo install xbrlkit-cli --version 0.1.0-alpha.2
 ```
 
-The `sec/efm-77/opco` profile pack ships inside the package, so an
+The `sec/efm-77/opco` profile pack is compiled into the binary, so an
 installed binary works without a workspace checkout. The installed binary
 always uses its packaged snapshot (fixed at compile time), even when
 invoked inside a checkout. Other profile packs

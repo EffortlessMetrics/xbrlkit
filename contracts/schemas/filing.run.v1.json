@@ -1,0 +1,360 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://effortlessmetrics.com/xbrlkit/schemas/filing.run.v1.json",
+  "title": "filing.run.v1",
+  "description": "Output of `xbrlkit-cli validate-filing --json`. Objects without `additionalProperties: false` may gain fields within v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "const": "filing.run"
+    },
+    "version": {
+      "const": "v1"
+    },
+    "manifest": {
+      "$ref": "#/$defs/manifest"
+    },
+    "report": {
+      "$ref": "#/$defs/report"
+    },
+    "receipt": {
+      "$ref": "#/$defs/receipt"
+    },
+    "inline": {
+      "$ref": "#/$defs/inline"
+    }
+  },
+  "required": [
+    "kind",
+    "version",
+    "manifest",
+    "report",
+    "receipt",
+    "inline"
+  ],
+  "$defs": {
+    "manifest": {
+      "type": "object",
+      "properties": {
+        "filing": {
+          "type": "object",
+          "properties": {
+            "accession": {
+              "type": "string"
+            },
+            "cik": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "company_name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "form": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "period_of_report": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "registrants": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "cik": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "company_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "role",
+                  "cik",
+                  "company_name"
+                ]
+              }
+            },
+            "public_document_count": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          },
+          "required": [
+            "accession"
+          ]
+        },
+        "primary_document": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "documents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "sequence": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "filename": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "is_primary": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "filename",
+              "kind",
+              "is_primary"
+            ]
+          }
+        }
+      },
+      "required": [
+        "filing",
+        "documents"
+      ]
+    },
+    "report": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "facts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/fact"
+          }
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/finding"
+          }
+        }
+      },
+      "required": [
+        "members",
+        "facts",
+        "findings"
+      ]
+    },
+    "fact": {
+      "type": "object",
+      "properties": {
+        "concept": {
+          "type": "string"
+        },
+        "context_ref": {
+          "type": "string"
+        },
+        "unit_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decimals": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "value": {
+          "type": "string"
+        },
+        "member": {
+          "type": "string"
+        },
+        "nil": {
+          "type": "boolean"
+        },
+        "language": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "concept",
+        "context_ref",
+        "unit_ref",
+        "decimals",
+        "value",
+        "member"
+      ]
+    },
+    "finding": {
+      "type": "object",
+      "properties": {
+        "rule_id": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warning",
+            "info"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "member": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subject": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "rule_id",
+        "severity",
+        "message",
+        "member",
+        "subject"
+      ]
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "validation.report"
+        },
+        "version": {
+          "const": "v1"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string",
+          "enum": [
+            "success",
+            "warning",
+            "error"
+          ]
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/artifactRef"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "version",
+        "subject",
+        "result",
+        "artifacts",
+        "notes"
+      ]
+    },
+    "artifactRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ]
+    },
+    "inline": {
+      "type": "object",
+      "properties": {
+        "primary": {
+          "type": "string"
+        },
+        "payload_bytes": {
+          "type": "integer"
+        },
+        "payload_sha256": {
+          "type": "string"
+        },
+        "contexts": {
+          "type": "integer"
+        },
+        "units": {
+          "type": "integer"
+        },
+        "hidden_facts": {
+          "type": "integer"
+        },
+        "element_counts": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "primary",
+        "payload_bytes",
+        "payload_sha256",
+        "contexts",
+        "units",
+        "hidden_facts",
+        "element_counts"
+      ]
+    }
+  }
+}

@@ -1819,6 +1819,7 @@ version = "0.1.0-alpha.5"
 dependencies = [
  "anyhow",
  "clap",
+ "roxmltree",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -1837,6 +1838,7 @@ dependencies = [
 name = "xbrlkit-contexts"
 version = "0.1.0-alpha.5"
 dependencies = [
+ "anyhow",
  "roxmltree",
  "serde",
  "thiserror",
@@ -1860,6 +1862,7 @@ dependencies = [
 name = "xbrlkit-inline"
 version = "0.1.0-alpha.5"
 dependencies = [
+ "anyhow",
  "roxmltree",
  "serde",
  "thiserror",
@@ -1889,6 +1892,7 @@ dependencies = [
 name = "xbrlkit-report-types"
 version = "0.1.0-alpha.5"
 dependencies = [
+ "anyhow",
  "serde",
  "serde_json",
 ]
@@ -1898,14 +1902,17 @@ name = "xbrlkit-rs"
 version = "0.1.0-alpha.5"
 dependencies = [
  "anyhow",
+ "quick-xml",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror",
  "xbrlkit-contexts",
  "xbrlkit-inline",
  "xbrlkit-profiles",
  "xbrlkit-receipts",
  "xbrlkit-report-types",
+ "xbrlkit-taxonomy-loader",
  "xbrlkit-taxonomy-types",
  "xbrlkit-validation",
 ]

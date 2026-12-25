@@ -24,6 +24,7 @@ expected:
       severity: warning
     - rule: XBRL.DIMENSION.UNVERIFIED
       severity: info
+      message: "1 dimension(s) could not be verified because the resolved taxonomy does not define their domain: {http://xbrl.sec.gov/ecd/2025}IndividualAxis"
     - rule: XBRL.DUPLICATE_FACT.CONSISTENT
       severity: info
 # Cover facts also visible in the pinned 10-K.

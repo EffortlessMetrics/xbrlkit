@@ -2,8 +2,13 @@
 
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use xbrlkit_taxonomy_types::NamespaceMapping;
+
+mod packaged;
+
+pub use packaged::load_packaged_profile;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct InlineRules {
@@ -25,8 +30,16 @@ pub struct AcceptedTaxonomies {
 pub struct RequiredFactsFile {
     #[serde(default)]
     pub required_facts: Vec<String>,
+    /// See [`ProfilePack::required_fact_forms`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub required_fact_forms: BTreeMap<String, Vec<String>>,
 }
 
+/// A versioned set of filing rules.
+///
+/// Load one with [`load_packaged_profile`], [`load_profile_from_workspace`] or
+/// [`load_profile_from_strs`]. The `Default` value has no rules: validating
+/// with it does not check required facts, inline restrictions or taxonomy years.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct ProfilePack {
     pub id: String,
@@ -43,10 +56,51 @@ pub struct ProfilePack {
     pub standard_taxonomy_uris: Vec<String>,
     #[serde(default)]
     pub required_facts: Vec<String>,
+    /// Optional form scope of entries in `required_facts`, as fact name to
+    /// base form types (see [`base_form`]).
+    ///
+    /// A fact with no entry here is required on every form. The loader
+    /// rejects a scope that could never apply: an entry for a fact that is not
+    /// required, an empty form list, or a form the pack does not declare. Use
+    /// [`ProfilePack::required_facts_for`] to evaluate it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub required_fact_forms: BTreeMap<String, Vec<String>>,
     #[serde(default)]
-    pub required_fact_namespaces: std::collections::BTreeMap<String, Vec<String>>,
+    pub required_fact_namespaces: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub numeric_rules: Option<NumericRules>,
+}
+
+impl ProfilePack {
+    /// The facts required on a submission of type `form`, in profile order.
+    ///
+    /// `form` may be an amendment or transition variant. This says nothing
+    /// about whether the pack supports the form at all: callers compare its
+    /// [`base_form`] with `forms` themselves.
+    pub fn required_facts_for(&self, form: &str) -> impl Iterator<Item = &str> {
+        let form = base_form(form);
+        self.required_facts
+            .iter()
+            .filter(move |fact| {
+                self.required_fact_forms
+                    .get(*fact)
+                    .is_none_or(|forms| forms.contains(&form))
+            })
+            .map(String::as_str)
+    }
+}
+
+/// The base type of an EDGAR form: upper case, without the `/A` amendment
+/// suffix, and with the transition reports 10-KT and 10-QT mapped to 10-K and
+/// 10-Q. Any other type, such as `NT 10-K`, is its own base form.
+#[must_use]
+pub fn base_form(form: &str) -> String {
+    let form = form.trim().to_ascii_uppercase();
+    match form.strip_suffix("/A").unwrap_or(&form) {
+        "10-KT" => "10-K".to_string(),
+        "10-QT" => "10-Q".to_string(),
+        base => base.to_string(),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -76,8 +130,8 @@ pub struct UnitRules {
 }
 
 /// The five profile-pack documents, as strings. Filesystem loading reads
-/// them from `<root>/profiles/<id>/`; packaged environments (installed CLI)
-/// supply them via `include_str!` instead.
+/// them from `<root>/profiles/<id>/`; [`load_packaged_profile`] supplies them
+/// via `include_str!` instead.
 pub struct ProfileFiles<'a> {
     pub profile_yaml: &'a str,
     pub inline_rules_yaml: &'a str,
@@ -99,13 +153,34 @@ pub fn load_profile_from_strs(
     profile.accepted_taxonomies = parse_yaml(files.accepted_taxonomies_yaml, profile_id)?;
     profile.standard_taxonomy_uris =
         extract_attribute_values(files.edgartaxonomies_xml, "namespace");
-    profile.required_facts = if files.required_facts_yaml.trim().is_empty() {
+    let required: RequiredFactsFile = if files.required_facts_yaml.trim().is_empty() {
         // The file is optional; absence (or an empty file) means no required
         // facts. Malformed content is still an error.
-        Vec::new()
+        RequiredFactsFile::default()
     } else {
-        parse_yaml::<RequiredFactsFile>(files.required_facts_yaml, profile_id)?.required_facts
+        parse_yaml(files.required_facts_yaml, profile_id)?
     };
+    profile.required_facts = required.required_facts;
+    profile.required_fact_forms = required.required_fact_forms;
+    for (fact, forms) in &profile.required_fact_forms {
+        anyhow::ensure!(
+            profile.required_facts.contains(fact),
+            "profile {profile_id}: required_fact_forms names '{fact}', which is not a required fact"
+        );
+        anyhow::ensure!(
+            !forms.is_empty(),
+            "profile {profile_id}: required_fact_forms lists no form for '{fact}'"
+        );
+        for form in forms {
+            anyhow::ensure!(
+                !form.is_empty()
+                    && *form == base_form(form)
+                    && (profile.forms.is_empty() || profile.forms.contains(form)),
+                "profile {profile_id}: required_fact_forms for '{fact}' names form '{form}', \
+                 which is not a base form declared by the profile"
+            );
+        }
+    }
     Ok(profile)
 }
 
@@ -182,8 +257,95 @@ fn extract_attribute_values(xml: &str, attribute: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_attribute_values, load_profile_from_workspace};
+    use anyhow::Context as _;
+
+    use super::{
+        ProfileFiles, ProfilePack, extract_attribute_values, load_profile_from_strs,
+        load_profile_from_workspace,
+    };
     use std::path::PathBuf;
+
+    fn load(required_facts_yaml: &str) -> anyhow::Result<ProfilePack> {
+        load_profile_from_strs(
+            &ProfileFiles {
+                profile_yaml: "{id: p, label: p, forms: [10-K, 10-Q, 8-K]}",
+                inline_rules_yaml: "{}",
+                accepted_taxonomies_yaml: "{}",
+                edgartaxonomies_xml: "",
+                required_facts_yaml,
+            },
+            "p",
+        )
+    }
+
+    #[test]
+    fn required_facts_are_scoped_by_base_form() -> anyhow::Result<()> {
+        let pack = load(
+            "required_facts: [dei:A, dei:B, dei:C]\n\
+             required_fact_forms: {dei:B: [10-K], dei:C: [10-K, 10-Q]}",
+        )
+        .context("loads")?;
+        for (form, expected) in [
+            ("10-K", &["dei:A", "dei:B", "dei:C"][..]),
+            (" 10-kt/A", &["dei:A", "dei:B", "dei:C"]),
+            ("10-QT", &["dei:A", "dei:C"]),
+            ("8-K/A", &["dei:A"]),
+            ("NT 10-K", &["dei:A"]),
+        ] {
+            anyhow::ensure!(
+                pack.required_facts_for(form).collect::<Vec<_>>() == expected,
+                "{form}"
+            );
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn unscoped_packs_are_unchanged_in_every_representation() -> anyhow::Result<()> {
+        let pack = load("required_facts: [dei:A]").context("loads")?;
+        anyhow::ensure!(pack.required_facts_for("6-K").collect::<Vec<_>>() == ["dei:A"]);
+        let yaml = serde_yaml::to_string(&pack).context("serializes")?;
+        anyhow::ensure!(!yaml.contains("required_fact_forms"), "{yaml}");
+
+        Ok(())
+    }
+
+    #[test]
+    fn a_missing_form_list_does_not_permit_blank_scopes() -> anyhow::Result<()> {
+        for form in ["", " ", " 10-K"] {
+            let yaml =
+                format!("required_facts: [dei:A]\nrequired_fact_forms: {{dei:A: [{form:?}]}}");
+            let result = load_profile_from_strs(
+                &ProfileFiles {
+                    profile_yaml: "{id: p, label: p}",
+                    inline_rules_yaml: "{}",
+                    accepted_taxonomies_yaml: "{}",
+                    edgartaxonomies_xml: "",
+                    required_facts_yaml: &yaml,
+                },
+                "p",
+            );
+            let error = result.err().context("invalid fact scope loaded")?;
+            anyhow::ensure!(error.to_string().contains("required_fact_forms"), "{error}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn scopes_that_can_never_apply_are_rejected() -> anyhow::Result<()> {
+        for scope in [
+            "{dei:Typo: [10-K]}",
+            "{dei:A: []}",
+            "{dei:A: [10K]}",
+            "{dei:A: [10-K/A]}",
+        ] {
+            let yaml = format!("required_facts: [dei:A]\nrequired_fact_forms: {scope}");
+            anyhow::ensure!(load(&yaml).is_err(), "{scope} must be rejected");
+        }
+
+        Ok(())
+    }
 
     #[test]
     fn load_profile_pack_from_workspace() {

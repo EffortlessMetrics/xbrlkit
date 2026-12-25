@@ -6,11 +6,7 @@ use crate::FilingIdentity;
 pub fn parse_identity(input: &str) -> FilingIdentity {
     crate::identity::parse_identity(input).unwrap_or_else(|_| FilingIdentity {
         accession: "UNKNOWN".to_string(),
-        cik: None,
-        company_name: None,
-        form: None,
-        period_of_report: None,
-        public_document_count: None,
+        ..FilingIdentity::default()
     })
 }
 

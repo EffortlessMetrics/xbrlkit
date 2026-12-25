@@ -1,11 +1,30 @@
 //! Export orchestration (folded from the former `xbrlkit-export-run`).
 
-use crate::oim::to_json_value;
+use anyhow::Context as _;
+use serde_json::json;
 use std::io::Write;
 use xbrlkit_receipts::{Receipt, RunResult};
 use xbrlkit_report_types::CanonicalReport;
 
-/// Serialize the report projection to a JSON string.
+/// The report as a JSON object with its `members`, `facts` and `findings`.
+///
+/// This is a direct dump of [`CanonicalReport`], not xBRL-JSON or any other
+/// OIM format. `context_ref` and `unit_ref` are ids of the source document, and
+/// the report does not hold what they define: read entities, periods and
+/// measures from [`InlineDocument`](xbrlkit_inline::InlineDocument) or
+/// [`parse_contexts`](xbrlkit_contexts::parse_contexts).
+#[must_use]
+pub fn to_json_value(report: &CanonicalReport) -> serde_json::Value {
+    json!({
+      "members": report.members,
+      "facts": report.facts,
+      "findings": report.findings,
+    })
+}
+
+/// Serialize the report to a JSON string; see [`to_json_value`] for its content.
+///
+/// The receipt records only that the export completed.
 ///
 /// # Errors
 /// Returns an error when the projection cannot be serialized. Callers must not
@@ -13,27 +32,31 @@ use xbrlkit_report_types::CanonicalReport;
 /// output for a failure.
 pub fn export_json(report: &CanonicalReport) -> anyhow::Result<(String, Receipt)> {
     let json = serde_json::to_string_pretty(&to_json_value(report))
-        .map_err(|error| anyhow::anyhow!("serializing canonical report projection: {error}"))?;
+        .context("serializing canonical report projection")?;
     let receipt = Receipt::new("export.report", "canonical-report", RunResult::Success);
     Ok((json, receipt))
 }
 
-/// Write the report projection as pretty JSON to `writer`.
+/// Write the report as pretty JSON to `writer`; see [`to_json_value`] for its
+/// content.
 ///
 /// Writer failures (broken pipe, full disk, failing sink) are propagated: the
 /// caller must be able to distinguish a completed export from a partial one.
 ///
 /// # Errors
-/// Returns an error when serialization or any write fails.
+/// Returns an error when serialization or any write fails. For a failed write,
+/// `error.downcast_ref::<std::io::Error>()` returns the writer's own error.
 pub fn export_json_to<W: Write>(
     report: &CanonicalReport,
     mut writer: W,
 ) -> anyhow::Result<Receipt> {
+    // `io::Error::from` unwraps the writer's error from serde_json's.
     serde_json::to_writer_pretty(&mut writer, &to_json_value(report))
-        .map_err(|error| anyhow::anyhow!("writing canonical report projection: {error}"))?;
+        .map_err(std::io::Error::from)
+        .context("writing canonical report projection")?;
     writer
         .flush()
-        .map_err(|error| anyhow::anyhow!("flushing canonical report projection: {error}"))?;
+        .context("flushing canonical report projection")?;
     Ok(Receipt::new(
         "export.report",
         "canonical-report",
@@ -56,6 +79,7 @@ mod tests {
                 decimals: None,
                 value: "1000".to_string(),
                 member: String::new(),
+                ..Fact::default()
             }],
             findings: Vec::new(),
         }
@@ -94,15 +118,49 @@ mod tests {
     }
 
     #[test]
-    fn export_json_to_propagates_writer_failure() {
+    fn export_json_to_propagates_writer_failure() -> anyhow::Result<()> {
         let error = export_json_to(&report(), FailingWriter { budget: 4 })
-            .expect_err("a failing writer must fail the export");
-        assert!(
+            .err()
+            .context("a failing writer must fail the export")?;
+        anyhow::ensure!(
             error
                 .to_string()
                 .contains("writing canonical report projection"),
             "unexpected error: {error}"
         );
+        assert_writer_error(&error)?;
+
+        Ok(())
+    }
+
+    fn assert_writer_error(error: &anyhow::Error) -> anyhow::Result<()> {
+        let cause = error
+            .downcast_ref::<std::io::Error>()
+            .context("the io::Error is the cause")?;
+        anyhow::ensure!(cause.kind() == std::io::ErrorKind::BrokenPipe);
+        anyhow::ensure!(cause.to_string() == "destination closed");
+
+        Ok(())
+    }
+
+    #[test]
+    fn export_json_to_propagates_flush_failure() -> anyhow::Result<()> {
+        struct FailingFlush;
+        impl Write for FailingFlush {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                FailingWriter { budget: 0 }.write(b"x").map(|_| ())
+            }
+        }
+        let error = export_json_to(&report(), FailingFlush)
+            .err()
+            .context("flush fails")?;
+        anyhow::ensure!(error.to_string().contains("flushing"), "{error}");
+        assert_writer_error(&error)?;
+
+        Ok(())
     }
 
     #[test]

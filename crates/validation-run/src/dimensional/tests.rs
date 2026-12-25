@@ -625,6 +625,7 @@ fn expanded_name_identity_flows_from_taxonomy_to_instance_context() {
         decimals: None,
         value: "1".to_string(),
         member: String::new(),
+        ..Fact::default()
     };
     let valid_results = validate_fact_dimensions(&[valid_fact], &contexts, &taxonomy);
     assert!(

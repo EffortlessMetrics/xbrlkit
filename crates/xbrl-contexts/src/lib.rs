@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use xbrlkit_report_types::ExpandedName;
 
+const XBRLI: &str = "http://www.xbrl.org/2003/instance";
+
 /// Normalized context identifier.
 ///
 /// XML `ID`/`IDREF` values (including XBRL `contextRef`) are case-sensitive,
@@ -157,7 +159,7 @@ pub fn parse_contexts(xml: &str) -> Result<ContextSet, ContextError> {
             && node.tag_name().name() == "context"
             && let Some(id_attr) = node.attribute("id")
         {
-            let context = parse_context_element(&node, id_attr)?;
+            let context = parse_context_element(&node, id_attr, &mut Vec::new())?;
             set.insert(context);
         }
     }
@@ -165,23 +167,131 @@ pub fn parse_contexts(xml: &str) -> Result<ContextSet, ContextError> {
     Ok(set)
 }
 
-/// Parse a single context element.
+/// What [`parse_contexts_with_diagnostics`] found wrong with one context.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ContextDiagnosticKind {
+    /// The context has unusable entity or period data and is not in the set.
+    Malformed,
+    /// The context has no `id`, or a blank one, and is not in the set.
+    MissingId,
+    /// An earlier context has the same `id`. The set holds the later one, as
+    /// it does for [`parse_contexts`].
+    DuplicateId,
+    /// The context is in the set, but part of its segment or scenario is not
+    /// represented in the model, so contexts that differ only there look equal.
+    DroppedContent,
+}
+
+/// One problem found while parsing contexts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ContextDiagnostic {
+    pub kind: ContextDiagnosticKind,
+    /// The normalized context id; `None` only for
+    /// [`ContextDiagnosticKind::MissingId`].
+    pub context_id: Option<String>,
+    /// Complete sentence that names the context.
+    pub message: String,
+}
+
+/// The usable contexts of a document plus everything that is wrong with them.
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct ContextParse {
+    pub contexts: ContextSet,
+    /// In document order. Empty means nothing was skipped, replaced or dropped.
+    pub diagnostics: Vec<ContextDiagnostic>,
+}
+
+/// Parse contexts, keeping the usable ones when others are not.
+///
+/// Unlike [`parse_contexts`], which stops at the first bad context and does
+/// not mention skipped content, this reports every problem as a
+/// [`ContextDiagnostic`]. Callers must surface the diagnostics: a non-empty
+/// list means the set does not fully describe the document. Only `context`
+/// elements in the XBRL instance namespace are considered.
+///
+/// # Errors
+///
+/// Returns an error only when `xml` is not well-formed.
+pub fn parse_contexts_with_diagnostics(xml: &str) -> Result<ContextParse, ContextError> {
+    let mut parsed = ContextParse::default();
+    if xml.trim().is_empty() {
+        return Ok(parsed);
+    }
+    let doc = roxmltree::Document::parse(xml).map_err(|e| ContextError::Xml(e.to_string()))?;
+
+    for (index, node) in doc
+        .descendants()
+        .filter(|node| node.has_tag_name((XBRLI, "context")))
+        .enumerate()
+    {
+        let id = normalize_context_id(node.attribute("id").unwrap_or_default());
+        if id.is_empty() {
+            parsed.diagnostics.push(ContextDiagnostic {
+                kind: ContextDiagnosticKind::MissingId,
+                context_id: None,
+                message: format!("Context number {} in the document has no id", index + 1),
+            });
+            continue;
+        }
+        let mut diagnose = |kind, message| {
+            parsed.diagnostics.push(ContextDiagnostic {
+                kind,
+                context_id: Some(id.clone()),
+                message,
+            });
+        };
+        let mut dropped = Vec::new();
+        match parse_context_element(&node, &id, &mut dropped) {
+            Ok(context) => {
+                if parsed.contexts.get(&id).is_some() {
+                    diagnose(
+                        ContextDiagnosticKind::DuplicateId,
+                        format!("Context id '{id}' is declared more than once"),
+                    );
+                }
+                for content in dropped {
+                    diagnose(
+                        ContextDiagnosticKind::DroppedContent,
+                        format!("Context '{id}' has content that is not represented: {content}"),
+                    );
+                }
+                parsed.contexts.insert(context);
+            }
+            Err(error) => diagnose(
+                ContextDiagnosticKind::Malformed,
+                format!("Context '{id}' could not be parsed: {error}"),
+            ),
+        }
+    }
+
+    Ok(parsed)
+}
+
+/// Parse a single context element, describing in `dropped` any segment or
+/// scenario content the model cannot hold.
 fn parse_context_element(
     node: &roxmltree::Node<'_, '_>,
     id: &str,
+    dropped: &mut Vec<String>,
 ) -> Result<Context, ContextError> {
     let entity_node = find_child(node, "entity")
         .ok_or_else(|| ContextError::MissingElement("entity".to_string()))?;
 
     let entity = parse_entity(&entity_node)?;
-    let entity_segment =
-        find_child(&entity_node, "segment").map(|n| parse_dimensional_container(&n));
+    let entity_segment = find_child(&entity_node, "segment")
+        .map(|n| parse_dimensional_container(&n, dropped))
+        .transpose()?;
 
     let period_node = find_child(node, "period")
         .ok_or_else(|| ContextError::MissingElement("period".to_string()))?;
     let period = parse_period(&period_node)?;
 
-    let scenario = find_child(node, "scenario").map(|n| parse_dimensional_container(&n));
+    let scenario = find_child(node, "scenario")
+        .map(|n| parse_dimensional_container(&n, dropped))
+        .transpose()?;
 
     Ok(Context {
         id: normalize_context_id(id),
@@ -242,32 +352,50 @@ fn parse_period(node: &roxmltree::Node<'_, '_>) -> Result<Period, ContextError> 
 }
 
 /// Parse dimensional container (segment or scenario).
-fn parse_dimensional_container(node: &roxmltree::Node<'_, '_>) -> DimensionalContainer {
+fn parse_dimensional_container(
+    node: &roxmltree::Node<'_, '_>,
+    dropped: &mut Vec<String>,
+) -> Result<DimensionalContainer, ContextError> {
+    let container = node.tag_name().name();
     let mut dimensions = Vec::new();
 
     for child in node.children().filter(roxmltree::Node::is_element) {
         let tag_name = child.tag_name().name();
 
-        // Look for explicitMember elements (XBRL Dimensions)
-        if tag_name == "explicitMember" {
-            if let Some(dim_attr) = child.attribute("dimension") {
-                let dimension = resolve_qname_value(&child, dim_attr);
-                let member_text = child.text().unwrap_or("");
-                let member = resolve_qname_value(&child, member_text);
-
-                dimensions.push(DimensionMember {
-                    dimension,
-                    member,
-                    is_typed: false,
-                    typed_value: None,
-                });
-            }
-        }
-        // Handle typedMember for typed dimensions
-        else if tag_name == "typedMember"
-            && let Some(dim_attr) = child.attribute("dimension")
+        if !matches!(tag_name, "explicitMember" | "typedMember")
+            || child.tag_name().namespace() != Some("http://xbrl.org/2006/xbrldi")
         {
+            dropped.push(format!("element {tag_name} in the {container}"));
+            continue;
+        }
+        let dim_attr = child
+            .attribute("dimension")
+            .filter(|axis| !axis.trim().is_empty())
+            .ok_or_else(|| {
+                ContextError::MissingElement(format!(
+                    "dimension attribute on {tag_name} in the {container}"
+                ))
+            })?;
+        if tag_name == "explicitMember" {
+            dimensions.push(DimensionMember {
+                dimension: resolve_qname_value(&child, dim_attr),
+                member: resolve_qname_value(&child, child.text().unwrap_or_default()),
+                is_typed: false,
+                typed_value: None,
+            });
+        } else {
             let typed_member = parse_typed_member(&child);
+            if child
+                .children()
+                .filter(roxmltree::Node::is_element)
+                .any(|value| {
+                    value.attributes().len() > 0 || value.children().any(|inner| inner.is_element())
+                })
+            {
+                dropped.push(format!(
+                    "the structured value of typed dimension {dim_attr} in the {container}"
+                ));
+            }
 
             dimensions.push(DimensionMember {
                 dimension: resolve_qname_value(&child, dim_attr),
@@ -278,10 +406,10 @@ fn parse_dimensional_container(node: &roxmltree::Node<'_, '_>) -> DimensionalCon
         }
     }
 
-    DimensionalContainer {
+    Ok(DimensionalContainer {
         dimensions,
         raw_xml: None,
-    }
+    })
 }
 
 /// Resolves a QName-valued attribute or element text to its canonical
@@ -366,6 +494,8 @@ pub fn has_dimensions(context: &Context) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::Context as _;
+
     use super::*;
 
     #[test]
@@ -871,6 +1001,66 @@ mod tests {
         let members = get_dimensional_members(set.get("ctx-unresolved").expect("ctx-unresolved"));
         assert_eq!(members[0].dimension, "?foo:Axis");
         assert_eq!(members[0].member, "?bar:Member");
+    }
+
+    #[test]
+    fn diagnostics_report_every_problem_and_keep_usable_contexts() -> anyhow::Result<()> {
+        let context = |attributes: &str, entity: &str, period: &str| {
+            format!(
+                r#"<context {attributes}><entity><identifier scheme="s">1</identifier>{entity}</entity>
+                <period>{period}</period></context>"#
+            )
+        };
+        let instant = "<instant>2024-12-31</instant>";
+        let xml = format!(
+            r#"<xbrl xmlns="http://www.xbrl.org/2003/instance" xmlns:d="http://xbrl.org/2006/xbrldi" xmlns:e="urn:e">
+            <e:context/>{}{}{}{}{}{}</xbrl>"#,
+            context(r#"id="good""#, "", instant),
+            context(r#"id="bad""#, "", "<instant/>"),
+            context("", "", instant),
+            context(r#"id="good""#, "", "<instant>2025-12-31</instant>"),
+            context(
+                r#"id="extra""#,
+                r#"<segment><e:note/>
+                <d:typedMember dimension="e:A"><e:v><e:part>1</e:part></e:v></d:typedMember>
+                <d:typedMember dimension="e:B"><e:v code="A">1</e:v></d:typedMember></segment>"#,
+                instant
+            ),
+            context(
+                r#"id="clean""#,
+                r#"<segment><d:explicitMember dimension="e:A">e:M</d:explicitMember>
+                <d:typedMember dimension="e:T"><e:v>1</e:v></d:typedMember></segment>"#,
+                instant
+            ),
+        );
+
+        let parsed = parse_contexts_with_diagnostics(&xml).context("well-formed")?;
+
+        let ids: Vec<_> = parsed.contexts.iter().map(|c| c.id.as_str()).collect();
+        anyhow::ensure!(ids == ["clean", "extra", "good"]);
+        anyhow::ensure!(
+            parsed.contexts.get("good").map(|c| &c.period)
+                == Some(&Period::Instant("2025-12-31".to_string()))
+        );
+        let found: Vec<_> = parsed
+            .diagnostics
+            .iter()
+            .map(|d| (d.kind, d.context_id.as_deref()))
+            .collect();
+        anyhow::ensure!(
+            found
+                == [
+                    (ContextDiagnosticKind::Malformed, Some("bad")),
+                    (ContextDiagnosticKind::MissingId, None),
+                    (ContextDiagnosticKind::DuplicateId, Some("good")),
+                    (ContextDiagnosticKind::DroppedContent, Some("extra")),
+                    (ContextDiagnosticKind::DroppedContent, Some("extra")),
+                    (ContextDiagnosticKind::DroppedContent, Some("extra")),
+                ]
+        );
+        anyhow::ensure!(parse_contexts_with_diagnostics("<xbrl>").is_err());
+
+        Ok(())
     }
 
     #[test]

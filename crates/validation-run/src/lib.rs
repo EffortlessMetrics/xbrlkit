@@ -14,11 +14,14 @@ pub use dimensional::validate_fact_dimensions;
 
 use crate::dts::{build_dts, nonstandard_entry_points};
 use crate::duplicate::{DuplicateDisposition, classify};
-use crate::efm::{validate_inline_restrictions, validate_required_facts, validate_taxonomy_years};
+use crate::efm::{
+    validate_inline_restrictions, validate_inline_usages, validate_required_facts,
+    validate_required_facts_for_form, validate_taxonomy_years,
+};
 use crate::numeric::validate_negative_values;
 use std::collections::BTreeSet;
 use xbrlkit_contexts::{ContextSet, parse_contexts};
-use xbrlkit_inline::{UnitSet, assemble};
+use xbrlkit_inline::{InlineDocument, UnitSet, assemble};
 use xbrlkit_profiles::ProfilePack;
 use xbrlkit_receipts::{Receipt, RunResult};
 use xbrlkit_report_types::{CanonicalReport, Fact, ValidationFinding};
@@ -310,12 +313,43 @@ fn streaming_threshold_bytes(threshold_mb: usize) -> Option<usize> {
     threshold_mb.checked_mul(1024)?.checked_mul(1024)
 }
 
+/// What the submission header says about the filing.
+///
+/// Values are as written in the header, not normalized: `form` may be a
+/// variant such as `10-K/A`, and `period_of_report` is `YYYYMMDD`. An empty or
+/// absent value means the header did not state it, so a rule that needs it
+/// must report that it could not run rather than pass.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct FilingHeader {
+    pub form: Option<String>,
+    /// Every CIK the header states, in header order: the filer, any
+    /// co-registrants, and any other party the header identifies.
+    pub ciks: Vec<String>,
+    pub period_of_report: Option<String>,
+}
+
+impl FilingHeader {
+    #[must_use]
+    pub fn new(form: Option<String>, ciks: Vec<String>, period_of_report: Option<String>) -> Self {
+        Self {
+            form,
+            ciks,
+            period_of_report,
+        }
+    }
+}
+
 /// Everything the integrated filing run needs.
 ///
 /// The contract is explicit on purpose: facts alone are not a filing, and a
 /// report without contexts, units, the inline member sources and the profile
 /// cannot be validated. Callers either supply all of it or get an explicit
 /// unsupported-input error before this function is reached.
+///
+/// Build it with [`FilingRunInput::new`]; optional inputs have a `with_`
+/// method, so adding one does not break callers.
+#[non_exhaustive]
 pub struct FilingRunInput<'a> {
     /// Assembled report; incoming findings are preserved.
     pub report: &'a CanonicalReport,
@@ -323,8 +357,39 @@ pub struct FilingRunInput<'a> {
     pub units: &'a UnitSet,
     pub taxonomy: &'a DimensionTaxonomy,
     pub profile: &'a ProfilePack,
-    /// Inline member sources, used for profile inline restrictions.
-    pub members: &'a [(&'a str, &'a str)],
+    /// The parsed inline members, used for profile inline restrictions.
+    pub members: &'a [&'a InlineDocument],
+    /// The submission header; `None` when the caller has no submission.
+    pub header: Option<&'a FilingHeader>,
+}
+
+impl<'a> FilingRunInput<'a> {
+    #[must_use]
+    pub fn new(
+        report: &'a CanonicalReport,
+        contexts: &'a ContextSet,
+        units: &'a UnitSet,
+        taxonomy: &'a DimensionTaxonomy,
+        profile: &'a ProfilePack,
+        members: &'a [&'a InlineDocument],
+    ) -> Self {
+        Self {
+            report,
+            contexts,
+            units,
+            taxonomy,
+            profile,
+            members,
+            header: None,
+        }
+    }
+
+    /// Supplies the submission header.
+    #[must_use]
+    pub fn with_header(mut self, header: &'a FilingHeader) -> Self {
+        self.header = Some(header);
+        self
+    }
 }
 
 /// Run every supported validation for a filing in one explicit operation.
@@ -337,10 +402,10 @@ pub struct FilingRunInput<'a> {
 pub fn validate_filing(input: &FilingRunInput<'_>) -> ValidationRun {
     let mut report = input.report.clone();
 
-    for (member, html) in input.members {
+    for member in input.members {
         report
             .findings
-            .extend(validate_inline_restrictions(member, html, input.profile));
+            .extend(validate_inline_usages(member, input.profile));
     }
     report
         .findings
@@ -390,9 +455,14 @@ pub fn validate_filing(input: &FilingRunInput<'_>) -> ValidationRun {
         &report.facts,
         &prohibited_concepts,
     ));
-    report
-        .findings
-        .extend(validate_required_facts(&report.facts, input.profile));
+    let form = input
+        .header
+        .and_then(|header| header.form.as_deref())
+        .filter(|form| !form.trim().is_empty());
+    report.findings.extend(match form {
+        Some(form) => validate_required_facts_for_form(&report.facts, form, input.profile),
+        None => validate_required_facts(&report.facts, input.profile),
+    });
 
     let subject = format!(
         "{} facts in {} member(s)",
@@ -457,7 +527,131 @@ pub fn validate_unit_references(facts: &[Fact], units: &UnitSet) -> Vec<Validati
 
 #[cfg(test)]
 mod tests {
-    use super::streaming_threshold_bytes;
+    use anyhow::Context as _;
+
+    use super::{FilingHeader, FilingRunInput, streaming_threshold_bytes, validate_filing};
+    use std::collections::BTreeMap;
+    use xbrlkit_inline::parse_inline_document;
+    use xbrlkit_profiles::{InlineRules, ProfilePack};
+    use xbrlkit_taxonomy_types::DimensionTaxonomy;
+
+    /// Rule ids of the `SEC.` findings for one member under `profile`.
+    fn sec_rules(
+        html: &str,
+        profile: &ProfilePack,
+        header: Option<&FilingHeader>,
+    ) -> anyhow::Result<Vec<String>> {
+        let document = parse_inline_document(html, "member.htm").context("parse")?;
+        let report = document.to_report();
+        let taxonomy = DimensionTaxonomy::new();
+        let members = [&document];
+        let mut input = FilingRunInput::new(
+            &report,
+            &document.contexts,
+            &document.units,
+            &taxonomy,
+            profile,
+            &members,
+        );
+        if let Some(header) = header {
+            input = input.with_header(header);
+        }
+        Ok(validate_filing(&input)
+            .report
+            .findings
+            .into_iter()
+            .map(|finding| finding.rule_id)
+            .filter(|rule| rule.starts_with("SEC."))
+            .collect())
+    }
+
+    #[test]
+    fn filing_restrictions_see_nested_hidden_and_aliased_markup_but_not_comments()
+    -> anyhow::Result<()> {
+        let profile = ProfilePack {
+            inline_rules: InlineRules {
+                banned_elements: vec!["ix:fraction".to_string(), "ix:tuple".to_string()],
+                banned_attributes: vec!["xml:base".to_string(), "target".to_string()],
+            },
+            ..ProfilePack::default()
+        };
+        let banned = r#"<html xml:base="https://example.com/" xmlns:i="http://www.xbrl.org/2013/inlineXBRL">
+            <i:header><i:hidden><i:tuple/></i:hidden><i:references target="t"/></i:header>
+            <i:nonNumeric name="a" contextRef="c">text <i:fraction/></i:nonNumeric></html>"#;
+        anyhow::ensure!(
+            sec_rules(banned, &profile, None)?
+                == [
+                    "SEC.INLINE.NO_XML_BASE",
+                    "SEC.INLINE.NO_IX_TUPLE",
+                    "SEC.INLINE.NO_TARGET",
+                    "SEC.INLINE.NO_IX_FRACTION",
+                ]
+        );
+        let clean = r#"<html xmlns:ix="http://www.xbrl.org/2013/inlineXBRL">
+            <!-- <ix:fraction target="t"/> --><a target="_blank">link</a></html>"#;
+        anyhow::ensure!(sec_rules(clean, &profile, None)? == Vec::<String>::new());
+
+        Ok(())
+    }
+
+    #[test]
+    fn required_facts_follow_the_form_in_the_header() -> anyhow::Result<()> {
+        let profile = ProfilePack {
+            required_facts: vec!["dei:Always".to_string(), "dei:Annual".to_string()],
+            required_fact_forms: BTreeMap::from([(
+                "dei:Annual".to_string(),
+                vec!["10-K".to_string()],
+            )]),
+            ..ProfilePack::default()
+        };
+        let rules = |form: Option<&str>| {
+            let header = FilingHeader::new(form.map(str::to_string), Vec::new(), None);
+            sec_rules("<html/>", &profile, Some(&header))
+        };
+        let both = [
+            "SEC.REQUIRED_FACT.DEI_ALWAYS",
+            "SEC.REQUIRED_FACT.DEI_ANNUAL",
+        ];
+        anyhow::ensure!(rules(Some("10-K/A"))? == both);
+        anyhow::ensure!(rules(Some("10-Q"))? == ["SEC.REQUIRED_FACT.DEI_ALWAYS"]);
+        // An unknown form cannot excuse a scoped fact.
+        anyhow::ensure!(rules(None)? == both);
+        anyhow::ensure!(rules(Some(""))? == both);
+        anyhow::ensure!(rules(Some(" \t"))? == both);
+        anyhow::ensure!(sec_rules("<html/>", &profile, None)? == both);
+
+        Ok(())
+    }
+
+    #[test]
+    fn a_form_the_profile_does_not_declare_reports_the_unchecked_scoped_facts() -> anyhow::Result<()>
+    {
+        let mut profile = ProfilePack {
+            forms: vec!["10-K".to_string(), "10-Q".to_string()],
+            required_facts: vec!["dei:Always".to_string(), "dei:Annual".to_string()],
+            required_fact_forms: BTreeMap::from([(
+                "dei:Annual".to_string(),
+                vec!["10-K".to_string()],
+            )]),
+            ..ProfilePack::default()
+        };
+        let rules = |profile: &ProfilePack, form: &str| {
+            let header = FilingHeader::new(Some(form.to_string()), Vec::new(), None);
+            sec_rules("<html/>", profile, Some(&header))
+        };
+        let always = "SEC.REQUIRED_FACT.DEI_ALWAYS";
+        for form in ["S-1", "10K"] {
+            anyhow::ensure!(
+                rules(&profile, form)? == [always, "SEC.REQUIRED_FACTS.FORM_NOT_DECLARED"]
+            );
+        }
+        anyhow::ensure!(rules(&profile, "10-Q/A")? == [always]);
+        // Nothing was skipped, so there is nothing to report.
+        profile.required_fact_forms.clear();
+        anyhow::ensure!(rules(&profile, "S-1")? == [always, "SEC.REQUIRED_FACT.DEI_ANNUAL"]);
+
+        Ok(())
+    }
 
     #[test]
     fn streaming_threshold_converts_megabytes_to_bytes() {

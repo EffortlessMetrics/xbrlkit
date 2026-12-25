@@ -18,11 +18,21 @@ xbrlkit-profiles.workspace = true
 xbrlkit-contexts.workspace = true
 xbrlkit-taxonomy-types.workspace = true
 xbrlkit-validation.workspace = true
+taxonomy-loader.workspace = true
 xbrlkit-inline.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
+quick-xml = "0.41"
+
+[features]
+default = []
+# Lets the re-exported `TaxonomyLoader` download taxonomy documents.
+http = ["taxonomy-loader/http"]
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

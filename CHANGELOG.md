@@ -5,6 +5,17 @@
 ### 0.1.0-alpha.5 (unreleased)
 
 - Add an offline SEC submission-to-verdict CLI path with namespace-aware facts, pinned taxonomy inputs, and a profile-bound receipt. The pinned Apple and Boot Barn filings exercise selected rules; this is not a full EFM conformance claim.
+- `validate-filing` validates only the primary document. A submission with inline XBRL in any other document, or with none at all, is refused as unsupported (exit code 2) and the documents are named. An inline filing fee exhibit only adds an `XBRL.INLINE.MEMBER_NOT_VALIDATED` warning.
+- A complete EDGAR submission with fewer documents than its header declares now carries a count warning. An unterminated shortfall or extra documents still fail. The CLI displays co-registrants and receipt notes in text mode.
+- CLI exits with 0 for a completed run without errors, 1 for an error verdict and 2 when no result can be produced. Filing JSON identifies its schema as `filing.run` version `v1`.
+- `FilingIdentity::registrants` lists every party in the submission header with its role, CIK and name.
+- `load_packaged_profile` gives library users the `sec/efm-77/opco` profile. The packaged copy moved from `xbrlkit-cli` to `xbrlkit-profiles`.
+- The facade re-exports `TaxonomyLoader`, `parse_contexts`, the text transforms and the error types of the functions it exports. Its new `http` feature, off by default, allows taxonomy downloads.
+- `diff_reports` also compares unit, decimals, language and nil state. Each change line now starts with `-` (left only) or `+` (right only), and the receipt notes that context and unit ids are compared as written.
+- `export_json` and `export_json_to` keep the cause of a failure in the error chain, so a caller can test for a broken pipe or full disk.
+- The JSON export is documented as a dump of the internal report. It was called OIM before, but it never had that structure.
+- Fragment scanning follows scoped namespace aliases and nested inline markup, including hidden elements. Only a schema-instance `nil` attribute marks a fact as nil. Text in comments and CDATA cannot introduce inline elements.
+- The English month-name date transform requires a year and expands two-digit years. The SEC year duration transform converts fractional years into whole years, months and days.
 
 ### 0.1.0-alpha.4 - 2026-12-14 (published)
 
