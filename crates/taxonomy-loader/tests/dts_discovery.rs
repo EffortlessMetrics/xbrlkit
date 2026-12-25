@@ -62,13 +62,15 @@ fn linkbase_ref(kind: &str, href: &str) -> String {
     )
 }
 
-/// Writes the documents to one directory and loads `entry.xsd`.
+/// Writes the documents below one directory and loads the first.
 fn load(documents: &[(&str, &str)]) -> Result<DimensionTaxonomy, TaxonomyLoaderError> {
     let dir = tempfile::tempdir().expect("temp dir");
     for (name, content) in documents {
-        std::fs::write(dir.path().join(name), content).expect("write document");
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("create directory");
+        std::fs::write(path, content).expect("write document");
     }
-    let entry = dir.path().join("entry.xsd");
+    let entry = dir.path().join(documents[0].0);
     TaxonomyLoader::offline().load(&entry.to_string_lossy())
 }
 
@@ -174,6 +176,54 @@ fn schemas_reached_only_through_definition_locators_are_loaded() {
     let error =
         load(&[("entry.xsd", entry), ("d.xml", &definitions)]).expect_err("missing locator target");
     assert!(error.to_string().contains("base.xsd"), "{error}");
+}
+
+#[test]
+fn a_schema_and_its_linkbase_can_refer_to_each_other_across_directories() {
+    for (entry, linkbase_name, to_linkbase, to_entry) in [
+        ("s/a.xsd", "lb/a.xml", "../lb/a.xml", "../s/a.xsd"),
+        ("entry.xsd", "def/d.xml", "def/d.xml", "../entry.xsd"),
+    ] {
+        let taxonomy = load(&[
+            (entry, &schema(&linkbase_ref("definition", to_linkbase))),
+            (
+                linkbase_name,
+                &linkbase(&definition_link("a", to_entry, AXIS_ARCS)),
+            ),
+        ])
+        .unwrap_or_else(|error| panic!("{entry}: {error}"));
+        assert!(accepts(&taxonomy, "Axis", "Parent"), "{entry}");
+    }
+}
+
+#[test]
+fn chains_through_locators_count_toward_the_import_limit() {
+    // Schema `n` refers to linkbase `n`, which locates schema `n + 1`.
+    let documents: Vec<(String, String)> = (1..=129)
+        .flat_map(|n| {
+            let reference = linkbase_ref("definition", &format!("{n}.xml"));
+            let link = definition_link("a", &format!("{}.xsd", n + 1), AXIS_ARCS);
+            [
+                (format!("{n}.xsd"), schema(&reference)),
+                (format!("{n}.xml"), linkbase(&link)),
+            ]
+        })
+        .collect();
+    let mut documents: Vec<(&str, &str)> = documents
+        .iter()
+        .map(|(name, content)| (name.as_str(), content.as_str()))
+        .collect();
+    let error = load(&documents).expect_err("chain beyond the limit");
+    assert!(
+        matches!(&error, TaxonomyLoaderError::InvalidSchemaRef(message)
+            if message.contains("import chain is longer")),
+        "{error}"
+    );
+
+    let last = schema("");
+    documents.truncate(2 * 127);
+    documents.push(("128.xsd", &last));
+    load(&documents).expect("chain at the limit");
 }
 
 #[test]

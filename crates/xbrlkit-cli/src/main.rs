@@ -254,7 +254,9 @@ fn main() -> anyhow::Result<()> {
                 (false, Some(dir)) => taxonomy_loader::TaxonomyLoader::offline_with_cache_dir(dir),
                 (false, None) => taxonomy_loader::TaxonomyLoader::offline(),
             };
-            match loader.load(&entrypoint) {
+            let result = loader.load(&entrypoint);
+            warn_cache_write_errors(&loader);
+            match result {
                 Ok(taxonomy) => {
                     if json {
                         let json = serde_json::to_string_pretty(&taxonomy)
@@ -546,13 +548,25 @@ fn resolve_filing_taxonomy(
         taxonomy_loader::TaxonomyLoader::with_cache_dir(cache_dir)
     } else {
         taxonomy_loader::TaxonomyLoader::offline_with_cache_dir(cache_dir)
-    };
-    match loader.load(&entrypoint.to_string_lossy()) {
+    }
+    // The filed schema is untrusted: it may only reach its own attachments.
+    .with_local_root(entry_dir);
+    let result = loader.load(&entrypoint.to_string_lossy());
+    warn_cache_write_errors(&loader);
+    match result {
         Ok(taxonomy) => (taxonomy, Some(loader.dts_digest())),
         Err(error) => unresolved(
             report,
             format!("Taxonomy {href} could not be resolved: {error}"),
         ),
+    }
+}
+
+/// Reports documents that a later offline run will miss. They do not affect
+/// this run's verdict, so they stay off the report and the exit code.
+fn warn_cache_write_errors(loader: &taxonomy_loader::TaxonomyLoader) {
+    for (url, error) in loader.cache_write_errors() {
+        eprintln!("warning: {url} was not saved to the taxonomy cache: {error}");
     }
 }
 

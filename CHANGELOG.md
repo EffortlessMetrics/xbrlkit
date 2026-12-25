@@ -9,6 +9,9 @@
 - Typed dimension values are checked against the type of the domain element that `xbrldt:typedDomainRef` names, so `Dimension::Typed::value_type` holds that type instead of the item type of the axis. Values of types that cannot be checked, such as `xs:QName` and restrictions with facets, are reported as `XBRL.DIMENSION.UNVERIFIED`.
 - Definition locators resolve ids in the schema they name, and a schema without a target namespace takes that of the schema that includes it. An include of a schema with a different namespace is an error.
 - `validate-filing` records a SHA-256 of the resolved taxonomy documents in the receipt, from the new `TaxonomyLoader::dts_digest`.
+- Taxonomy loader: schema and linkbase references resolve as URIs to one canonical location, so circular imports through `..` terminate, mixed-case schemes and percent-encoded paths load, and equivalent URLs share a cache entry. References to UNC, device and `file:` locations are refused, import chains are limited to 128 schemas, and `TaxonomyLoader::with_local_root` confines a filed schema to its own attachments.
+- Taxonomy cache: only a complete schema or linkbase is stored, and entries are written atomically. An error in a cached document names its URL and cache file. The loader no longer prints cache-write failures; read them from `TaxonomyLoader::cache_write_errors`. DNS failures are reported as failed requests, not as unsupported URLs.
+- Taxonomy fetching: IPv6 addresses outside global unicast space, and NAT64 and 6to4 addresses that embed a private IPv4 address, are refused. The HTTP client is built by the first fetch, so cached and offline loaders work inside an async runtime. The `http` feature requires `reqwest` 0.12.5 or later.
 
 ### 0.1.0-alpha.4 - 2026-12-14 (published)
 

@@ -705,6 +705,35 @@ fn missing_declared_schema_does_not_fall_back_to_another_submission_schema() {
     assert_taxonomy_rejected(&corpus, &manifest, "not-in-submission.xsd");
 }
 
+#[test]
+fn filed_schema_cannot_reference_files_outside_the_submission() {
+    let manifest = manifest(APPLE);
+    let corpus = StagedCorpus::stage(&manifest);
+    // The submission is staged one level below the system temp directory, so
+    // `../<name>` from the filed schema reaches this existing file.
+    let outside = tempfile::Builder::new()
+        .suffix("_def.xml")
+        .tempfile()
+        .expect("outside file");
+    fs::write(
+        outside.path(),
+        r#"<link:linkbase xmlns:link="http://www.xbrl.org/2003/linkbase"/>"#,
+    )
+    .expect("write outside linkbase");
+    let name = outside.path().file_name().expect("name").to_string_lossy();
+
+    let submission = corpus.submission(&manifest);
+    let text = fs::read_to_string(&submission).expect("read submission");
+    let filed = "xlink:href=\"aapl-20260926_def.xml\"";
+    assert_eq!(text.matches(filed).count(), 1);
+    fs::write(
+        submission,
+        text.replace(filed, &format!("xlink:href=\"../{name}\"")),
+    )
+    .expect("write mutated submission");
+    assert_taxonomy_rejected(&corpus, &manifest, "outside the permitted directory");
+}
+
 /// Byte range of the primary member's `<TEXT>` payload inside the submission.
 fn primary_payload_range(submission: &str, filename: &str) -> (usize, usize) {
     let document = submission

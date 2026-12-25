@@ -1946,6 +1946,7 @@ dependencies = [
 name = "xbrlkit-taxonomy-loader"
 version = "0.1.0-alpha.5"
 dependencies = [
+ "percent-encoding",
  "reqwest",
  "roxmltree",
  "serde_json",

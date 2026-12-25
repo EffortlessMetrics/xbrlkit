@@ -14,8 +14,11 @@ sha2 = "0.10"
 thiserror.workspace = true
 xbrlkit-taxonomy-types.workspace = true
 xbrlkit-report-types.workspace = true
-reqwest = { version = "0.12", features = ["rustls-tls", "blocking"], default-features = false, optional = true }
+# 0.12.5 is the first release with `blocking::ClientBuilder::dns_resolver`.
+reqwest = { version = "0.12.5", features = ["rustls-tls", "blocking"], default-features = false, optional = true }
 url = "2.5"
+percent-encoding = "2.3"
+tempfile = "3.10"
 tokio = { workspace = true, features = ["rt", "time", "sync"] }
 
 [features]
@@ -24,10 +27,12 @@ default = []
 # paths, the cache and deterministic offline content, but never opens a socket.
 http = ["dep:reqwest"]
 
+[package.metadata.docs.rs]
+all-features = true
+
 [lints]
 workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-tempfile = "3"
 tokio = { workspace = true }
