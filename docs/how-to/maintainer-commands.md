@@ -112,7 +112,9 @@ cargo xtask doctor
 **Example:**
 ```bash
 cargo xtask feature-grid
-# Output: compiled 42 scenarios
+jq '[.scenarios[] | select(.tags | index("@alpha-active"))]
+    | group_by(.execution)
+    | map({execution: .[0].execution, count: length})' artifacts/feature.grid.v1.json
 ```
 
 ---
@@ -135,19 +137,10 @@ cargo xtask schema-check
 
 ### `cargo xtask test-ac <ac_id>`
 
-**Purpose:** Run a specific acceptance criterion (AC) by ID.
-
-**Active AC IDs:**
-- `AC-XK-SEC-INLINE-001` - Inline XBRL validation
-- `AC-XK-SEC-INLINE-002` - Inline XBRL edge cases
-- `AC-XK-SEC-REQUIRED-001` - Required facts validation
-- `AC-XK-SEC-REQUIRED-002` - Required facts edge cases
-- `AC-XK-TAXONOMY-001` - Taxonomy resolution
-- `AC-XK-TAXONOMY-002` - Taxonomy edge cases
-- `AC-XK-DUPLICATES-001` - Duplicate detection
-- `AC-XK-IXDS-001` - IXDS assembly (single file)
-- `AC-XK-IXDS-002` - IXDS assembly (multi-file)
-- `AC-XK-EXPORT-001` - Export functionality
+The direct runner executes criteria whose scenarios declare `execution: direct`.
+Check the [scenario grid](../../tests/goldens/feature.grid.v1.json) or the
+feature’s `.meta.yaml` sidecar. For `execution: bdd`, select a scenario by tag
+instead, for example `cargo xtask bdd --tags @SCN-XK-MANIFEST-002`.
 
 **When to use:**
 - Debugging a specific failing AC
@@ -180,10 +173,8 @@ cargo xtask test-ac AC-XK-TAXONOMY-002
 
 **Example:**
 ```bash
-# Run all active alpha scenarios
+# Run the active scenarios assigned to BDD
 cargo xtask bdd --tags @alpha-active
-
-# Output: bdd: selected 12 scenarios for @alpha-active
 ```
 
 ---
@@ -196,8 +187,8 @@ cargo xtask bdd --tags @alpha-active
 1. `doctor` - Verify repo layout
 2. `feature-grid` - Compile scenarios
 3. `schema-check` - Validate JSON schemas
-4. `test-ac` - All 10 active ACs
-5. `bdd:@alpha-active` - Run tagged BDD scenarios
+4. `bdd:@alpha-active` - Run tagged BDD scenarios and check the count against the grid
+5. `test-ac` - Run the active direct criteria and verify the executed scenario IDs
 6. `golden:feature-grid` - Compare output to golden files
 7. `golden:taxonomy-resolve` - Compare taxonomy output
 8. `cli:describe-profile` - CLI smoke test
@@ -221,14 +212,14 @@ cargo xtask alpha-check
 
 ### `cargo xtask package-check`
 
-**Purpose:** Verify that every publishable workspace crate packages cleanly for crates.io.
+Inventory the archives for the [public packages](../reference/repo-map.md) and check the namespace and dependency closure.
 
 **What it does:**
 1. Enumerates workspace crates
 2. Skips workspace-only crates marked out of the publish surface
 3. Runs `cargo package -p <crate> --allow-dirty --locked --list` for each remaining crate
 
-`--list` is intentional here. It validates the package layout and manifest rewrite without requiring interdependent workspace crates to already exist on crates.io yet.
+`--list` enumerates files. Archive builds and verification belong to the [release dry run](../../plans/alpha5-readiness.md).
 
 **When to use:**
 - Before opening a release preparation PR
@@ -238,7 +229,6 @@ cargo xtask alpha-check
 **Example:**
 ```bash
 cargo xtask package-check
-# Output: package-check: packaged 40 crate(s)
 ```
 
 ---
@@ -257,10 +247,10 @@ cargo xtask package-check
 **Example:**
 ```bash
 # Check impact of a specific file
-cargo xtask impact --changed crates/ixds-assemble/src/lib.rs
+cargo xtask impact --changed crates/ixhtml-scan/src/assemble.rs
 
 # Check impact of multiple files
-cargo xtask impact --changed crates/taxonomy-resolve/src/lib.rs --changed crates/ixds/src/lib.rs
+cargo xtask impact --changed crates/validation-run/src/dts.rs --changed crates/ixhtml-scan/src/lib.rs
 ```
 
 ---

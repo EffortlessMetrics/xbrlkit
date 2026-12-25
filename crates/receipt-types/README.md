@@ -1,12 +1,12 @@
 # xbrlkit-receipts
 
-Stable receipt DTOs for xbrlkit workspace runs.
+Receipt types and sensor report projection for xbrlkit runs.
 
-## Usage
+## Published alpha.4 dependency
 
 ```toml
 [dependencies]
-xbrlkit-receipts = "0.1.0-alpha.3"
+xbrlkit-receipts = "=0.1.0-alpha.4"
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

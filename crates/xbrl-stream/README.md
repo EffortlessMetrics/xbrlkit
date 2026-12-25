@@ -1,12 +1,12 @@
 # xbrlkit-stream
 
-SAX-style streaming XBRL parser for large filings.
+Streaming reader for plain XBRL instances. See the [parser limits](../../docs/STATUS.md).
 
-## Usage
+## Published alpha.4 dependency
 
 ```toml
 [dependencies]
-xbrlkit-stream = "0.1.0-alpha.3"
+xbrlkit-stream = "=0.1.0-alpha.4"
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

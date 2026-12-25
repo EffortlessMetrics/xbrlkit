@@ -1,12 +1,12 @@
-# xbrlkit-validation-run
+# xbrlkit-validation
 
-XBRL validation orchestration and execution.
+Validate inline members, contexts and dimensional data. See the [supported checks](../../docs/STATUS.md).
 
-## Usage
+## Published alpha.4 dependency
 
 ```toml
 [dependencies]
-xbrlkit-validation-run = "0.1.0-alpha.2"
+xbrlkit-validation = "=0.1.0-alpha.4"
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.
