@@ -9,15 +9,20 @@ local taxonomy cache. The verdict covers selected rules only.
 
 ## Integration order
 
-1. **Submission and CLI.** Bring the shared report and header types into the
-   facade, preserve co-registrants, warn for a count shortfall in a terminated
-   submission and fail on truncation or unsupported inline layouts. Show these
-   outcomes in text and JSON. Check `AC-XK-MANIFEST-001`, CLI exit codes, the
+1. **Submission and CLI.** [#525](https://github.com/EffortlessMetrics/xbrlkit/pull/525)
+   brought the shared report and header types into the
+   facade, preserved co-registrants and added a warning for a shortfall when
+   the submission ends with its closing marker. A truncated shortfall or
+   unsupported inline layout fails. Check both manifest scenarios, CLI exit codes, the
    facade, both pinned filings and the packaged profile.
-2. **Taxonomy, contexts and stream.** Combine loader I/O and definition graph
-   changes with namespace-aware contexts and the plain instance reader.
-   Check both HTTP feature states, domain membership, defaults, typed values,
-   local path confinement, malformed input and the streaming scenarios.
+2. **Taxonomy, contexts and stream.** Review in two PRs.
+   - Integrate loader I/O and definition networks first. Check both HTTP
+     feature states, local path confinement, defaults, typed values, the two
+     pinned submissions and `@REQ-XK-TAXONOMY-LOADER`. Preserve the alpha.4
+     string-valued domain map and test the published validator against it.
+   - Then integrate namespace-aware contexts and the plain instance reader.
+     Check malformed inputs, member placement, the default namespace and
+     streaming scenarios. Keep the inline filing path separate.
 3. **Filing verdict.** Combine inline extraction and transforms with numeric,
    duplicate and profile rules. Check nested and hidden tags, genuine negative
    counts versus account balances, non-annual forms, nil and blank facts,
@@ -50,7 +55,10 @@ cargo publish --workspace --dry-run --locked --registry crates-io
 ```
 
 Confirm the eleven-package set against the registry, exercise the installed
-CLI outside the checkout, and build an external facade consumer. Tag only
+CLI outside the checkout, and build an external facade consumer. Also run
+the exact alpha.4 facade against the new siblings with the profile from the
+alpha.4 CLI archive. The valid DEI fixture must have all 14 required facts
+and zero missing-fact errors. Tag only
 the verified commit. After publication verify registry checksums, VCS commit
 IDs and fresh registry consumers. Record the result under
 [release-campaign](../docs/release-campaign/).
