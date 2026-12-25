@@ -14,10 +14,15 @@ pub struct SubmissionAssembly {
 }
 
 impl SubmissionAssembly {
-    /// Canonical report carrying the extracted facts and parse diagnostics.
+    /// Canonical report carrying the extracted facts, the parse diagnostics and
+    /// any [`FilingManifest::document_count_warning`].
     #[must_use]
     pub fn report(&self) -> CanonicalReport {
-        self.inline.to_report()
+        let mut report = self.inline.to_report();
+        report
+            .findings
+            .extend(self.manifest.document_count_warning());
+        report
     }
 
     /// File name of the primary inline member.

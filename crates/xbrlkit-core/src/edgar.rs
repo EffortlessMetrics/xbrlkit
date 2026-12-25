@@ -2,6 +2,7 @@
 //! `xbrlkit-edgar` private scaffolding).
 
 use serde::{Deserialize, Serialize};
+use xbrlkit_report_types::ValidationFinding;
 use xbrlkit_validation::FilingHeader;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -110,6 +111,27 @@ impl FilingManifest {
             .iter()
             .find(|document| document.filename == filename)
     }
+
+    /// A warning when the header's `PUBLIC DOCUMENT COUNT` differs from the
+    /// documents in the submission.
+    ///
+    /// EDGAR publishes complete submissions that declare a few more documents
+    /// than they contain, so this is not an error in the filing, but it may
+    /// also mean that a document is missing.
+    #[must_use]
+    pub fn document_count_warning(&self) -> Option<ValidationFinding> {
+        let declared = self.filing.public_document_count?;
+        let present = self.documents.len();
+        (usize::try_from(declared) != Ok(present)).then(|| {
+            ValidationFinding::new(
+                "SEC.SUBMISSION.DOCUMENT_COUNT",
+                "warning",
+                format!(
+                    "The submission header declares {declared} public document(s) but the submission contains {present}"
+                ),
+            )
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -152,11 +174,15 @@ fn header_values(input: &str, keys: &[&str]) -> impl Iterator<Item = String> {
 
 pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
     // The filing identity belongs to the header, not to document content.
-    let before_documents = find_ci(input, "<DOCUMENT>").map_or(input, |end| &input[..end]);
-    let header = find_ci(before_documents, "<SEC-HEADER>").map_or(before_documents, |start| {
-        let header = &before_documents[start..];
-        find_ci(header, "</SEC-HEADER>").map_or(header, |end| &header[..end])
-    });
+    let before_documents = find_tag(input, "<DOCUMENT>").map_or(input, |end| &input[..end]);
+    let header = before_documents
+        .find("<SEC-HEADER>")
+        .map_or(before_documents, |start| {
+            let header = &before_documents[start..];
+            header
+                .find("</SEC-HEADER>")
+                .map_or(header, |end| &header[..end])
+        });
     let accession = header_value(header, &["ACCESSION NUMBER:"])
         .ok_or_else(|| FilingLoadError::Missing("accession number".to_string()))?;
     let mut ciks = Vec::new();
@@ -170,7 +196,14 @@ pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
     let form = header_value(header, &["CONFORMED SUBMISSION TYPE:", "FORM TYPE:"]);
     let period_of_report = header_value(header, &["CONFORMED PERIOD OF REPORT:"]);
     let public_document_count = header_value(header, &["PUBLIC DOCUMENT COUNT:"])
-        .and_then(|value| value.parse::<u32>().ok());
+        .map(|value| {
+            value.parse::<u32>().map_err(|_| {
+                FilingLoadError::Malformed(format!(
+                    "PUBLIC DOCUMENT COUNT {value:?} is not a document count"
+                ))
+            })
+        })
+        .transpose()?;
 
     Ok(FilingIdentity {
         accession,
@@ -183,10 +216,23 @@ pub fn parse_identity(input: &str) -> Result<FilingIdentity, FilingLoadError> {
     })
 }
 
-fn find_ci(haystack: &str, needle: &str) -> Option<usize> {
-    haystack
-        .to_ascii_lowercase()
-        .find(&needle.to_ascii_lowercase())
+/// The offset of the first SGML transport `tag` in `input`.
+///
+/// EDGAR writes these tags in upper case at the start of a line. Anything else,
+/// such as `</text>` in an SVG, belongs to a document body.
+fn find_tag(input: &str, tag: &str) -> Option<usize> {
+    input
+        .match_indices(tag)
+        .map(|(at, _)| at)
+        .find(|&at| at == 0 || input.as_bytes()[at - 1] == b'\n')
+}
+
+/// Whether a line of `input` is one of `tags` in any case or indentation.
+fn has_stray_tag(input: &str, tags: &[&str]) -> bool {
+    input.lines().any(|line| {
+        let line = line.trim();
+        tags.iter().any(|tag| line.eq_ignore_ascii_case(tag))
+    })
 }
 
 fn strip_leading_line_break(value: &str) -> &str {
@@ -201,31 +247,47 @@ fn strip_leading_line_break(value: &str) -> &str {
 /// Field tags are read only from the block header (before `<TEXT>`) so
 /// document bodies that happen to contain `<TYPE>` or `<FILENAME>` text do not
 /// corrupt the index. The `<TEXT>` payload is retained on the document.
-fn parse_documents(input: &str) -> Result<Vec<Document>, FilingLoadError> {
+///
+/// Also returns whether `</SEC-DOCUMENT>` follows the last document. Without
+/// it, documents may have been cut off the end.
+fn parse_documents(input: &str) -> Result<(Vec<Document>, bool), FilingLoadError> {
     let malformed = |message: &str| FilingLoadError::Malformed(message.to_string());
     let mut documents = Vec::new();
     let mut rest = input;
-    while let Some(start) = find_ci(rest, "<DOCUMENT>") {
+    loop {
+        let start = find_tag(rest, "<DOCUMENT>");
+        if has_stray_tag(
+            &rest[..start.unwrap_or(rest.len())],
+            &["<DOCUMENT>", "</DOCUMENT>"],
+        ) {
+            return Err(malformed(
+                "a <DOCUMENT> or </DOCUMENT> tag does not delimit a document",
+            ));
+        }
+        let Some(start) = start else {
+            break;
+        };
         let after = &rest[start + "<DOCUMENT>".len()..];
-        let Some(end) = find_ci(after, "</DOCUMENT>") else {
+        let Some(end) = find_tag(after, "</DOCUMENT>") else {
             return Err(malformed("missing closing </DOCUMENT>"));
         };
         let block = &after[..end];
-        if block
-            .lines()
-            .any(|line| line.trim().eq_ignore_ascii_case("<DOCUMENT>"))
-        {
+        if find_tag(block, "<DOCUMENT>").is_some() {
             return Err(malformed(
                 "a <DOCUMENT> opened before the previous document closed",
             ));
         }
         rest = &after[end + "</DOCUMENT>".len()..];
 
-        let (meta, text) = if let Some(text_start) = find_ci(block, "<TEXT>") {
+        let (meta, text) = if let Some(text_start) = find_tag(block, "<TEXT>") {
             let payload_start = text_start + "<TEXT>".len();
-            let Some(offset) = find_ci(&block[payload_start..], "</TEXT>") else {
+            let Some(offset) = find_tag(&block[payload_start..], "</TEXT>") else {
                 return Err(malformed("missing closing </TEXT>"));
             };
+            let after_text = &block[payload_start + offset + "</TEXT>".len()..];
+            if !after_text.trim().is_empty() {
+                return Err(malformed("content between </TEXT> and </DOCUMENT>"));
+            }
             let payload = strip_leading_line_break(&block[payload_start..payload_start + offset]);
             let body = payload.trim_start_matches('\u{feff}').trim();
             if body.starts_with("<XBRL>") && !body.ends_with("</XBRL>") {
@@ -235,6 +297,11 @@ fn parse_documents(input: &str) -> Result<Vec<Document>, FilingLoadError> {
         } else {
             (block, None)
         };
+        if has_stray_tag(meta, &["<TEXT>", "</TEXT>"]) {
+            return Err(malformed(
+                "a <TEXT> or </TEXT> tag does not delimit a payload",
+            ));
+        }
 
         let mut document = Document {
             text,
@@ -264,19 +331,30 @@ fn parse_documents(input: &str) -> Result<Vec<Document>, FilingLoadError> {
                 document.description = Some(value.trim().to_string());
             }
         }
-        if !document.filename.is_empty() {
-            documents.push(document);
+        if document.filename.is_empty() {
+            return Err(FilingLoadError::Malformed(format!(
+                "document {} has no <FILENAME>",
+                documents.len() + 1
+            )));
         }
+        documents.push(document);
     }
-    Ok(documents)
+    let terminated = rest.trim_start().starts_with("</SEC-DOCUMENT>");
+    Ok((documents, terminated))
 }
 
 /// Loads a filing manifest from a complete SGML submission.
 ///
 /// # Errors
 /// Returns an error when the header cannot be parsed, when no documents are
-/// present, when a document or payload is incomplete, or when the declared
-/// `PUBLIC DOCUMENT COUNT` disagrees with the documents actually loaded.
+/// present, when a document or payload is incomplete or a document has no
+/// `<FILENAME>`, or when the submission contains more documents than its
+/// `PUBLIC DOCUMENT COUNT` declares.
+///
+/// Fewer documents than declared are an error only when `</SEC-DOCUMENT>` does
+/// not follow the last one, because the submission is then truncated. EDGAR
+/// publishes complete submissions with such a count; for those the receipt
+/// carries the message of [`FilingManifest::document_count_warning`] as a note.
 pub fn load_from_submission(
     input: &str,
 ) -> Result<(FilingManifest, xbrlkit_receipts::Receipt), FilingLoadError> {
@@ -287,7 +365,7 @@ pub fn load_from_submission(
         ));
     }
     let filing = parse_identity(input)?;
-    let mut documents = parse_documents(input)?;
+    let (mut documents, terminated) = parse_documents(input)?;
     if documents.is_empty() {
         return Err(FilingLoadError::Malformed(
             "no complete <DOCUMENT> entries".to_string(),
@@ -295,9 +373,14 @@ pub fn load_from_submission(
     }
     if let Some(declared) = filing.public_document_count {
         let loaded = u32::try_from(documents.len()).unwrap_or(u32::MAX);
-        if declared != loaded {
+        if declared < loaded || (declared > loaded && !terminated) {
+            let truncated = if declared > loaded {
+                " and found no closing </SEC-DOCUMENT>"
+            } else {
+                ""
+            };
             return Err(FilingLoadError::Malformed(format!(
-                "declared PUBLIC DOCUMENT COUNT {declared} but loaded {loaded} document(s)"
+                "declared PUBLIC DOCUMENT COUNT {declared} but loaded {loaded} document(s){truncated}"
             )));
         }
     }
@@ -324,10 +407,15 @@ pub fn load_from_submission(
         documents,
         primary_document,
     };
-    let receipt = xbrlkit_receipts::Receipt::new(
+    let mut receipt = xbrlkit_receipts::Receipt::new(
         "filing.manifest",
         manifest.filing.accession.clone(),
         xbrlkit_receipts::RunResult::Success,
+    );
+    receipt.notes.extend(
+        manifest
+            .document_count_warning()
+            .map(|finding| finding.message),
     );
     Ok((manifest, receipt))
 }
@@ -406,7 +494,7 @@ FILER:\n\
 
     #[test]
     fn retains_text_payloads_and_ignores_tags_inside_bodies() {
-        let documents = parse_documents(TABBED).expect("complete documents");
+        let (documents, _) = parse_documents(TABBED).expect("complete documents");
         assert_eq!(documents.len(), 2);
         assert_eq!(documents[0].filename, "aapl.htm");
         assert_eq!(documents[0].kind, "10-K");
@@ -426,6 +514,110 @@ FILER:\n\
         assert!(tampered.contains("PUBLIC DOCUMENT COUNT:\t\t7"));
         let error = load_from_submission(&tampered).expect_err("count mismatch");
         assert!(matches!(error, FilingLoadError::Malformed(ref message) if message.contains('7')));
+    }
+
+    #[test]
+    fn a_complete_submission_may_declare_more_documents_than_it_contains() {
+        // EDGAR's published files skip the SEQUENCE of the absent document.
+        let short = TABBED
+            .replace("PUBLIC DOCUMENT COUNT:\t\t2", "PUBLIC DOCUMENT COUNT:\t\t3")
+            .replace("<SEQUENCE>2", "<SEQUENCE>3")
+            + "</SEC-DOCUMENT>\n";
+        let (manifest, receipt) = load_from_submission(&short).expect("complete submission");
+        assert_eq!(manifest.documents.len(), 2);
+        assert_eq!(manifest.documents[1].sequence, Some(3));
+        let warning = manifest.document_count_warning().expect("warning");
+        assert_eq!(warning.rule_id, "SEC.SUBMISSION.DOCUMENT_COUNT");
+        assert_eq!(warning.severity, "warning");
+        assert_eq!(receipt.notes, [warning.message]);
+
+        let assembly = crate::assemble_submission(&short).expect("assembly");
+        assert!(
+            assembly
+                .report()
+                .findings
+                .iter()
+                .any(|finding| finding.rule_id == "SEC.SUBMISSION.DOCUMENT_COUNT")
+        );
+
+        let (manifest, receipt) = load_from_submission(TABBED).expect("matching count");
+        assert_eq!(manifest.document_count_warning(), None);
+        assert_eq!(receipt.notes, Vec::<String>::new());
+
+        // More documents than declared is still an error.
+        let extra = short.replace("PUBLIC DOCUMENT COUNT:\t\t3", "PUBLIC DOCUMENT COUNT:\t\t1");
+        assert!(matches!(
+            load_from_submission(&extra),
+            Err(FilingLoadError::Malformed(_))
+        ));
+    }
+
+    #[test]
+    fn never_drops_a_document_silently() {
+        for count in ["PUBLIC DOCUMENT COUNT:\t\t2\n", ""] {
+            let submission = TABBED.replace("PUBLIC DOCUMENT COUNT:\t\t2\n", count);
+            for (from, to, expected) in [
+                ("<FILENAME>ex21.htm\n", "", "document 2 has no <FILENAME>"),
+                ("<DOCUMENT>\n<TYPE>EX", "<TYPE>EX", "</DOCUMENT> tag"),
+                (
+                    "<DOCUMENT>\n<TYPE>EX",
+                    "<document>\n<TYPE>EX",
+                    "<DOCUMENT> or",
+                ),
+                ("<TEXT>\n<table>", "<table>", "</TEXT> tag"),
+            ] {
+                assert!(submission.contains(from), "{from}");
+                let tampered = submission.replace(from, to) + "</SEC-DOCUMENT>\n";
+                let error = load_from_submission(&tampered).expect_err(expected);
+                assert!(
+                    matches!(error, FilingLoadError::Malformed(ref message) if message.contains(expected)),
+                    "{error}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_an_unreadable_document_count() {
+        let submission = TABBED.replace("COUNT:\t\t2", "COUNT:\t\ttwo");
+        let error = load_from_submission(&submission).expect_err("not a number");
+        assert!(
+            matches!(error, FilingLoadError::Malformed(ref message) if message.contains("\"two\"")),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn transport_tags_are_upper_case_at_the_start_of_a_line() {
+        let body = "<svg>\n<text>a\n</text>\n</svg>\n<!-- </TEXT> -->\n<document>\n</document>\n";
+        let submission = TABBED.replace("<table></table>\n", body);
+        let (manifest, _) = load_from_submission(&submission).expect("manifest");
+        assert_eq!(manifest.documents[1].text.as_deref(), Some(body));
+
+        let trailing = TABBED.replace("<table></table>\n", "<table>\n</TEXT>\n</table>\n");
+        let error = load_from_submission(&trailing).expect_err("content after </TEXT>");
+        assert!(
+            matches!(error, FilingLoadError::Malformed(ref message) if message.contains("content between")),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn splitting_does_not_rescan_the_remaining_submission_per_document() {
+        // Passes over the rest of the submission for every document would read
+        // about 3 GB here, so this generous limit still fails a quadratic splitter.
+        let count = 2_000;
+        let mut submission = "<SEC-HEADER>\nACCESSION NUMBER: 1\n</SEC-HEADER>\n".to_string();
+        let body = "x".repeat(700);
+        for _ in 0..count {
+            submission.push_str("<DOCUMENT>\n<FILENAME>a.htm\n<TEXT>\n");
+            submission.push_str(&body);
+            submission.push_str("\n</TEXT>\n</DOCUMENT>\n");
+        }
+        let started = std::time::Instant::now();
+        let (documents, _) = parse_documents(&submission).expect("documents");
+        assert_eq!(documents.len(), count);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
     }
 
     #[test]
