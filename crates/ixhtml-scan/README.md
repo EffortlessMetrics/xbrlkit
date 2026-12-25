@@ -1,12 +1,12 @@
-# xbrlkit-ixhtml-scan
+# xbrlkit-inline
 
 Inline XBRL (iXBRL) HTML scanning utilities.
 
-## Usage
+## Published alpha.4 dependency
 
 ```toml
 [dependencies]
-xbrlkit-ixhtml-scan = "0.1.0-alpha.2"
+xbrlkit-inline = "=0.1.0-alpha.4"
 ```
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

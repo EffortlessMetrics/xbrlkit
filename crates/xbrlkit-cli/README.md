@@ -1,23 +1,17 @@
 # xbrlkit-cli
 
-Command-line interface for the xbrlkit XBRL toolkit.
+Install the published CLI with Rust 1.100.1.
 
-## Installation
-
-```bash
-cargo install xbrlkit-cli --version 0.1.0-alpha.2
+```sh
+cargo +1.100.1 install xbrlkit-cli --version 0.1.0-alpha.4 --locked
+xbrlkit-cli describe-profile --profile sec/efm-77/opco --json
 ```
 
-The `sec/efm-77/opco` profile pack is compiled into the binary, so an
-installed binary works without a workspace checkout. The installed binary
-always uses its packaged snapshot (fixed at compile time), even when
-invoked inside a checkout. Other profile packs
-resolve from a workspace checkout as before.
+By default the CLI uses its embedded `sec/efm-77/opco` snapshot, even inside
+a checkout. Use `--profile-root DIR` to load `DIR/profiles/<id>/` instead.
+An invalid override fails without fallback. Other profile IDs require this flag.
 
-## Usage
-
-```bash
-xbrlkit-cli --help
-```
-
-See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.
+The [alpha.4 quickstart](../../README.md) validates two HTML fixtures and
+inspects a local taxonomy. Taxonomy inspection is offline unless you pass
+`--allow-network`. The [unreleased alpha.5 commands](../../docs/STATUS.md)
+include `inspect-submission` and `validate-filing`.
