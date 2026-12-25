@@ -7,6 +7,9 @@ repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 description.workspace = true
+# The integration tests read the workspace corpus, fixtures and profiles, which
+# are not part of the package.
+exclude = ["tests/**"]
 
 [lib]
 path = "src/lib.rs"
@@ -27,6 +30,7 @@ xbrlkit-report-types.workspace = true
 xbrlkit-contexts.workspace = true
 taxonomy-loader = { workspace = true, features = ["http"] }
 xbrlkit-taxonomy-types.workspace = true
+roxmltree = "0.20"
 sha2 = "0.10"
 tempfile = "3"
 
