@@ -198,32 +198,26 @@ fn a_schema_and_its_linkbase_can_refer_to_each_other_across_directories() {
 
 #[test]
 fn chains_through_locators_count_toward_the_import_limit() {
-    // Schema `n` refers to linkbase `n`, which locates schema `n + 1`.
-    let documents: Vec<(String, String)> = (1..=129)
-        .flat_map(|n| {
-            let reference = linkbase_ref("definition", &format!("{n}.xml"));
-            let link = definition_link("a", &format!("{}.xsd", n + 1), AXIS_ARCS);
-            [
-                (format!("{n}.xsd"), schema(&reference)),
-                (format!("{n}.xml"), linkbase(&link)),
-            ]
-        })
-        .collect();
-    let mut documents: Vec<(&str, &str)> = documents
-        .iter()
-        .map(|(name, content)| (name.as_str(), content.as_str()))
-        .collect();
-    let error = load(&documents).expect_err("chain beyond the limit");
+    let dir = tempfile::tempdir().expect("temp dir");
+    // The linkbase embedded in each schema locates the next one.
+    for n in 1..=129 {
+        let link = definition_link("a", &format!("{}.xsd", n + 1), AXIS_ARCS);
+        let content = if n < 129 {
+            schema(&linkbase(&link))
+        } else {
+            schema("")
+        };
+        std::fs::write(dir.path().join(format!("{n}.xsd")), content).expect("write schema");
+    }
+    let load = |name| TaxonomyLoader::offline().load(&dir.path().join(name).to_string_lossy());
+
+    let error = load("1.xsd").expect_err("chain beyond the limit");
     assert!(
         matches!(&error, TaxonomyLoaderError::InvalidSchemaRef(message)
             if message.contains("import chain is longer")),
         "{error}"
     );
-
-    let last = schema("");
-    documents.truncate(2 * 127);
-    documents.push(("128.xsd", &last));
-    load(&documents).expect("chain at the limit");
+    load("2.xsd").expect("chain at the limit");
 }
 
 #[test]
