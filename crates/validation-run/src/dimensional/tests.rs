@@ -161,6 +161,64 @@ fn test_validate_context_with_invalid_member() {
 }
 
 #[test]
+fn members_of_every_linked_domain_are_valid() {
+    let mut taxonomy = create_test_taxonomy();
+    let mut domain = Domain::new(us_gaap("OtherDomain"));
+    domain.add_member(DomainMember {
+        qname: us_gaap("OtherMember"),
+        ..DomainMember::default()
+    });
+    taxonomy.add_domain(domain);
+    taxonomy.link_dimension_domain(us_gaap("StatementScenarioAxis"), us_gaap("OtherDomain"));
+
+    let findings_for = |member: &str| {
+        let context = create_test_context_with_dims(
+            "ctx-1",
+            vec![(us_gaap("StatementScenarioAxis"), us_gaap(member))],
+        );
+        validate_context_dimensions(&context, &us_gaap("Revenue"), &taxonomy).findings
+    };
+    assert_eq!(findings_for("ScenarioActualMember"), []);
+    assert_eq!(findings_for("OtherMember"), []);
+    let findings = findings_for("InvalidMember");
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].rule_id, "XBRL.DIMENSION.INVALID_MEMBER");
+    for domain in ["StatementScenarioDomain", "OtherDomain"] {
+        assert!(
+            findings[0].message.contains(&us_gaap(domain)),
+            "{findings:?}"
+        );
+    }
+}
+
+#[test]
+fn a_default_member_must_be_omitted_from_contexts() {
+    let mut taxonomy = create_test_taxonomy();
+    taxonomy.dimension_defaults.insert(
+        us_gaap("StatementScenarioAxis"),
+        us_gaap("ScenarioActualMember"),
+    );
+    let findings_for = |dimensions| {
+        let context = create_test_context_with_dims("ctx-1", dimensions);
+        validate_context_dimensions(&context, &us_gaap("Revenue"), &taxonomy).findings
+    };
+    let axis = us_gaap("StatementScenarioAxis");
+
+    assert_eq!(findings_for(vec![]), []);
+    assert_eq!(
+        findings_for(vec![(axis.clone(), us_gaap("ScenarioBudgetMember"))]),
+        []
+    );
+    let findings = findings_for(vec![(axis, us_gaap("ScenarioActualMember"))]);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(
+        findings[0].rule_id,
+        "XBRL.DIMENSION.DEFAULT_MEMBER_REPORTED"
+    );
+    assert_eq!(findings[0].severity, "error");
+}
+
+#[test]
 fn test_summarize_results() {
     let results = vec![
         DimensionalValidationResult {

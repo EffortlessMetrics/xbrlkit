@@ -264,7 +264,7 @@ pub(crate) fn handle_when(
             default_domain: Some(domain_key.clone()),
             required: false,
         });
-        taxonomy.dimension_domains.insert(axis_key, domain_key);
+        taxonomy.link_dimension_domain(axis_key, domain_key);
 
         // Build context with dimensional information in scenario
         let mut context = xbrlkit_contexts::Context {

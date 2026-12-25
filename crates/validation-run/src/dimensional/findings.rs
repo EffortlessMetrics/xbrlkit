@@ -1,12 +1,10 @@
 //! Finding constructors for dimensional validation.
 //!
-//! All five shapes below mirror the diagnostics the engine has always
-//! emitted (same rule IDs, severities, messages, and member/subject
-//! mapping); they exist so call sites cannot drift apart. Dimension and
+//! They exist so call sites cannot drift apart on rule IDs, severities,
+//! messages and member/subject mapping. Dimension and
 //! member names embedded in messages or finding fields are canonical
 //! expanded-name keys (`{namespace}local`) when validation receives canonical
-//! context and taxonomy identities; rule IDs and message templates are
-//! unchanged.
+//! context and taxonomy identities.
 
 use xbrlkit_report_types::ValidationFinding;
 
@@ -55,6 +53,18 @@ pub(super) fn invalid_member(
         "XBRL.DIMENSION.INVALID_MEMBER",
         "error",
         format!("Member {member} is not valid for dimension {dimension} in domain {domain_qname}"),
+    )
+    .with_member(member)
+    .with_subject(dimension)
+}
+
+pub(super) fn default_member_reported(member: &str, dimension: &str) -> ValidationFinding {
+    ValidationFinding::new(
+        "XBRL.DIMENSION.DEFAULT_MEMBER_REPORTED",
+        "error",
+        format!(
+            "Member {member} is the default of dimension {dimension}; a context must omit the dimension instead of reporting its default"
+        ),
     )
     .with_member(member)
     .with_subject(dimension)

@@ -25,7 +25,8 @@ fn schema(appinfo: &str) -> String {
 }
 
 /// A definition link in `role` with one locator per name in `schema` and the
-/// arcs `(arcrole, from, to)`.
+/// arcs `(arcrole, from, to)`. An arcrole can be followed by a space and more
+/// attributes of the arc.
 fn definition_link(role: &str, schema: &str, arcs: &[(&str, &str, &str)]) -> String {
     let locators = arcs.iter().flat_map(|(_, from, to)| [from, to]).map(|name| {
         format!(
@@ -33,9 +34,10 @@ fn definition_link(role: &str, schema: &str, arcs: &[(&str, &str, &str)]) -> Str
         )
     });
     let arcs = arcs.iter().map(|(arcrole, from, to)| {
+        let (arcrole, attributes) = arcrole.split_once(' ').unwrap_or((arcrole, ""));
         format!(
             r#"<link:definitionArc xlink:type="arc" xlink:from="{from}" xlink:to="{to}"
-                xlink:arcrole="http://xbrl.org/int/dim/arcrole/{arcrole}"/>"#
+                xlink:arcrole="http://xbrl.org/int/dim/arcrole/{arcrole}" {attributes}/>"#
         )
     });
     let children: Vec<String> = locators.chain(arcs).collect();
@@ -234,13 +236,13 @@ fn member_networks_continue_in_the_target_role_and_tolerate_cycles() {
         "a",
         "entry.xsd",
         &[
-            ("dimension-domain", "Axis", "Domain"),
+            (
+                r#"dimension-domain xbrldt:targetRole="urn:role:b""#,
+                "Axis",
+                "Domain",
+            ),
             ("domain-member", "Domain", "OtherChild"),
         ],
-    )
-    .replace(
-        "arcrole/dimension-domain\"",
-        "arcrole/dimension-domain\" xbrldt:targetRole=\"urn:role:b\"",
     ) + &definition_link(
         "b",
         "entry.xsd",
@@ -260,9 +262,156 @@ fn member_networks_continue_in_the_target_role_and_tolerate_cycles() {
     assert!(accepts(&taxonomy, "Axis", "Child"));
     assert!(!accepts(&taxonomy, "Axis", "OtherChild"));
     let domain = &taxonomy.domains["{urn:t}Domain"];
-    assert_eq!(domain.roots, ["{urn:t}Parent"]);
+    assert_eq!(domain.roots, ["{urn:t}Domain", "{urn:t}Parent"]);
     assert_eq!(
         domain.path_to("{urn:t}Child"),
         ["{urn:t}Parent", "{urn:t}Child"]
     );
+}
+
+type Arc<'a> = (&'a str, &'a str, &'a str);
+
+/// Loads one linkbase holding a definition link per `(role, arcs)`.
+fn load_links(links: &[(&str, &[Arc<'_>])]) -> DimensionTaxonomy {
+    let links: Vec<String> = links
+        .iter()
+        .map(|(role, arcs)| definition_link(role, "entry.xsd", arcs))
+        .collect();
+    load(&[
+        ("entry.xsd", &schema(&linkbase_ref("definition", "d.xml"))),
+        ("d.xml", &linkbase(&links.concat())),
+    ])
+    .expect("load")
+}
+
+#[test]
+fn a_dimension_keeps_the_domains_of_every_role() {
+    let taxonomy = load_links(&[
+        (
+            "a",
+            &[
+                ("dimension-domain", "Axis", "Domain"),
+                ("domain-member", "Domain", "Child"),
+            ],
+        ),
+        (
+            "b",
+            &[
+                ("dimension-domain", "Axis", "OtherDomain"),
+                ("domain-member", "OtherDomain", "OtherChild"),
+            ],
+        ),
+    ]);
+    assert!(accepts(&taxonomy, "Axis", "Child"));
+    assert!(accepts(&taxonomy, "Axis", "OtherChild"));
+    assert!(!accepts(&taxonomy, "Axis", "Parent"));
+}
+
+#[test]
+fn a_domain_is_a_member_of_itself_unless_unusable() {
+    for (arc, usable) in [
+        ("dimension-domain", true),
+        (r#"dimension-domain xbrldt:usable="true""#, true),
+        (r#"dimension-domain xbrldt:usable="false""#, false),
+        (r#"dimension-domain xbrldt:usable="0""#, false),
+    ] {
+        let taxonomy = load_links(&[(
+            "a",
+            &[
+                (arc, "Axis", "Domain"),
+                ("domain-member", "Domain", "Child"),
+            ],
+        )]);
+        assert_eq!(accepts(&taxonomy, "Axis", "Domain"), usable, "{arc}");
+        assert!(accepts(&taxonomy, "Axis", "Child"), "{arc}");
+    }
+}
+
+#[test]
+fn unusable_members_are_left_out_but_their_children_stay() {
+    let unusable = r#"domain-member xbrldt:usable="false""#;
+    let taxonomy = load_links(&[
+        (
+            "a",
+            &[
+                ("dimension-domain", "Axis", "Domain"),
+                (unusable, "Domain", "Parent"),
+                ("domain-member", "Parent", "Child"),
+                // One unusable arc outweighs the usable ones of its network.
+                ("domain-member", "Child", "OtherChild"),
+                (unusable, "Domain", "OtherChild"),
+            ],
+        ),
+        (
+            "b",
+            &[
+                ("dimension-domain", "OtherAxis", "OtherDomain"),
+                ("domain-member", "OtherDomain", "Parent"),
+            ],
+        ),
+    ]);
+    assert!(!accepts(&taxonomy, "Axis", "Parent"));
+    assert!(accepts(&taxonomy, "Axis", "Child"));
+    assert!(!accepts(&taxonomy, "Axis", "OtherChild"));
+    assert!(accepts(&taxonomy, "OtherAxis", "Parent"));
+    assert_eq!(
+        taxonomy.domains["{urn:t}Domain"].roots,
+        ["{urn:t}Domain", "{urn:t}Child"]
+    );
+}
+
+#[test]
+fn prohibition_applies_to_equivalent_arcs_by_priority() {
+    let base = r#"domain-member order="1.0" priority="1""#;
+    for (other, kept) in [
+        // Equal priority: the prohibition wins.
+        (r#"domain-member use="prohibited" priority="1""#, false),
+        (r#"domain-member use="prohibited" priority="2""#, false),
+        (r#"domain-member use="prohibited""#, true),
+        // Another order makes another relationship.
+        (
+            r#"domain-member use="prohibited" priority="2" order="2""#,
+            true,
+        ),
+        (r#"domain-member use="optional" priority="2""#, true),
+    ] {
+        // The arcs are in separate links of the same role, in either order.
+        for arcs in [[base, other], [other, base]] {
+            let taxonomy = load_links(&[
+                ("a", &[("dimension-domain", "Axis", "Domain")]),
+                ("a", &[(arcs[0], "Domain", "Child")]),
+                ("a", &[(arcs[1], "Domain", "Child")]),
+            ]);
+            assert_eq!(accepts(&taxonomy, "Axis", "Child"), kept, "{arcs:?}");
+        }
+    }
+}
+
+#[test]
+fn a_dimension_with_a_default_is_not_required() {
+    let arcs = [
+        ("all", "Child", "Table"),
+        ("hypercube-dimension", "Table", "Axis"),
+        ("hypercube-dimension", "Table", "OtherAxis"),
+        ("dimension-domain", "Axis", "Domain"),
+        ("domain-member", "Domain", "Parent"),
+    ];
+    let without_default = load_links(&[("a", &arcs)]);
+    assert_eq!(
+        without_default.required_dimensions_for_concept("{urn:t}Child"),
+        ["{urn:t}Axis", "{urn:t}OtherAxis"]
+    );
+    assert!(accepts(&without_default, "Axis", "Domain"));
+
+    // The default holds in every role, not only in the one declaring it.
+    let with_default = load_links(&[
+        ("a", &arcs),
+        ("b", &[("dimension-default", "Axis", "Domain")]),
+    ]);
+    assert_eq!(
+        with_default.required_dimensions_for_concept("{urn:t}Child"),
+        ["{urn:t}OtherAxis"]
+    );
+    assert!(accepts(&with_default, "Axis", "Parent"));
+    assert!(!accepts(&with_default, "Axis", "Domain"));
 }

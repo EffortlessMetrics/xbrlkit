@@ -668,16 +668,11 @@ impl TaxonomyLoader {
         let mut definition_sources = Vec::new();
         self.load_schema_recursive(entrypoint, None, &mut taxonomy, &mut definition_sources)?;
         let element_index = self.element_index.borrow();
-        let mut domain_arcs = linkbase::DomainArcs::default();
+        let mut definition_arcs = linkbase::DefinitionArcs::default();
         for (_, content) in &definition_sources {
-            linkbase::parse_definition_linkbase(
-                content,
-                &mut taxonomy,
-                &mut domain_arcs,
-                &element_index,
-            )?;
+            linkbase::parse_definition_linkbase(content, &mut definition_arcs, &element_index)?;
         }
-        domain_arcs.add_domains_to(&mut taxonomy);
+        definition_arcs.add_to(&mut taxonomy);
 
         Ok(taxonomy)
     }
@@ -1453,10 +1448,8 @@ mod tests {
             .expect("load shared fixture");
 
         assert_eq!(
-            taxonomy
-                .dimension_domains
-                .get("{http://example.com/demo}ScenarioAxis"),
-            Some(&"{http://example.com/demo}ScenarioDomain".to_string())
+            taxonomy.dimension_domains["{http://example.com/demo}ScenarioAxis"],
+            ["{http://example.com/demo}ScenarioDomain".to_string()].into()
         );
         let domain = taxonomy
             .domains
@@ -1610,8 +1603,8 @@ mod tests {
                 .contains_key("{http://example.com/default-ns}Table")
         );
         assert_eq!(
-            taxonomy.dimension_domains.get(axis).map(String::as_str),
-            Some(domain_key)
+            taxonomy.dimension_domains[axis],
+            [domain_key.to_string()].into()
         );
         let domain = taxonomy
             .domains
@@ -1668,8 +1661,8 @@ mod tests {
         let domain = "{http://example.com/prefix-mismatch}Domain";
         assert!(taxonomy.dimensions.contains_key(axis));
         assert_eq!(
-            taxonomy.dimension_domains.get(axis).map(String::as_str),
-            Some(domain)
+            taxonomy.dimension_domains[axis],
+            [domain.to_string()].into()
         );
         assert!(taxonomy.domains.contains_key(domain));
     }

@@ -4,6 +4,7 @@
 //! - `hypercube-dimension` → Hypercube → Dimension
 //! - `dimension-domain` → Dimension → Domain
 //! - `domain-member` → Parent → Child member
+//! - `dimension-default` → Dimension → Default member
 //! - `all`/`notAll` → Primary item → Hypercube, positive or excluding
 //!
 //! `xbrldt:closed`, `xbrldt:contextElement` and the inheritance of hypercubes
@@ -12,7 +13,7 @@
 use crate::error::TaxonomyLoaderError;
 use crate::xml_util;
 use roxmltree::{Document, Node};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use xbrlkit_report_types::ExpandedName;
 use xbrlkit_taxonomy_types::{DimensionTaxonomy, Domain, DomainMember, Hypercube};
 
@@ -23,59 +24,169 @@ const XBRLDT_NS: &str = "http://xbrl.org/2005/xbrldt";
 pub const ARCROLE_HYPERCUBE_DIMENSION: &str = "http://xbrl.org/int/dim/arcrole/hypercube-dimension";
 pub const ARCROLE_DIMENSION_DOMAIN: &str = "http://xbrl.org/int/dim/arcrole/dimension-domain";
 pub const ARCROLE_DOMAIN_MEMBER: &str = "http://xbrl.org/int/dim/arcrole/domain-member";
+pub const ARCROLE_DIMENSION_DEFAULT: &str = "http://xbrl.org/int/dim/arcrole/dimension-default";
 pub const ARCROLE_ALL: &str = "http://xbrl.org/int/dim/arcrole/all";
 pub const ARCROLE_NOT_ALL: &str = "http://xbrl.org/int/dim/arcrole/notAll";
 
-/// The dimension-domain and domain-member arcs of one load.
+/// A dimensional relationship, identified as XBRL 2.1 section 3.5.3.9.7.4
+/// identifies equivalent ones: every attribute counts except `use`, `priority`
+/// and the `XLink` ones.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Relationship {
+    role: String,
+    arcrole: String,
+    from: String,
+    /// The `order` attribute as a canonical decimal.
+    order: String,
+    to: String,
+    /// The remaining attributes; `usable` and `closed` only when they differ
+    /// from their schema default.
+    attributes: BTreeMap<(String, String), String>,
+}
+
+impl Relationship {
+    fn xbrldt_attribute(&self, name: &str) -> Option<&str> {
+        self.attributes
+            .get(&(XBRLDT_NS.to_string(), name.to_string()))
+            .map(String::as_str)
+    }
+
+    /// Whether the target may be reported as a dimension value.
+    fn is_usable(&self) -> bool {
+        self.xbrldt_attribute("usable").is_none()
+    }
+
+    /// The role that relationships leaving the target are looked up in.
+    fn next_role(&self) -> &str {
+        self.xbrldt_attribute("targetRole").unwrap_or(&self.role)
+    }
+}
+
+/// The dimensional relationships of one load.
 ///
-/// Relationships form a network per link role and their document order carries
-/// no meaning, so the domains are built only once every arc is known.
+/// Relationships form a network per link role, their document order carries no
+/// meaning, and any linkbase can prohibit an arc of another, so the taxonomy is
+/// built only once every arc is known.
 #[derive(Default)]
-pub struct DomainArcs {
-    /// Each domain with the role its member network starts in.
-    domains: BTreeSet<(String, String)>,
-    /// `(role, parent)` to the arcs leaving the parent in that role.
-    members: HashMap<(String, String), Vec<MemberArc>>,
+pub struct DefinitionArcs {
+    /// Each relationship with the highest `(priority, is prohibited)` among its
+    /// equivalent arcs. At equal priority the prohibiting arc wins.
+    arcs: BTreeMap<Relationship, (i64, bool)>,
 }
 
-struct MemberArc {
-    member: String,
-    order: i32,
-    /// Role the relationships below the member continue in.
-    next_role: String,
-}
+/// `(role, parent)` to the domain-member relationships leaving the parent.
+type MemberNetwork<'a> = HashMap<(&'a str, &'a str), Vec<&'a Relationship>>;
 
-impl DomainArcs {
-    /// Adds every domain, with the members reachable from it, to the taxonomy.
-    ///
-    /// A domain declared in several roles gets the members of all of them.
-    pub fn add_domains_to(&self, taxonomy: &mut DimensionTaxonomy) {
-        for (domain_qname, domain_role) in &self.domains {
+impl DefinitionArcs {
+    /// Adds every relationship that is not prohibited to the taxonomy.
+    pub fn add_to(&self, taxonomy: &mut DimensionTaxonomy) {
+        // Each domain with the roles its member network starts in, and whether
+        // a dimension may report the domain itself.
+        let mut domains: BTreeMap<&str, (BTreeSet<&str>, bool)> = BTreeMap::new();
+        let mut members = MemberNetwork::new();
+
+        for (arc, (_, prohibited)) in &self.arcs {
+            if *prohibited {
+                continue;
+            }
+            match arc.arcrole.as_str() {
+                ARCROLE_HYPERCUBE_DIMENSION => taxonomy
+                    .hypercubes
+                    .entry(arc.from.clone())
+                    .or_insert_with(|| Hypercube::new(&arc.from))
+                    .add_dimension(&arc.to, false),
+                ARCROLE_DIMENSION_DOMAIN => {
+                    taxonomy.link_dimension_domain(&arc.from, &arc.to);
+                    let (roles, usable) = domains.entry(&arc.to).or_default();
+                    roles.insert(arc.next_role());
+                    *usable |= arc.is_usable();
+                }
+                ARCROLE_DOMAIN_MEMBER => {
+                    members.entry((&arc.role, &arc.from)).or_default().push(arc);
+                }
+                ARCROLE_DIMENSION_DEFAULT => {
+                    taxonomy
+                        .dimension_defaults
+                        .insert(arc.from.clone(), arc.to.clone());
+                }
+                // `all` is a positive hypercube, which the primary item must be
+                // valid against; `notAll` an excluding one.
+                _ => taxonomy.associate_concept_hypercube(
+                    &arc.from,
+                    &arc.to,
+                    arc.arcrole == ARCROLE_ALL,
+                ),
+            }
+        }
+
+        for (qname, (roles, usable)) in domains {
             let domain = taxonomy
                 .domains
-                .entry(domain_qname.clone())
-                .or_insert_with(|| Domain::new(domain_qname));
-            let mut pending = vec![(domain_role, domain_qname)];
-            let mut visited = HashSet::new();
-            while let Some((role, parent)) = pending.pop() {
-                if !visited.insert((role, parent)) {
-                    continue;
-                }
-                let arcs = self.members.get(&(role.clone(), parent.clone()));
-                for arc in arcs.into_iter().flatten() {
-                    pending.push((&arc.next_role, &arc.member));
-                    // The first path to a member decides its parent, which
-                    // keeps the hierarchy free of cycles.
-                    if arc.member != *domain_qname && !domain.contains(&arc.member) {
-                        domain.add_member(DomainMember {
-                            qname: arc.member.clone(),
-                            parent: (parent != domain_qname).then(|| parent.clone()),
-                            order: arc.order,
-                            label: None,
-                        });
-                    }
-                }
+                .entry(qname.to_string())
+                .or_insert_with(|| Domain::new(qname));
+            if usable {
+                domain.add_member(DomainMember {
+                    qname: qname.to_string(),
+                    ..DomainMember::default()
+                });
             }
+            for role in roles {
+                add_reachable_members(domain, role, &members);
+            }
+        }
+    }
+}
+
+/// Adds the usable members reachable from the domain in the network that starts
+/// in `role`.
+///
+/// A member is left out when any arc of this network makes it unusable, while
+/// one that is usable in another network of the same domain stays.
+fn add_reachable_members(domain: &mut Domain, role: &str, members: &MemberNetwork<'_>) {
+    let head = domain.qname.clone();
+
+    let mut reached = Vec::new();
+    let mut pending = vec![(role, head.as_str())];
+    let mut visited = HashSet::new();
+    while let Some(source) = pending.pop() {
+        if visited.insert(source) {
+            for arc in members.get(&source).into_iter().flatten() {
+                pending.push((arc.next_role(), &arc.to));
+                reached.push(*arc);
+            }
+        }
+    }
+    let unusable: HashSet<&str> = reached
+        .iter()
+        .filter(|arc| !arc.is_usable())
+        .map(|arc| arc.to.as_str())
+        .collect();
+
+    // The second walk carries the nearest usable ancestor of each source. The
+    // first path to a member decides its parent, and a parent is always added
+    // before its children, which keeps the hierarchy free of cycles.
+    let mut pending = vec![(role, head.as_str(), None)];
+    visited.clear();
+    while let Some((role, source, parent)) = pending.pop() {
+        if !visited.insert((role, source)) {
+            continue;
+        }
+        for arc in members.get(&(role, source)).into_iter().flatten() {
+            let target = arc.to.as_str();
+            if target != head && !unusable.contains(target) && !domain.contains(target) {
+                domain.add_member(DomainMember {
+                    qname: target.to_string(),
+                    parent: parent.map(str::to_string),
+                    order: arc.order.parse().unwrap_or(0),
+                    label: None,
+                });
+            }
+            let below = if target != head && domain.contains(target) {
+                Some(target)
+            } else {
+                parent
+            };
+            pending.push((arc.next_role(), target, below));
         }
     }
 }
@@ -84,8 +195,7 @@ impl DomainArcs {
 /// linkbases.
 pub fn parse_definition_linkbase(
     content: &str,
-    taxonomy: &mut DimensionTaxonomy,
-    domain_arcs: &mut DomainArcs,
+    definition_arcs: &mut DefinitionArcs,
     element_index: &HashMap<String, String>,
 ) -> Result<(), TaxonomyLoaderError> {
     let doc = Document::parse(content)?;
@@ -95,7 +205,7 @@ pub fn parse_definition_linkbase(
 
     for node in doc.root_element().descendants() {
         if node.tag_name().name() == "definitionLink" {
-            parse_definition_link(node, &ns_map, taxonomy, domain_arcs, element_index);
+            parse_definition_link(node, &ns_map, definition_arcs, element_index);
         }
     }
     Ok(())
@@ -105,8 +215,7 @@ pub fn parse_definition_linkbase(
 fn parse_definition_link(
     link_node: Node<'_, '_>,
     ns_map: &HashMap<String, String>,
-    taxonomy: &mut DimensionTaxonomy,
-    domain_arcs: &mut DomainArcs,
+    definition_arcs: &mut DefinitionArcs,
     element_index: &HashMap<String, String>,
 ) {
     // Collect all locators (xlink:href -> canonical expanded-name mappings)
@@ -118,7 +227,7 @@ fn parse_definition_link(
     for node in link_node.children() {
         let tag_name = node.tag_name().name();
         if tag_name == "definitionArc" {
-            parse_definition_arc(node, role, &locators, taxonomy, domain_arcs);
+            parse_definition_arc(node, role, &locators, definition_arcs);
         }
     }
 }
@@ -196,8 +305,7 @@ fn parse_definition_arc(
     arc_node: Node<'_, '_>,
     role: &str,
     locators: &HashMap<String, String>,
-    taxonomy: &mut DimensionTaxonomy,
-    domain_arcs: &mut DomainArcs,
+    definition_arcs: &mut DefinitionArcs,
 ) {
     // Try to get arcrole with namespace first, then without
     let arcrole = arc_node
@@ -233,9 +341,6 @@ fn parse_definition_arc(
         })
         .unwrap_or("");
 
-    let order_str = arc_node.attribute("order").unwrap_or("0");
-    let order: i32 = order_str.parse().unwrap_or(0);
-
     let from_qname = locators.get(from_label).cloned().unwrap_or_default();
     let to_qname = locators.get(to_label).cloned().unwrap_or_default();
 
@@ -243,70 +348,56 @@ fn parse_definition_arc(
         return;
     }
 
-    // Relationships that continue from this arc do so in its target role.
-    let next_role = arc_node
-        .attribute((XBRLDT_NS, "targetRole"))
-        .unwrap_or(role)
-        .to_string();
-
-    match arcrole {
-        ARCROLE_HYPERCUBE_DIMENSION => {
-            // Link hypercube to dimension
-            link_hypercube_dimension(taxonomy, &from_qname, &to_qname);
-        }
-        ARCROLE_DIMENSION_DOMAIN => {
-            // Link dimension to domain
-            taxonomy.link_dimension_domain(from_qname.clone(), to_qname.clone());
-            domain_arcs.domains.insert((to_qname, next_role));
-        }
-        ARCROLE_DOMAIN_MEMBER => {
-            domain_arcs
-                .members
-                .entry((role.to_string(), from_qname))
-                .or_default()
-                .push(MemberArc {
-                    member: to_qname,
-                    order,
-                    next_role,
-                });
-        }
-        ARCROLE_ALL => {
-            // Positive hypercube: the primary item must be valid against it
-            link_concept_hypercube(taxonomy, &from_qname, &to_qname, true);
-        }
-        ARCROLE_NOT_ALL => {
-            // Excluding hypercube: the primary item must not be valid against it
-            link_concept_hypercube(taxonomy, &from_qname, &to_qname, false);
-        }
-        _ => {
-            // Unknown arcrole, ignore
-        }
+    if !matches!(
+        arcrole,
+        ARCROLE_HYPERCUBE_DIMENSION
+            | ARCROLE_DIMENSION_DOMAIN
+            | ARCROLE_DOMAIN_MEMBER
+            | ARCROLE_DIMENSION_DEFAULT
+            | ARCROLE_ALL
+            | ARCROLE_NOT_ALL
+    ) {
+        return;
     }
-}
 
-/// Links a hypercube to a dimension.
-fn link_hypercube_dimension(
-    taxonomy: &mut DimensionTaxonomy,
-    hypercube_qname: &str,
-    dimension_qname: &str,
-) {
-    // Get or create the hypercube
-    let hypercube = taxonomy
-        .hypercubes
-        .entry(hypercube_qname.to_string())
-        .or_insert_with(|| Hypercube::new(hypercube_qname));
+    let mut attributes = BTreeMap::new();
+    for attribute in arc_node.attributes() {
+        let namespace = attribute.namespace().unwrap_or("");
+        let value = match (namespace, attribute.name()) {
+            (XLINK_NS, _) | ("", "use" | "priority" | "order") => continue,
+            (XBRLDT_NS, name @ ("usable" | "closed")) => {
+                let value = matches!(attribute.value().trim(), "true" | "1");
+                if value == (name == "usable") {
+                    continue;
+                }
+                value.to_string()
+            }
+            _ => attribute.value().trim().to_string(),
+        };
+        attributes.insert((namespace.to_string(), attribute.name().to_string()), value);
+    }
 
-    hypercube.add_dimension(dimension_qname.to_string(), false);
-}
-
-/// Links a concept to a hypercube.
-fn link_concept_hypercube(
-    taxonomy: &mut DimensionTaxonomy,
-    concept_qname: &str,
-    hypercube_qname: &str,
-    is_all: bool,
-) {
-    taxonomy.associate_concept_hypercube(concept_qname, hypercube_qname, is_all);
+    let order = arc_node.attribute("order").unwrap_or("1").trim();
+    let relationship = Relationship {
+        role: role.to_string(),
+        arcrole: arcrole.to_string(),
+        from: from_qname,
+        order: order
+            .parse::<f64>()
+            .map_or_else(|_| order.to_string(), |order| order.to_string()),
+        to: to_qname,
+        attributes,
+    };
+    let priority = arc_node
+        .attribute("priority")
+        .and_then(|priority| priority.trim().parse().ok())
+        .unwrap_or(0);
+    let strength = (priority, arc_node.attribute("use") == Some("prohibited"));
+    definition_arcs
+        .arcs
+        .entry(relationship)
+        .and_modify(|strongest| *strongest = strength.max(*strongest))
+        .or_insert(strength);
 }
 
 /// Returns whether a `linkbaseRef` with this `xlink:role` can lead to
