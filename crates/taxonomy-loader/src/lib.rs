@@ -2,6 +2,12 @@
 //!
 //! Loads dimension taxonomies from XSD schema files and definition linkbases.
 //!
+//! Follows schema imports and includes, definition linkbases (referenced or
+//! embedded in a schema) and the schemas that definition locators point to; a
+//! missing one is an error. Label, presentation, calculation and reference
+//! linkbases, and `roleRef`/`arcroleRef` targets, are neither loaded nor
+//! checked.
+//!
 //! # Example
 //!
 //! ```
@@ -656,8 +662,22 @@ impl TaxonomyLoader {
         self.element_index.borrow_mut().clear();
         let mut taxonomy = DimensionTaxonomy::new();
 
-        // Load the entrypoint schema
-        self.load_schema_recursive(entrypoint, None, &mut taxonomy)?;
+        // Discover every schema first, so that arcs are read only once the
+        // element index covers everything a locator can name. The sources are
+        // (path, content) pairs, imported taxonomies before the entrypoint.
+        let mut definition_sources = Vec::new();
+        self.load_schema_recursive(entrypoint, None, &mut taxonomy, &mut definition_sources)?;
+        let element_index = self.element_index.borrow();
+        let mut domain_arcs = linkbase::DomainArcs::default();
+        for (_, content) in &definition_sources {
+            linkbase::parse_definition_linkbase(
+                content,
+                &mut taxonomy,
+                &mut domain_arcs,
+                &element_index,
+            )?;
+        }
+        domain_arcs.add_domains_to(&mut taxonomy);
 
         Ok(taxonomy)
     }
@@ -667,6 +687,7 @@ impl TaxonomyLoader {
         path: &str,
         namespace: Option<&str>,
         taxonomy: &mut DimensionTaxonomy,
+        definition_sources: &mut Vec<(String, String)>,
     ) -> Result<(), TaxonomyLoaderError> {
         let check_namespace = |actual: &str| {
             if let Some(expected) = namespace
@@ -694,36 +715,52 @@ impl TaxonomyLoader {
         let schema_index = schema::parse_schema(&content, taxonomy)?;
         self.element_index.borrow_mut().extend(schema_index);
 
-        // Load imports/includes before linkbases so the element index already
-        // contains imported declarations when linkbase locators are resolved.
         let import_refs = schema::extract_import_refs(&content, path)?;
         for import_ref in import_refs {
             self.load_schema_recursive(
                 &import_ref.path,
                 import_ref.namespace.as_deref(),
                 taxonomy,
+                definition_sources,
             )?;
         }
 
-        // Find and load linked linkbases
-        let linkbase_refs = linkbase::extract_linkbase_refs(&content, path)?;
-        for linkbase_ref in linkbase_refs {
-            self.load_linkbase(&linkbase_ref, taxonomy)?;
+        // Linkbases can be linked from the schema or embedded in it.
+        for linkbase_ref in linkbase::extract_linkbase_refs(&content, path)? {
+            if definition_sources
+                .iter()
+                .any(|(source, _)| *source == linkbase_ref)
+            {
+                continue;
+            }
+            let linkbase = self.fetch_content(&linkbase_ref)?;
+            self.add_definition_source(linkbase_ref, linkbase, taxonomy, definition_sources)?;
         }
+        self.add_definition_source(path.to_string(), content, taxonomy, definition_sources)?;
 
         self.loaded_schemas.borrow_mut().insert(path.to_string());
 
         Ok(())
     }
 
-    fn load_linkbase(
+    /// Records a document that holds definition links and loads the schemas its
+    /// locators point to.
+    fn add_definition_source(
         &self,
-        path: &str,
+        path: String,
+        content: String,
         taxonomy: &mut DimensionTaxonomy,
+        definition_sources: &mut Vec<(String, String)>,
     ) -> Result<(), TaxonomyLoaderError> {
-        let content = self.fetch_content(path)?;
-        let element_index = self.element_index.borrow();
-        linkbase::parse_definition_linkbase(&content, taxonomy, &element_index)?;
+        let Some(schema_refs) = linkbase::extract_locator_schema_refs(&content, &path)? else {
+            return Ok(());
+        };
+        // Recorded before following the locators: a target schema can refer
+        // back to this linkbase.
+        definition_sources.push((path, content));
+        for schema_ref in schema_refs {
+            self.load_schema_recursive(&schema_ref, None, taxonomy, definition_sources)?;
+        }
         Ok(())
     }
 

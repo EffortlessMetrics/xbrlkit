@@ -3,7 +3,8 @@
 # One unmodified SEC EDGAR submission is the whole pack: the complete
 # submission file (all <DOCUMENT> blocks, not the index-header HTML), the
 # company taxonomy/linkbases it contains, and the offline taxonomy cache that
-# lets `validate-filing` resolve the DTS without network access.
+# lets `validate-filing` read the schemas and definition linkbases it needs
+# without network access. corpus/README.md says which DTS documents are not read.
 #
 # The expected values below were checked independently of xbrlkit against the
 # SEC's own rendered financial statements (R1 cover, R3 income statement,
@@ -45,10 +46,10 @@ primary:
 
 taxonomy_cache:
   path: corpus/sec/aapl-10-k-2026/taxonomy-cache
-  files: 19
-  bytes: 5694232
+  files: 20
+  bytes: 5706187
   # SHA-256 over the sorted "<file> <sha256>\n" listing of the cache.
-  manifest_sha256: 3b0a2c9381957ab16b1dff1fbfdeb573d9ae02527c70f3f173037ed8eeed6f18
+  manifest_sha256: b861f9b5ae4f329006ed790838cbe30150b55581c2efcad6ee43d70d6d380984
 
 # Expected verdict for the unmodified submission under sec/efm-77/opco.
 expected:
@@ -58,8 +59,6 @@ expected:
   findings:
     - rule: XBRL.INLINE.UNTRANSFORMED_FORMAT
       severity: warning
-    - rule: XBRL.DIMENSION.UNVERIFIED
-      severity: info
     - rule: XBRL.DUPLICATE_FACT.CONSISTENT
       severity: info
 
