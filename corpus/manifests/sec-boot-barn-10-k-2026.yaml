@@ -22,9 +22,6 @@ expected:
   findings:
     - rule: XBRL.INLINE.UNTRANSFORMED_FORMAT
       severity: warning
-    - rule: XBRL.DIMENSION.UNVERIFIED
-      severity: info
-      message: "1 dimension(s) could not be verified because the resolved taxonomy does not define their domain: {http://xbrl.sec.gov/ecd/2025}IndividualAxis"
     - rule: XBRL.DUPLICATE_FACT.CONSISTENT
       severity: info
 # Cover facts also visible in the pinned 10-K.
@@ -39,5 +36,4 @@ facts:
     value: "2026-03-28"
 notes: >
   v77-era filing (DEI 2025). All 14 required facts present. Receipt is
-  warning/0: untransformed SEC name transforms + unverified dimensions +
-  consistent duplicates. Profile digest: be4493c6f0cf42ee3be7f3f7a55438cac20f8f686a063c5039a0f1ee281a227a.
+  warning/0: untransformed SEC name transforms + consistent duplicates. Profile digest: be4493c6f0cf42ee3be7f3f7a55438cac20f8f686a063c5039a0f1ee281a227a.
