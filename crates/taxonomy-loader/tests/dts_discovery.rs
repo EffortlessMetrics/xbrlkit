@@ -96,6 +96,33 @@ const AXIS_ARCS: &[(&str, &str, &str)] = &[
 ];
 
 #[test]
+fn exact_decimal_order_handles_signed_and_nearly_equal_positions() -> anyhow::Result<()> {
+    let taxonomy = load_links(&[(
+        "a",
+        &[
+            ("dimension-domain", "Axis", "Domain"),
+            (
+                r#"domain-member order="1.0000000000000001""#,
+                "Domain",
+                "Child",
+            ),
+            (r#"domain-member order="+01.000""#, "Domain", "Parent"),
+            (r#"domain-member order="-.2""#, "Domain", "OtherChild"),
+            (r#"domain-member order="-10.0""#, "Domain", "OtherDomain"),
+        ],
+    )])?;
+    let domain = taxonomy.domains.get("{urn:t}Domain").context("domain")?;
+    anyhow::ensure!(
+        domain.roots
+            == ["Domain", "OtherDomain", "OtherChild", "Parent", "Child"]
+                .map(|name| format!("{{urn:t}}{name}")),
+        "{:?}",
+        domain.roots
+    );
+    Ok(())
+}
+
+#[test]
 fn definition_linkbases_are_selected_by_role_not_by_filename() -> anyhow::Result<()> {
     let definitions = linkbase(&definition_link("a", "entry.xsd", AXIS_ARCS));
     for reference in [
@@ -595,6 +622,14 @@ fn prohibition_applies_to_equivalent_arcs_by_priority() -> anyhow::Result<()> {
         ),
         (r#"domain-member use="prohibited" priority="2""#, false),
         (r#"domain-member use="prohibited""#, true),
+        (
+            r#"domain-member use="prohibited" priority="2" order="+01.000""#,
+            false,
+        ),
+        (
+            r#"domain-member use="prohibited" priority="2" order="1.0000000000000001""#,
+            true,
+        ),
         // Another order makes another relationship.
         (
             r#"domain-member use="prohibited" priority="2" order="2""#,
@@ -698,6 +733,28 @@ fn an_arc_relates_every_locator_that_shares_its_labels() -> anyhow::Result<()> {
         anyhow::ensure!(!accepts(&taxonomy, axis, "OtherChild"), "{axis}");
     }
 
+    Ok(())
+}
+
+#[test]
+fn expanded_attribute_bytes_are_limited_across_arcs_before_cloning() -> anyhow::Result<()> {
+    // Repeated locators keep the fixture small even if the budget regresses.
+    let endpoints: Vec<_> = ["source", "target"]
+        .into_iter()
+        .flat_map(|label| std::iter::repeat_n((label, label.to_owned()), 200))
+        .collect();
+    let link = shared_label_link(
+        &format!(r#"domain-member" custom="{}"#, "x".repeat(4096)),
+        &endpoints,
+    );
+    let error = load_linkbase(&link.repeat(2))
+        .err()
+        .context("expanded bytes must be bounded")?;
+    anyhow::ensure!(
+        matches!(&error, TaxonomyLoaderError::InvalidLinkbaseRef(message)
+        if message.contains("expanded relationship bytes")),
+        "{error}"
+    );
     Ok(())
 }
 

@@ -36,8 +36,9 @@ pub(super) fn validate_typed_dimension_value(
 
     let value = value.trim();
     let is_valid = match value_type {
-        // XSD 1.0 accepts any text as anyURI.
-        "xs:string" | "xs:normalizedString" | "xs:token" | "xs:anyURI" => true,
+        // anyURI needs URI-reference checks after XLink escaping. Leave it
+        // on the unsupported path until both steps are implemented.
+        "xs:string" | "xs:normalizedString" | "xs:token" => true,
         "xs:decimal" => is_decimal(value),
         "xs:date" => is_date(value),
         "xs:dateTime" => is_datetime(value),
@@ -184,7 +185,11 @@ fn is_calendar_day(day: &str) -> bool {
     let (Some(year), Some(month), Some(day)) = (parts.next(), parts.next(), parts.next()) else {
         return false;
     };
-    if year.len() < 4 || !is_digits(year) || (year.len() > 4 && year.starts_with('0')) {
+    if year.len() < 4
+        || year == "0000"
+        || !is_digits(year)
+        || (year.len() > 4 && year.starts_with('0'))
+    {
         return false;
     }
     // Leap years repeat every 400 years, so the last four digits decide.

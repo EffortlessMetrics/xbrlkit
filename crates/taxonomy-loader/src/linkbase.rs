@@ -10,9 +10,12 @@
 //! `xbrldt:closed`, `xbrldt:contextElement` and the inheritance of hypercubes
 //! through `domain-member` arcs are not read.
 
+mod order;
+
 use crate::error::TaxonomyLoaderError;
 use crate::schema::SchemaIndex;
 use crate::xml_util::{self, Reference};
+use order::ArcOrder;
 use roxmltree::{Document, Node};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -38,6 +41,9 @@ pub const ARCROLE_NOT_ALL: &str = "http://xbrl.org/int/dim/arcrole/notAll";
 /// small hostile linkbase can stand for more relationships than fit in memory.
 /// The largest pinned filing has fewer than 2,000.
 const MAX_RELATIONSHIPS: usize = 1_000_000;
+/// Count the payload of expanded relationships separately from input XML.
+/// This is a work limit, including equivalent arcs, not an allocator limit.
+const MAX_RELATIONSHIP_BYTES: usize = 256 * 1024 * 1024;
 
 fn too_many_relationships() -> TaxonomyLoaderError {
     TaxonomyLoaderError::InvalidLinkbaseRef(format!(
@@ -53,8 +59,7 @@ struct Relationship {
     role: String,
     arcrole: String,
     from: String,
-    /// The `order` attribute as a canonical decimal.
-    order: String,
+    order: ArcOrder,
     to: String,
     /// The remaining attributes; `usable` and `closed` only when they differ
     /// from their schema default.
@@ -71,11 +76,6 @@ impl Relationship {
     /// Whether the target may be reported as a dimension value.
     fn is_usable(&self) -> bool {
         self.xbrldt_attribute("usable").is_none()
-    }
-
-    /// The `order` attribute as a number, 1 if it is invalid.
-    fn position(&self) -> f64 {
-        self.order.parse().unwrap_or(1.0)
     }
 
     /// The role that relationships leaving the target are looked up in.
@@ -96,6 +96,7 @@ pub struct DefinitionArcs {
     arcs: BTreeMap<Relationship, (i64, bool)>,
     /// The number of relationships read, equivalent ones included.
     read: usize,
+    expanded_bytes: usize,
 }
 
 /// `(role, parent)` to the domain-member relationships leaving the parent.
@@ -122,6 +123,38 @@ impl<'a> EffectiveDomain<'a> {
 }
 
 impl DefinitionArcs {
+    /// Charge the full locator product before cloning any relationship.
+    fn charge_expansion(
+        &mut self,
+        sources: &[String],
+        targets: &[String],
+        shared: usize,
+    ) -> Result<(), TaxonomyLoaderError> {
+        let pairs = sources.len().saturating_mul(targets.len());
+        self.read = self.read.saturating_add(pairs);
+        if self.read > MAX_RELATIONSHIPS {
+            return Err(too_many_relationships());
+        }
+
+        let bytes = |names: &[String]| {
+            names
+                .iter()
+                .map(String::len)
+                .fold(0usize, usize::saturating_add)
+        };
+        self.expanded_bytes = self
+            .expanded_bytes
+            .saturating_add(pairs.saturating_mul(shared))
+            .saturating_add(bytes(sources).saturating_mul(targets.len()))
+            .saturating_add(bytes(targets).saturating_mul(sources.len()));
+        if self.expanded_bytes > MAX_RELATIONSHIP_BYTES {
+            return Err(TaxonomyLoaderError::InvalidLinkbaseRef(format!(
+                "definition linkbases exceed {MAX_RELATIONSHIP_BYTES} expanded relationship bytes"
+            )));
+        }
+        Ok(())
+    }
+
     /// Adds every relationship that is not prohibited to the taxonomy.
     pub fn add_to(&self, taxonomy: &mut DimensionTaxonomy) -> Result<(), TaxonomyLoaderError> {
         // Each domain with its starting networks and the axis roles that use them.
@@ -170,7 +203,7 @@ impl DefinitionArcs {
 
         // The arcs are sorted by the text of `order`, where 10 precedes 2.
         for arcs in members.values_mut() {
-            arcs.sort_by(|a, b| a.position().total_cmp(&b.position()));
+            arcs.sort_by(|a, b| a.order.cmp_position(&b.order));
         }
 
         let mut followed = 0_usize;
@@ -287,7 +320,7 @@ fn add_reachable_members<'a>(
                 domain.add_member(DomainMember {
                     qname: target.to_string(),
                     parent: parent.map(str::to_string),
-                    order: arc.order.parse().unwrap_or(0),
+                    order: arc.order.text().parse().unwrap_or(0),
                     label: None,
                 });
             }
@@ -502,14 +535,6 @@ fn parse_definition_arc(
     else {
         return Ok(());
     };
-    // Checked before the relationships are built, which takes the memory.
-    definition_arcs.read = definition_arcs
-        .read
-        .saturating_add(sources.len().saturating_mul(targets.len()));
-    if definition_arcs.read > MAX_RELATIONSHIPS {
-        return Err(too_many_relationships());
-    }
-
     let mut attributes = BTreeMap::new();
     for attribute in arc_node.attributes() {
         let namespace = attribute.namespace().unwrap_or("");
@@ -528,10 +553,19 @@ fn parse_definition_arc(
     }
 
     let regular = |name: &str| xml_util::unqualified_attribute(arc_node, name).map(str::trim);
-    let order = regular("order").unwrap_or("1");
-    let order = order
-        .parse::<f64>()
-        .map_or_else(|_| order.to_string(), |order| order.to_string());
+    let order = ArcOrder::parse(regular("order").unwrap_or("1"));
+    let mut shared = size_of::<(Relationship, (i64, bool))>()
+        .saturating_add(role.len())
+        .saturating_add(arcrole.len())
+        .saturating_add(order.text().len());
+    for ((namespace, name), value) in &attributes {
+        shared = shared
+            .saturating_add(size_of::<(String, String, String)>())
+            .saturating_add(namespace.len())
+            .saturating_add(name.len())
+            .saturating_add(value.len());
+    }
+    definition_arcs.charge_expansion(sources, targets, shared)?;
     let priority = regular("priority")
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
@@ -605,6 +639,20 @@ mod tests {
     use anyhow::Context as _;
 
     use super::*;
+
+    #[test]
+    fn expanded_byte_limit_counts_both_endpoints_for_every_pair() -> anyhow::Result<()> {
+        let mut arcs = DefinitionArcs::default();
+        let sources = ["a".to_owned(), "bb".to_owned()];
+        let targets = ["1".to_owned(), "2".to_owned(), "3".to_owned()];
+        // 6 pairs, 3 copies of each source and 2 copies of each target.
+        let extra = 6 * 8 + 3 * 3 + 2 * 3;
+        arcs.expanded_bytes = MAX_RELATIONSHIP_BYTES - extra;
+        arcs.charge_expansion(&sources, &targets, 8)?;
+        anyhow::ensure!(arcs.expanded_bytes == MAX_RELATIONSHIP_BYTES);
+        anyhow::ensure!(arcs.charge_expansion(&sources, &targets, 8).is_err());
+        Ok(())
+    }
 
     /// Resolves an href in the linkbase `linkbase.xml` beside `schema.xsd`, which
     /// declares `ScenarioAxis` with this id.

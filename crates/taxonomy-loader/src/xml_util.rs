@@ -52,6 +52,7 @@ pub(crate) fn resolve_reference(path: &str, node: Node<'_, '_>, href: &str) -> R
         .ancestors()
         .filter_map(|n| n.attribute((XML_NS, "base")))
         .map(str::trim)
+        .map(|base| base.split_once('#').map_or(base, |(path, _)| path))
         .filter(|base| !base.is_empty())
         .collect();
     let mut document = path.to_string();
@@ -86,6 +87,14 @@ fn resolve_against(base: &str, location: &str) -> String {
     }
 }
 
+/// Return a drive root even when interpreting a Windows path on Unix.
+fn drive_root(path: &str) -> Option<&str> {
+    let root = path.get(..3)?;
+    (root.starts_with(|c: char| c.is_ascii_alphabetic())
+        && (root.ends_with(":\\") || root.ends_with(":/")))
+    .then_some(root)
+}
+
 /// Resolves a schema or linkbase reference against the base directory returned
 /// by [`base_dir_from_path`].
 ///
@@ -118,12 +127,17 @@ pub(crate) fn resolve_path(base_dir: &str, reference: &str) -> String {
     let decoded = percent_encoding::percent_decode_str(path)
         .decode_utf8()
         .unwrap_or_else(|_| path.into());
-    let joined = if base_dir.is_empty() {
+    let joined = if base_dir.is_empty() || drive_root(&decoded).is_some() {
         decoded.to_string()
+    } else if let Some(relative) = decoded.strip_prefix(['/', '\\']) {
+        // An absolute URI path replaces the local directory. A Windows
+        // reference without a drive letter stays on the base drive.
+        match drive_root(base_dir) {
+            Some(root) => format!("{root}{relative}"),
+            None => decoded.to_string(),
+        }
     } else if base_dir.ends_with(['/', '\\']) {
-        // Two separators after a root base would start a UNC path.
-        let relative = decoded.trim_start_matches(['/', '\\']);
-        format!("{base_dir}{relative}")
+        format!("{base_dir}{decoded}")
     } else {
         format!("{base_dir}/{decoded}")
     };
@@ -469,6 +483,15 @@ mod tests {
             ("https://h.com/a/", "file:///etc/x.xsd", "file:///etc/x.xsd"),
             // Local base.
             ("/t/a", "../b/./x.xsd", "/t/b/x.xsd"),
+            ("/filing", "/filing/types.xsd", "/filing/types.xsd"),
+            ("/filing/", "/other/types.xsd", "/other/types.xsd"),
+            (
+                r"C:\filing\sub",
+                "/filing/types.xsd",
+                r"C:\filing\types.xsd",
+            ),
+            (r"C:\filing", r"D:\other\types.xsd", r"D:\other\types.xsd"),
+            ("C:/filing/", "/types.xsd", "C:/types.xsd"),
             ("/t", "../../x.xsd", "/x.xsd"),
             ("t", "../../x.xsd", "../x.xsd"),
             ("", "../x.xsd", "../x.xsd"),
@@ -520,6 +543,29 @@ mod tests {
             );
         }
 
+        Ok(())
+    }
+
+    #[test]
+    fn xml_base_resolves_rooted_and_fragment_only_locations() -> anyhow::Result<()> {
+        for (document, base, expected) in [
+            ("/filing/main.xsd", "#keep", "/filing/types.xsd"),
+            ("/filing/main.xsd", "/filing/", "/filing/types.xsd"),
+            ("/filing/main.xsd", "dir/#keep", "/filing/dir/types.xsd"),
+            (
+                "https://a.test/filing/main.xsd",
+                "#keep",
+                "https://a.test/filing/types.xsd",
+            ),
+        ] {
+            let xml = format!(r#"<include xml:base="{base}"/>"#);
+            let doc = Document::parse(&xml)?;
+            let reference = resolve_reference(document, doc.root_element(), "types.xsd");
+            anyhow::ensure!(
+                reference.document == expected,
+                "{document} {base} -> {reference:?}"
+            );
+        }
         Ok(())
     }
 

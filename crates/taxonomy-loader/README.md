@@ -27,6 +27,12 @@ a different namespace or a reference to a different embedded linkbase ID
 can require a separate view of the same document. The loader fetches that
 document once and charges each parsed view against a 256 MiB total XML
 budget. Cached documents count too. Each HTTP response is limited to 10 MiB.
-Exceeding a limit fails the load instead of returning a partial taxonomy.
+
+A shared locator label can expand one arc into many relationships. The
+loader allows up to 1,000,000 dimensional relationships and charges up to
+256 MiB for their expanded data, including endpoints and arc attributes.
+Equivalent arcs also count. The budget measures the data expanded before
+deduplication. Process memory also includes XML trees and allocator overhead.
+Exceeding a limit fails the load without returning a partial taxonomy.
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

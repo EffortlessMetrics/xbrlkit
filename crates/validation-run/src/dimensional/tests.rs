@@ -501,9 +501,12 @@ fn typed_values_follow_the_lexical_rules_of_their_type() -> anyhow::Result<()> {
                 "2024-03-15Z",
                 "2024-03-15-05:00",
                 "12024-02-29",
+                "10000-02-29",
             ],
             &[
                 "2023-02-29",
+                "0000-01-01",
+                "-0000-01-01",
                 "2024-3-15",
                 "2024-03-15+15:00",
                 "2024-03-15T00:00:00",
@@ -516,16 +519,18 @@ fn typed_values_follow_the_lexical_rules_of_their_type() -> anyhow::Result<()> {
                 "2024-03-15T10:30:00",
                 "2024-03-15T10:30:00.5Z",
                 "2024-03-15T24:00:00-05:00",
+                "-10000-02-29T00:00:00Z",
             ],
             &[
                 "2024-03-15",
                 "2024-03-15T",
+                "0000-01-01T00:00:00",
+                "-0000-01-01T00:00:00Z",
                 "2024-03-15Tnoon",
                 "2024-03-15T25:00:00",
                 "2024-03-15T24:00:01",
             ],
         ),
-        ("xs:anyURI", &["urn:isbn:1", "report.htm", "mailto:a"], &[]),
         ("xs:token", &["anything"], &[]),
     ] {
         let taxonomy = create_test_typed_taxonomy(value_type);
@@ -592,17 +597,31 @@ fn test_is_descendant_member_follows_parent_links() {
 }
 
 #[test]
-fn test_validate_typed_uri_value_valid() {
+fn uri_values_are_explicitly_unverified() -> anyhow::Result<()> {
     let taxonomy = create_test_typed_taxonomy("xs:anyURI");
-
-    for uri in ["http://example.com", "https://test.org/path", "/local/path"] {
+    for uri in [
+        "https://example.com",
+        "/local/path",
+        "report.htm",
+        "urn:isbn:1",
+        "mailto:a",
+        "#a#b",
+    ] {
         let context = create_test_context_with_typed_dim("ctx-1", uri);
         let result = validate_context_dimensions(&context, &us_gaap("Revenue"), &taxonomy);
-        assert!(
-            result.findings.is_empty(),
-            "Expected no findings for valid URI '{uri}'"
+        let [finding] = result.findings.as_slice() else {
+            anyhow::bail!(
+                "expected one disclosure for {uri}, got {:?}",
+                result.findings
+            );
+        };
+        anyhow::ensure!(
+            finding.rule_id == "XBRL.DIMENSION.TYPED_VALUE_NOT_CHECKED"
+                && finding.severity == "info",
+            "{uri}: {finding:?}"
         );
     }
+    Ok(())
 }
 
 #[test]
