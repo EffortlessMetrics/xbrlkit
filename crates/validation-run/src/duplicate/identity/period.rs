@@ -91,12 +91,16 @@ fn time(text: &str, end: bool) -> Option<Time<'_>> {
         seconds += h * 3600 + m * 60 + s;
     }
     if !matches!(zone, "" | "Z") {
-        let (hh, mm) = zone.get(1..)?.split_once(':')?;
+        let (sign, offset) = match zone.as_bytes().first()? {
+            b'+' => (1, zone.get(1..)?),
+            b'-' => (-1, zone.get(1..)?),
+            _ => return None,
+        };
+        let (hh, mm) = offset.split_once(':')?;
         let (h, m) = (digits(hh, 2)?, digits(mm, 2)?);
         if h > 14 || m > 59 || (h == 14 && m != 0) {
             return None;
         }
-        let sign = if zone.starts_with('+') { 1 } else { -1 };
         seconds -= sign * (h * 3600 + m * 60);
     }
     Some(Time {
@@ -150,6 +154,8 @@ mod tests {
             "2023-01-00",
             "2024-12-31T24:00:00.1Z",
             "2024-01-01Zjunk",
+            "2025-12-31Z01:00",
+            "2025-12-31T00:00:00Z01:00",
             "2024-01-01T02:60:00",
             "2024-01-01T00:00:00+14:01",
             "2024-01-01T00:00:00.",

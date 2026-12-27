@@ -27,6 +27,13 @@ pub(super) struct Base {
     charged_bytes: Cell<usize>,
 }
 
+// Trim only XML whitespace. Keep internal spaces as part of the path.
+fn encoded_uri(value: &str) -> String {
+    value
+        .trim_matches([' ', '\t', '\n', '\r'])
+        .replace(' ', "%20")
+}
+
 impl Base {
     pub fn new(member: &str) -> Self {
         Self {
@@ -39,11 +46,11 @@ impl Base {
     }
 
     pub fn declare(&mut self, href: &str) {
-        self.ambiguous |= self.declared.replace(href.replace(' ', "%20")).is_some();
+        self.ambiguous |= self.declared.replace(encoded_uri(href)).is_some();
     }
 
     fn uri(&self, value: &str, codebase: Option<&str>) -> Result<String, &'static str> {
-        let encoded = value.replace(' ', "%20");
+        let encoded = encoded_uri(value);
         let reference = IriReferenceStr::new(&encoded).map_err(|_| "invalid URI reference")?;
         if reference.to_iri().is_ok() {
             return Ok(encoded);

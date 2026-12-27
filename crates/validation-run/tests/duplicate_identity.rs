@@ -290,3 +290,58 @@ fn distinct_missing_definitions_never_coalesce() {
     report.facts[1].context_ref = "c2".into();
     expect(&filing(&doc, &report, &[]), None);
 }
+
+#[test]
+fn unverified_qname_bindings_do_not_create_duplicate_conflicts() {
+    fn typed(uri: &str, value: &str) -> String {
+        context(&format!(
+            r#"<x:segment xmlns:p="{uri}"><d:typedMember dimension="t:Code"><t:Domain xmlns="{uri}">{value}</t:Domain></d:typedMember></x:segment>"#
+        ))
+    }
+    for text in ["p:Member", "Member"] {
+        let left = typed("urn:one", text);
+        let right = typed("urn:two", text);
+        let doc = document(&left, &right, USD, USD, VALUE);
+        let report = doc.to_report();
+        for kind in ["xs:QName", "xs:NOTATION", "{urn:test}Custom", "xs:string"] {
+            let mut taxonomy = DimensionTaxonomy::new();
+            let axis = "{urn:test}Code";
+            taxonomy.dimensions.insert(
+                axis.to_string(),
+                xbrlkit_taxonomy_types::Dimension::Typed {
+                    qname: axis.into(),
+                    value_type: kind.into(),
+                    required: false,
+                },
+            );
+            let result = validate_filing(&FilingRunInput::new(
+                &report,
+                &doc.contexts,
+                &doc.units,
+                &taxonomy,
+                &ProfilePack::default(),
+                &[&doc],
+            ));
+            expect(&result, (kind == "xs:string").then_some(false));
+        }
+        expect(&filing(&doc, &report, &[]), None);
+    }
+}
+
+#[test]
+fn malformed_timezone_is_not_equivalent_to_a_signed_offset() {
+    let first = context("").replace("2025-12-31", "2025-12-31Z01:00");
+    let second = context("").replace("2025-12-31", "2025-12-31-01:00");
+    let doc = document(&first, &second, USD, USD, VALUE);
+    expect(&filing(&doc, &doc.to_report(), &[]), None);
+}
+
+#[test]
+fn signed_and_utc_periods_still_compare_by_instant() {
+    let first = context("").replace("2025-12-31", "2025-12-31-01:00");
+    for same in ["2026-01-01T01:00:00Z", "2026-01-01T02:00:00+01:00"] {
+        let second = context("").replace("2025-12-31", same);
+        let doc = document(&first, &second, USD, USD, VALUE);
+        expect(&filing(&doc, &doc.to_report(), &[]), Some(false));
+    }
+}

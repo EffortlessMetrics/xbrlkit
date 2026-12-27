@@ -46,9 +46,13 @@ pub fn summarize_results(results: &[DimensionalValidationResult]) -> Dimensional
     };
 
     for result in results {
-        if !result.findings.is_empty() {
+        summary.total_findings += result.findings.len();
+        if result
+            .findings
+            .iter()
+            .any(|finding| finding.severity == "error")
+        {
             summary.contexts_with_errors += 1;
-            summary.total_findings += result.findings.len();
         }
         if !result.missing_dimensions.is_empty() {
             summary.contexts_with_missing_dims += 1;

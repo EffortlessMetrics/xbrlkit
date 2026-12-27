@@ -433,13 +433,13 @@ fn collect_schema_refs(document: &roxmltree::Document<'_>) -> Vec<String> {
         .collect()
 }
 
-fn strip_wrapper(xml: &str) -> (&str, bool) {
+pub(super) fn strip_wrapper(xml: &str) -> &str {
     let body = xml.trim_start_matches('\u{feff}').trim_start();
-    if let Some(rest) = body.strip_prefix("<XBRL>") {
-        (rest.trim_start(), true)
-    } else {
-        (body, false)
-    }
+    let Some(rest) = body.strip_prefix("<XBRL>") else {
+        return body;
+    };
+    let rest = rest.trim();
+    rest.strip_suffix("</XBRL>").unwrap_or(rest).trim_end()
 }
 
 /// Diagnostics and shared state for one member's fact extraction.
@@ -757,13 +757,7 @@ fn extract_fact<'a, 'input>(
 /// well-formed XML. Everything short of that becomes an explicit finding on
 /// the returned document.
 pub fn parse_inline_document(xml: &str, member: &str) -> Result<InlineDocument, InlineParseError> {
-    let (mut body, wrapped) = strip_wrapper(xml);
-    if wrapped {
-        body = body.trim_end();
-        if let Some(rest) = body.strip_suffix("</XBRL>") {
-            body = rest.trim_end();
-        }
-    }
+    let body = strip_wrapper(xml);
     if body.is_empty() {
         return Err(InlineParseError::Empty);
     }

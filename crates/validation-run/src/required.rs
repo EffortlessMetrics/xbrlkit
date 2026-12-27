@@ -196,10 +196,15 @@ fn sources<'a>(input: &'a FilingRunInput<'_>, names: &BTreeSet<String>) -> Sourc
                 f.context_ref.as_deref().unwrap_or_default(),
                 f.value.as_str(),
             );
-            if f.format.is_none() {
-                sources.insert(key, f);
-            } else {
-                sources.entry(key).or_insert(f);
+            // Keep an unformatted source first. Among formatted sources,
+            // prefer a changed value over the raw fallback of a failed transform.
+            let best = sources.entry(key).or_insert(f);
+            if f.format.is_none()
+                || (best.format.is_some()
+                    && best.raw.trim() == best.value
+                    && f.raw.trim() != f.value)
+            {
+                *best = f;
             }
         }
     }

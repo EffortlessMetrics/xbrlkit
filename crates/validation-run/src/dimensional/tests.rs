@@ -820,3 +820,17 @@ fn expanded_name_identity_flows_from_taxonomy_to_instance_context() {
         Vec::new()
     );
 }
+
+#[test]
+fn information_alone_is_not_an_error_in_the_dimension_summary() {
+    let tax = create_test_typed_taxonomy("xs:anyURI");
+    let context = create_test_context_with_typed_dim("info", "item");
+    let mut result = validate_context_dimensions(&context, &us_gaap("Revenue"), &tax);
+    let info = summarize_results(std::slice::from_ref(&result));
+    assert_eq!((info.contexts_with_errors, info.total_findings), (0, 1));
+    result
+        .findings
+        .push(ValidationFinding::new("example", "error", "missing"));
+    let both = summarize_results(&[result]);
+    assert_eq!((both.contexts_with_errors, both.total_findings), (1, 2));
+}

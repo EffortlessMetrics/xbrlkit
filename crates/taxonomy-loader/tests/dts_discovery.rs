@@ -1154,3 +1154,29 @@ fn a_hypercube_declared_after_its_linkbase_keeps_its_dimensions() -> anyhow::Res
 
     Ok(())
 }
+
+#[test]
+fn integer_priorities_order_beyond_machine_width() -> anyhow::Result<()> {
+    for (positive, negative, kept) in [
+        ("9223372036854775808", "1", true),
+        ("2", "9223372036854775808", false),
+        ("-9223372036854775809", "-2", false),
+        ("-000", "+00", false),
+        ("+0009223372036854775809", "9223372036854775808", true),
+        ("1.9", "1", false),
+    ] {
+        let allow = format!(r#"domain-member priority="{positive}""#);
+        let prohibit = format!(r#"domain-member priority="{negative}" use="prohibited""#);
+        for [a, b] in [[&allow, &prohibit], [&prohibit, &allow]] {
+            let taxonomy = load_links(&[
+                ("r", &[("dimension-domain", "Axis", "Root")]),
+                ("r", &[(a, "Root", "Child"), (b, "Root", "Child")]),
+            ])?;
+            anyhow::ensure!(
+                accepts(&taxonomy, "Axis", "Child") == kept,
+                "{positive} vs {negative}"
+            );
+        }
+    }
+    Ok(())
+}

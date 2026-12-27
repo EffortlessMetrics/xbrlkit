@@ -362,3 +362,70 @@ fn existing_continuation_limit_returns_no_truncated_fact() {
         }
     }
 }
+
+#[test]
+fn wrapped_base_agrees_across_scanner_and_document() {
+    let body = fact("escape='true'", r#"<a href="../item">item</a>"#);
+    let src = format!("\u{feff} <XBRL>\n{}\n</XBRL>\n", doc(&body));
+    let expected = r#"<a href="https://reports.example/a/item">item</a>"#;
+    assert_eq!(
+        parse_inline_document(&src, "local.htm").unwrap().facts[0].value,
+        expected
+    );
+    assert_eq!(scan_inline_fragments(&src)[0].value, expected);
+    for member in ["local.htm", "https://different.example/title.htm"] {
+        let result = assemble(&[(member, &src)]);
+        assert!(result.findings.is_empty(), "{:?}", result.findings);
+        assert_eq!(result.facts[0].value, expected);
+    }
+}
+
+#[test]
+fn surrounding_xml_space_is_trimmed_on_uri_and_declared_base() {
+    let text = fact(
+        "escape='1'",
+        r#"<a href=" https://one.example/p q ">A</a><a href=" ../m n ">B</a>"#,
+    );
+    let input = doc(&text).replace(
+        "https://reports.example/a/b/doc.htm",
+        "  https://reports.example/a/b/doc.htm  ",
+    );
+    let expected = r#"<a href="https://one.example/p%20q">A</a><a href="https://reports.example/a/m%20n">B</a>"#;
+    assert_eq!(
+        parse_inline_document(&input, "local.htm").unwrap().facts[0].value,
+        expected
+    );
+    assert_eq!(assemble(&[("local.htm", &input)]).facts[0].value, expected);
+    assert_eq!(scan_inline_fragments(&input)[0].value, expected);
+}
+
+fn invalid_escaped_capture(body: &str) {
+    let input = doc(&(fact("escape='1'", body) + &fact("escape='1'", "intact")));
+    let result = assemble(&[("member.htm", &input)]);
+    assert_eq!(result.facts[0].value, "");
+    assert_eq!(result.facts[1].value, "intact");
+    assert_eq!(
+        result
+            .findings
+            .iter()
+            .filter(|v| v.rule_id == "XBRL.INLINE.ESCAPE" && v.severity == "error")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn missing_exclude_end_rejects_partial_text() {
+    invalid_escaped_capture("a<i:exclude>b");
+    both(
+        &fact("escape='1'", "a<i:exclude>hidden</i:exclude>b"),
+        &["ab"],
+    );
+}
+
+#[test]
+fn unmatched_end_includes_nonvoid_markup_only() {
+    invalid_escaped_capture("a</em>b");
+    invalid_escaped_capture("a</t:br>b");
+    both(&fact("escape='1'", "a<br></br>b"), &["a<br/>b"]);
+}

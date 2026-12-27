@@ -15,7 +15,7 @@ mod order;
 use crate::error::TaxonomyLoaderError;
 use crate::schema::SchemaIndex;
 use crate::xml_util::{self, Reference};
-use order::ArcOrder;
+use order::{ArcOrder, Priority};
 use roxmltree::{Document, Node};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -41,7 +41,7 @@ pub const ARCROLE_NOT_ALL: &str = "http://xbrl.org/int/dim/arcrole/notAll";
 /// small hostile linkbase can stand for more relationships than fit in memory.
 /// The largest pinned filing has fewer than 2,000.
 const MAX_RELATIONSHIPS: usize = 1_000_000;
-/// Count the payload of expanded relationships separately from input XML.
+/// Count expanded relationships and materialized members separately from input XML.
 /// This is a work limit, including equivalent arcs, not an allocator limit.
 const MAX_RELATIONSHIP_BYTES: usize = 256 * 1024 * 1024;
 
@@ -93,7 +93,7 @@ impl Relationship {
 pub struct DefinitionArcs {
     /// Each relationship with the highest `(priority, is prohibited)` among its
     /// equivalent arcs. At equal priority the prohibiting arc wins.
-    arcs: BTreeMap<Relationship, (i64, bool)>,
+    arcs: BTreeMap<Relationship, (Priority, bool)>,
     /// The number of relationships read, equivalent ones included.
     read: usize,
     expanded_bytes: usize,
@@ -122,6 +122,30 @@ impl<'a> EffectiveDomain<'a> {
     }
 }
 
+fn charge_bytes(used: &mut usize, bytes: usize) -> Result<(), TaxonomyLoaderError> {
+    *used = used.saturating_add(bytes);
+    if *used > MAX_RELATIONSHIP_BYTES {
+        return Err(TaxonomyLoaderError::InvalidLinkbaseRef(format!(
+            "definition linkbases exceed {MAX_RELATIONSHIP_BYTES} expanded relationship bytes"
+        )));
+    }
+    Ok(())
+}
+
+// Domain::add_member stores the name in the map key, record and (for
+// roots) root list. A non-root record owns its parent's name instead.
+fn charge_member(
+    used: &mut usize,
+    name: &str,
+    parent: Option<&str>,
+) -> Result<(), TaxonomyLoaderError> {
+    let extra = parent.unwrap_or(name);
+    let bytes = size_of::<(String, DomainMember, String)>()
+        .saturating_add(name.len().saturating_mul(2))
+        .saturating_add(extra.len());
+    charge_bytes(used, bytes)
+}
+
 impl DefinitionArcs {
     /// Charge the full locator product before cloning any relationship.
     fn charge_expansion(
@@ -142,17 +166,11 @@ impl DefinitionArcs {
                 .map(String::len)
                 .fold(0usize, usize::saturating_add)
         };
-        self.expanded_bytes = self
-            .expanded_bytes
-            .saturating_add(pairs.saturating_mul(shared))
+        let amount = pairs
+            .saturating_mul(shared)
             .saturating_add(bytes(sources).saturating_mul(targets.len()))
             .saturating_add(bytes(targets).saturating_mul(sources.len()));
-        if self.expanded_bytes > MAX_RELATIONSHIP_BYTES {
-            return Err(TaxonomyLoaderError::InvalidLinkbaseRef(format!(
-                "definition linkbases exceed {MAX_RELATIONSHIP_BYTES} expanded relationship bytes"
-            )));
-        }
-        Ok(())
+        charge_bytes(&mut self.expanded_bytes, amount)
     }
 
     /// Adds every relationship that is not prohibited to the taxonomy.
@@ -207,6 +225,8 @@ impl DefinitionArcs {
         }
 
         let mut followed = 0_usize;
+        // All domains and per-dimension overrides share the same DTS budget.
+        let mut bytes = self.expanded_bytes;
         for (qname, roles) in domains {
             let domain = taxonomy
                 .domains
@@ -217,13 +237,15 @@ impl DefinitionArcs {
                     .get(axis)
                     .is_some_and(|set| set.included.contains(qname))
             }) {
+                charge_member(&mut bytes, qname, None)?;
                 domain.add_member(DomainMember {
                     qname: qname.to_string(),
                     ..DomainMember::default()
                 });
             }
             for (role, dimensions) in roles {
-                let reached = add_reachable_members(domain, role, &members, &mut followed)?;
+                let reached =
+                    add_reachable_members(domain, role, &members, &mut followed, &mut bytes)?;
                 // Counted like the relationships: dimensions that share a
                 // domain multiply its members.
                 let size = reached
@@ -251,23 +273,35 @@ impl DefinitionArcs {
                 .extend(set.included.difference(&set.excluded).copied());
         }
 
-        // A domain holds the members of every dimension that uses it. Where
-        // that is more than the dimension itself reaches, keep the difference.
-        for (dimension, members) in reportable {
-            let is_shared = taxonomy
-                .domains_for_dimension(dimension)
-                .filter_map(|name| taxonomy.domains.get(name))
-                .flat_map(|domain| domain.members.keys())
-                .any(|member| !members.contains(member.as_str()));
-            if is_shared {
-                taxonomy.dimension_members.insert(
-                    dimension.to_string(),
-                    members.into_iter().map(str::to_string).collect(),
-                );
-            }
-        }
-        Ok(())
+        store_membership_overrides(taxonomy, reportable, &mut bytes)
     }
+}
+
+fn store_membership_overrides(
+    taxonomy: &mut DimensionTaxonomy,
+    reportable: BTreeMap<&str, BTreeSet<&str>>,
+    bytes: &mut usize,
+) -> Result<(), TaxonomyLoaderError> {
+    // A domain holds the members of every dimension that uses it. Where
+    // that is more than the dimension itself reaches, keep the difference.
+    for (dimension, members) in reportable {
+        let is_shared = taxonomy
+            .domains_for_dimension(dimension)
+            .filter_map(|name| taxonomy.domains.get(name))
+            .flat_map(|domain| domain.members.keys())
+            .any(|member| !members.contains(member.as_str()));
+        if is_shared {
+            charge_bytes(bytes, dimension.len())?;
+            for name in &members {
+                charge_bytes(bytes, size_of::<String>().saturating_add(name.len()))?;
+            }
+            taxonomy.dimension_members.insert(
+                dimension.to_string(),
+                members.into_iter().map(str::to_string).collect(),
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Add usable descendants to the shared domain tree. Return both sets
@@ -277,6 +311,7 @@ fn add_reachable_members<'a>(
     role: &str,
     members: &MemberNetwork<'a>,
     followed: &mut usize,
+    bytes: &mut usize,
 ) -> Result<EffectiveDomain<'a>, TaxonomyLoaderError> {
     let head = domain.qname.clone();
 
@@ -317,6 +352,7 @@ fn add_reachable_members<'a>(
         for arc in members.get(&(role, source)).into_iter().flatten() {
             let target = arc.to.as_str();
             if target != head && !unusable.contains(target) && !domain.contains(target) {
+                charge_member(bytes, target, parent)?;
                 domain.add_member(DomainMember {
                     qname: target.to_string(),
                     parent: parent.map(str::to_string),
@@ -554,7 +590,9 @@ fn parse_definition_arc(
 
     let regular = |name: &str| xml_util::unqualified_attribute(arc_node, name).map(str::trim);
     let order = ArcOrder::parse(regular("order").unwrap_or("1"));
-    let mut shared = size_of::<(Relationship, (i64, bool))>()
+    let priority = Priority::parse(regular("priority").unwrap_or("0"));
+    let mut shared = size_of::<(Relationship, (Priority, bool))>()
+        .saturating_add(priority.bytes())
         .saturating_add(role.len())
         .saturating_add(arcrole.len())
         .saturating_add(order.text().len());
@@ -566,9 +604,6 @@ fn parse_definition_arc(
             .saturating_add(value.len());
     }
     definition_arcs.charge_expansion(sources, targets, shared)?;
-    let priority = regular("priority")
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(0);
     let strength = (priority, regular("use") == Some("prohibited"));
     for from in sources {
         for to in targets {
@@ -582,8 +617,12 @@ fn parse_definition_arc(
                     to: to.clone(),
                     attributes: attributes.clone(),
                 })
-                .and_modify(|strongest| *strongest = strength.max(*strongest))
-                .or_insert(strength);
+                .and_modify(|strongest| {
+                    if strength > *strongest {
+                        strongest.clone_from(&strength);
+                    }
+                })
+                .or_insert_with(|| strength.clone());
         }
     }
     Ok(())
@@ -651,6 +690,68 @@ mod tests {
         arcs.charge_expansion(&sources, &targets, 8)?;
         anyhow::ensure!(arcs.expanded_bytes == MAX_RELATIONSHIP_BYTES);
         anyhow::ensure!(arcs.charge_expansion(&sources, &targets, 8).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn materializing_shared_descendants_uses_the_byte_budget() -> anyhow::Result<()> {
+        let mut arcs = DefinitionArcs::default();
+        for (kind, from, to) in [
+            (ARCROLE_DIMENSION_DOMAIN, "Axis", "First"),
+            (ARCROLE_DIMENSION_DOMAIN, "Axis", "Second"),
+            (ARCROLE_DOMAIN_MEMBER, "First", "Shared"),
+            (ARCROLE_DOMAIN_MEMBER, "Second", "Shared"),
+            (ARCROLE_DOMAIN_MEMBER, "Shared", "Leaf"),
+        ] {
+            arcs.arcs
+                .entry(Relationship {
+                    role: "r".into(),
+                    arcrole: kind.into(),
+                    from: from.into(),
+                    to: to.into(),
+                    order: ArcOrder::parse("1"),
+                    attributes: BTreeMap::new(),
+                })
+                .or_default();
+        }
+        let mut tax = DimensionTaxonomy::new();
+        arcs.add_to(&mut tax)?;
+        anyhow::ensure!(tax.domains.len() == 2 && tax.domains.values().all(|d| d.contains("Leaf")));
+        // Two roots, two copies of Shared, two copies of Leaf.
+        // Leaf stores its own name twice and the parent name once.
+        let payload =
+            6 * size_of::<(String, DomainMember, String)>() + 3 * (5 + 6 + 2 * 6) + 2 * (2 * 4 + 6);
+        arcs.expanded_bytes = MAX_RELATIONSHIP_BYTES - payload;
+        arcs.add_to(&mut DimensionTaxonomy::new())?;
+        arcs.expanded_bytes += 1;
+        let over = arcs.add_to(&mut DimensionTaxonomy::new());
+        anyhow::ensure!(
+            matches!(over, Err(TaxonomyLoaderError::InvalidLinkbaseRef(message)) if message.contains("bytes"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn shared_axis_overrides_consume_the_same_budget() -> anyhow::Result<()> {
+        let mut tax = DimensionTaxonomy::new();
+        tax.link_dimension_domain("Axis", "Root");
+        let mut domain = Domain::new("Root");
+        for name in ["Shared", "Other"] {
+            domain.add_member(DomainMember {
+                qname: name.into(),
+                ..DomainMember::default()
+            });
+        }
+        tax.domains.insert("Root".into(), domain);
+        let allowed = BTreeMap::from([("Axis", BTreeSet::from(["Shared"]))]);
+        let payload = "Axis".len() + size_of::<String>() + "Shared".len();
+        let mut bytes = MAX_RELATIONSHIP_BYTES - payload + 1;
+        let over = store_membership_overrides(&mut tax, allowed.clone(), &mut bytes);
+        anyhow::ensure!(over.is_err() && tax.dimension_members.is_empty());
+        bytes = MAX_RELATIONSHIP_BYTES - payload;
+        store_membership_overrides(&mut tax, allowed, &mut bytes)?;
+        anyhow::ensure!(bytes == MAX_RELATIONSHIP_BYTES);
+        anyhow::ensure!(tax.dimension_members["Axis"].contains("Shared"));
         Ok(())
     }
 

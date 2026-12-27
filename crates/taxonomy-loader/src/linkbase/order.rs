@@ -64,6 +64,43 @@ impl ArcOrder {
     }
 }
 
+/// Canonical integer priority. Arc order also accepts fractions, while
+/// priorities retain their previous zero fallback for malformed input.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Priority(ArcOrder);
+
+impl Default for Priority {
+    fn default() -> Self {
+        Self(ArcOrder::Decimal("0".into()))
+    }
+}
+
+impl Priority {
+    pub(super) fn parse(text: &str) -> Self {
+        let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return Self::default();
+        }
+        Self(ArcOrder::parse(text))
+    }
+
+    pub(super) fn bytes(&self) -> usize {
+        self.0.text().len()
+    }
+}
+
+impl Ord for Priority {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.cmp_position(&other.0)
+    }
+}
+
+impl PartialOrd for Priority {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -7,6 +7,7 @@ use crate::FilingRunInput;
 use std::collections::{BTreeMap, BTreeSet};
 use xbrlkit_contexts::{Context, DimensionalContainer};
 use xbrlkit_inline::Unit;
+use xbrlkit_taxonomy_types::{Dimension, DimensionTaxonomy};
 
 #[derive(Default)]
 pub(super) struct References<'a> {
@@ -56,7 +57,7 @@ impl<'a> References<'a> {
                     .contexts
                     .iter()
                     .filter(|c| !bad_contexts.contains(c.id.as_str()))
-                    .filter_map(|c| Some((c.id.as_str(), context_key(c)?))),
+                    .filter_map(|c| Some((c.id.as_str(), context_key(c, input.taxonomy)?))),
             ),
             units: representatives(
                 input
@@ -104,7 +105,32 @@ enum Member<'a> {
 
 type Dimensions<'a> = BTreeMap<&'a str, Member<'a>>;
 
-fn dimensions(container: Option<&DimensionalContainer>) -> Option<Dimensions<'_>> {
+// Flattening loses the namespace bindings on typed text. A QName may
+// even use the default namespace. For unknown types, only compare text
+// that cannot spell a QName, such as the numeric code "007".
+fn unresolved_typed_name(axis: &str, text: &str, taxonomy: &DimensionTaxonomy) -> bool {
+    if let Some(Dimension::Typed { value_type, .. }) = taxonomy.dimensions.get(axis) {
+        match value_type.as_str() {
+            "xs:QName" | "xs:NOTATION" => return true,
+            "xs:string"
+            | "xs:normalizedString"
+            | "xs:token"
+            | "xs:anyURI"
+            | "xs:dateTime"
+            | "xs:time"
+            | "xs:date"
+            | "xs:boolean" => return false,
+            _ => {}
+        }
+    }
+    text.trim_start()
+        .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_' || !c.is_ascii())
+}
+
+fn dimensions<'a>(
+    container: Option<&'a DimensionalContainer>,
+    taxonomy: &DimensionTaxonomy,
+) -> Option<Dimensions<'a>> {
     let mut result = BTreeMap::new();
     if let Some(container) = container {
         if container.raw_xml.is_some() || container.dimensions.is_empty() {
@@ -112,7 +138,11 @@ fn dimensions(container: Option<&DimensionalContainer>) -> Option<Dimensions<'_>
         }
         for dim in &container.dimensions {
             let value = if dim.is_typed {
-                Member::Typed(dim.typed_value.as_deref()?)
+                let text = dim.typed_value.as_deref()?;
+                if unresolved_typed_name(&dim.dimension, text, taxonomy) {
+                    return None;
+                }
+                Member::Typed(text)
             } else if resolved(&dim.member) {
                 Member::Explicit(&dim.member)
             } else {
@@ -135,7 +165,7 @@ struct ContextKey<'a> {
     scenario: Dimensions<'a>,
 }
 
-fn context_key(context: &Context) -> Option<ContextKey<'_>> {
+fn context_key<'a>(context: &'a Context, taxonomy: &DimensionTaxonomy) -> Option<ContextKey<'a>> {
     // xbrli:identifier extends xs:token and its scheme is an xs:anyURI.
     let collapse = |s: &str| s.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
     let scheme = collapse(&context.entity.scheme);
@@ -147,7 +177,7 @@ fn context_key(context: &Context) -> Option<ContextKey<'_>> {
         scheme,
         identifier,
         period: period::key(&context.period)?,
-        segment: dimensions(context.entity_segment.as_ref())?,
-        scenario: dimensions(context.scenario.as_ref())?,
+        segment: dimensions(context.entity_segment.as_ref(), taxonomy)?,
+        scenario: dimensions(context.scenario.as_ref(), taxonomy)?,
     })
 }

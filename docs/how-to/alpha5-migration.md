@@ -21,17 +21,21 @@ cargo +1.100.1 install xbrlkit-cli --locked --version '=0.1.0-alpha.4' --root "$
 Before publication, install the candidate from the repository root.
 
 ```sh
-cargo +1.100.1 install --locked --path crates/xbrlkit-cli --root "$HOME/.xbrlkit/0.2.0-alpha.5"
+cargo +1.100.1 install --locked --path crates/xbrlkit-cli --root "$HOME/.xbrlkit/0.2.0-alpha.5-source"
+"$HOME/.xbrlkit/0.2.0-alpha.5-source/bin/xbrlkit-cli" --version
 ```
 
-Once all eleven packages are available in your registry, the registry
-install for that same version is as follows.
+Once all eleven packages are available in your registry, install in a
+fresh, empty directory separate from the source build. Both builds print
+the same version. Confirm the package source in Cargo’s installation
+record before relying on the registry result.
 
 ```sh
 cargo +1.100.1 install xbrlkit-cli --locked --version '=0.2.0-alpha.5' --root "$HOME/.xbrlkit/0.2.0-alpha.5"
 ```
 
-Verify the new executable, then run a pinned filing from the repository root.
+Verify the registry executable, then run a pinned filing from the repository
+root. For a source build, use the directory ending in `-source` for both commands.
 
 ```sh
 "$HOME/.xbrlkit/0.2.0-alpha.5/bin/xbrlkit-cli" --version

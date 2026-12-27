@@ -556,3 +556,98 @@ fn the_raw_fallback_of_a_rejected_date_does_not_establish_the_reporting_period()
     assert_eq!(findings[0].rule_id, "SEC.REQUIRED_FACTS.VALUE_UNVERIFIED");
     assert_eq!(findings[0].severity, "warning");
 }
+
+#[test]
+fn usable_formatted_date_evidence_is_independent_of_source_order() {
+    let fallback = END.replace("March 28, 2026", "2026-03-28");
+    for dates in [
+        END.to_string(),
+        format!("{fallback}{END}"),
+        format!("{END}{fallback}"),
+    ] {
+        let mut member = parse(DOC, CIK, &dates);
+        let dates_seen = member
+            .facts
+            .iter()
+            .filter(|f| f.concept.ends_with("}DocumentPeriodEndDate"))
+            .collect::<Vec<_>>();
+        assert_eq!(dates_seen.len(), if dates == END { 1 } else { 2 });
+        assert!(
+            dates_seen
+                .iter()
+                .all(|f| f.value == "2026-03-28" && f.context_ref.as_deref() == Some("doc"))
+        );
+        for id in ["doc", "cik"] {
+            set_period(&mut member, id, "2024-03-31", "2025-03-29");
+        }
+        let result = run(&member, &profile(), Some(&header()));
+        let findings = sec(&result);
+        assert_eq!(
+            findings
+                .iter()
+                .filter(|f| f.rule_id == "SEC.DEI.REQUIRED_CONTEXT" && f.severity == "error")
+                .count(),
+            2,
+            "{findings:?}"
+        );
+        assert!(
+            !findings
+                .iter()
+                .any(|f| f.rule_id == "SEC.REQUIRED_FACTS.VALUE_UNVERIFIED")
+        );
+        let warned =
+            result.report.findings.iter().any(|f| {
+                f.rule_id == "XBRL.INLINE.UNTRANSFORMED_FORMAT" && f.severity == "warning"
+            });
+        assert_eq!(warned, dates != END);
+        assert_eq!(result.receipt.result, RunResult::Error);
+    }
+}
+
+#[test]
+fn a_valid_date_in_a_different_context_cannot_verify_the_raw_fallback() {
+    let raw = END.replace("March 28, 2026", "2026-03-28");
+    let other = END.replace(r#"contextRef="doc""#, r#"contextRef="segment""#);
+    for dates in [
+        raw.clone(),
+        format!("{raw}{other}"),
+        format!("{other}{raw}"),
+    ] {
+        let mut member = parse(DOC, CIK, &dates);
+        for id in ["doc", "cik"] {
+            set_period(&mut member, id, "2024-03-31", "2025-03-29");
+        }
+        assert_eq!(
+            member
+                .facts
+                .iter()
+                .filter(|f| f.context_ref.as_deref() == Some("segment"))
+                .count(),
+            usize::from(dates != raw)
+        );
+        let mut report = member.to_report();
+        // The caller supplies only the raw date occurrence in the report.
+        // A differently keyed occurrence is present in the parsed evidence.
+        report.facts.retain(|f| f.context_ref != "segment");
+        let result = validate_filing(
+            &FilingRunInput::new(
+                &report,
+                &member.contexts,
+                &member.units,
+                &DimensionTaxonomy::new(),
+                &profile(),
+                &[&member],
+            )
+            .with_header(&header()),
+        );
+        let findings = sec(&result);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0].rule_id, "SEC.REQUIRED_FACTS.VALUE_UNVERIFIED");
+        assert_eq!(result.receipt.result, RunResult::Warning);
+        let warned =
+            result.report.findings.iter().any(|f| {
+                f.rule_id == "XBRL.INLINE.UNTRANSFORMED_FORMAT" && f.severity == "warning"
+            });
+        assert!(warned);
+    }
+}

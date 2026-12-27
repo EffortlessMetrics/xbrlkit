@@ -108,6 +108,18 @@ Eleven of 112 additional escaping controls still differed. The SEC transform
 namespace uses HTTP. Support for its HTTPS spelling is a Rust extension.
 An exit status of 0 does not imply SEC acceptance.
 
+Escaped XHTML with relative links needs an absolute HTML base or an
+explicit HTTP(S) member address. A local path or submission member name
+alone supplies neither. The CLI reports `XBRL.INLINE.ESCAPE` and clears
+the affected value when it cannot resolve the link. Keep the original
+submission for inspection. Never interpret a failed extraction as an
+assertion that the filer provided empty text.
+
+For duplicate checks, unresolved typed QName values stay separate by
+context ID because the flattened context lacks their namespace bindings.
+This can miss equivalent declarations. Exact string values remain
+comparable when the taxonomy declares a string domain.
+
 For remaining release work, see the [alpha.5 plan](../plans/alpha5-readiness.md).
 For current scenario selection, use the [compiled grid](../tests/goldens/feature.grid.v1.json)
 and [alpha gate](../xtask/src/alpha_check.rs). The gate dispatches

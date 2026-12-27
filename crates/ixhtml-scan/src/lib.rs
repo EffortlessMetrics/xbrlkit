@@ -230,6 +230,13 @@ impl<'a> Scanner<'a> {
 
     fn end(&mut self, name: &str) {
         let Some(position) = self.open.iter().rposition(|element| element.name == name) else {
+            // An XHTML void start tag was closed immediately in start().
+            let (prefix, local) = name.split_once(':').unwrap_or(("", name));
+            let ns = self.namespaces.get(prefix).map(String::as_str);
+            let html = ns == Some(XHTML) || (ns.is_none() && prefix.is_empty());
+            if self.captures > self.excluded_depth && !(html && markup::void_element(local)) {
+                self.errors.push("unbalanced markup");
+            }
             return;
         };
         while self.open.len() > position {
@@ -243,6 +250,10 @@ impl<'a> Scanner<'a> {
                     self.namespaces.remove(&prefix);
                 }
             }
+            // Restore the enclosing capture before charging an unclosed exclude.
+            if let Some(mark) = &element.value {
+                self.excluded_depth = mark.excluded_depth;
+            }
             let matched = self.open.len() == position;
             if !matched && self.captures > self.excluded_depth {
                 self.errors.push("unbalanced markup");
@@ -251,7 +262,6 @@ impl<'a> Scanner<'a> {
                 markup::end(&mut self.markup, element.name);
             }
             if let Some(mark) = element.value {
-                self.excluded_depth = mark.excluded_depth;
                 let end = self.fragments.len();
                 let scanned = &mut self.fragments[mark.index];
                 if matched {
@@ -282,11 +292,12 @@ impl<'a> Scanner<'a> {
 }
 
 fn scan_fragments(
-    mut rest: &str,
+    input: &str,
     member: usize,
     address: &str,
     other_ids: &mut Vec<String>,
 ) -> Vec<Scanned> {
+    let mut rest = inline::strip_wrapper(input);
     let mut scanner = Scanner {
         member,
         base: Base::new(address),
