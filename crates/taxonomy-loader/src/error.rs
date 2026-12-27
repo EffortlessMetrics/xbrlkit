@@ -11,7 +11,8 @@ pub enum TaxonomyLoaderError {
     #[error("xml parse error: {0}")]
     XmlParse(String),
 
-    /// Unsupported URL scheme (only http/https/file supported).
+    /// The URL is not `http` or `https`, carries credentials, or names a host
+    /// that is not public or not allowed.
     #[error("unsupported URL: {0}")]
     UnsupportedUrl(String),
 

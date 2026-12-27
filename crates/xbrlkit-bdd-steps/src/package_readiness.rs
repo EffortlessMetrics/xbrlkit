@@ -22,8 +22,7 @@ pub const EXPECTED_PUBLIC_PACKAGES: [&str; 11] = [
 ];
 
 /// Private workspace crates expected to be excluded from publication.
-pub const EXPECTED_PRIVATE_PACKAGES: [&str; 7] = [
-    "xbrlkit-edgar",
+pub const EXPECTED_PRIVATE_PACKAGES: [&str; 6] = [
     "xbrlkit-scenario-contract",
     "xbrlkit-feature-grid",
     "xbrlkit-scenario-runner",
@@ -612,10 +611,19 @@ mod tests {
     }
 
     #[test]
+    fn checks_the_actual_locked_workspace_inventory() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let inventory = load_workspace_inventory(&root)?;
+        assert_eq!(inventory.publishable.len(), 11);
+        assert_eq!(inventory.private.len(), 6);
+        inventory.assert_private_excluded()
+    }
+
+    #[test]
     fn accepts_expected_inventory() {
         let inventory = validate_metadata(&synthetic_metadata()).expect("inventory is valid");
         assert_eq!(inventory.publishable.len(), 11);
-        assert_eq!(inventory.private.len(), 7);
+        assert_eq!(inventory.private.len(), 6);
         assert_eq!(inventory.publishable_names().len(), 11);
         assert!(inventory.private_names().contains(&"xtask".to_string()));
         inventory

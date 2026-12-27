@@ -1,16 +1,16 @@
 # xbrlkit-profiles
 
-SEC profile pack DTOs for EDGAR validation, with the `sec/efm-77/opco` pack.
-
-## Usage
+Load SEC profile data with the published alpha.4 library.
 
 ```toml
 [dependencies]
-xbrlkit-profiles = "0.1.0-alpha.5"
+xbrlkit-profiles = "=0.1.0-alpha.4"
 ```
 
-`load_packaged_profile("sec/efm-77/opco")` returns the pack that ships with this
-crate. `load_profile_from_workspace` and `load_profile_from_strs` load any other
-pack. `ProfilePack::default()` has no rules.
+Use `load_profile_from_workspace(root, id)` for `<root>/profiles/<id>/` or
+`load_profile_from_strs` for in-memory data. `ProfilePack::default()` has no
+configured SEC rules. The [alpha.4 CLI](../xbrlkit-cli/README.md) embeds
+`sec/efm-77/opco` and accepts an explicit `--profile-root` override.
 
-See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.
+The unreleased alpha.5 library adds
+[`load_packaged_profile("sec/efm-77/opco")`](src/packaged.rs).

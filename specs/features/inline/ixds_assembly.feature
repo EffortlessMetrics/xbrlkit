@@ -56,3 +56,19 @@ Feature: IXDS assembly
       | dei:AuditorName |
       | dei:AuditorFirmId |
       | dei:AuditorLocation |
+
+  @alpha-active
+  @AC-XK-IXDS-002
+  @SCN-XK-IXDS-003
+  @speed.fast
+  Scenario: Preserve escaped XHTML across members and keep unescaped facts plain
+    Given the profile pack "sec/efm-77/opco"
+    And the fixture directory "synthetic/inline/ixds-two-file-01"
+    And the fixture directory "synthetic/inline/ixds-escaped-01"
+    When I validate the filing
+    Then the IXDS assembly receipt contains 4 members
+    And the report contains 16 facts
+    And the validation report has no error findings
+    And the fact values are:
+      | ex:MarkupNote | <b>A &amp; B</b><i> C</i> |
+      | ex:PlainNote | A & B C |

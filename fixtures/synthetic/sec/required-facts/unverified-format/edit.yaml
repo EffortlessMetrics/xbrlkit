@@ -1,0 +1,2 @@
+replace: 'name="dei:DocumentType"'
+with: 'name="dei:DocumentType" format="ixt-sec:stateprovnameen"'

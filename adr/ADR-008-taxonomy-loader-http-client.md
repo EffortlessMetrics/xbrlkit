@@ -119,7 +119,12 @@ impl TaxonomyLoader {
 1. Check cache first (if configured)
 2. Cache hit → return cached content
 3. Cache miss → fetch via HTTP
-4. On successful fetch → write to cache, then return content
+4. On successful fetch → check for a schema or linkbase root, write to the cache
+   through a temporary file and a rename, then return content
+
+A cached document that fails the same check is an error that names the file; it
+is never refetched silently. A failed cache write is not fatal, and is available
+from `TaxonomyLoader::cache_write_errors()`.
 
 ```rust
 fn fetch_url(&self, url: &str) -> Result<String, TaxonomyLoaderError> {
@@ -211,12 +216,12 @@ fn fetch_url(&self, url: &str) -> Result<String, TaxonomyLoaderError> {
 ```rust
 use xbrlkit_taxonomy_loader::TaxonomyLoader;
 
-// With caching (client built up front, documents cached on disk)
-let loader = TaxonomyLoader::with_cache_dir("~/.cache/xbrlkit/taxonomy");
-let taxonomy = loader.load("https://xbrl.fasb.org/us-gaap/2024/entire/us-gaap-2024.xsd")?;
+// With caching (documents cached on disk). The HTTP client is built by the
+// first fetch, which requires the `http` feature.
+let loader = TaxonomyLoader::with_cache_dir("taxonomy-cache");
+let taxonomy = loader.load("https://xbrl.fasb.org/us-gaap/2024/entire/us-gaap-entryPoint-std-2024.xsd")?;
 
-// Without caching (client built on demand for remote URLs;
-// local files need no client)
+// Without caching
 let loader = TaxonomyLoader::new();
 let taxonomy = loader.load("/local/path/to/taxonomy.xsd")?;
 ```

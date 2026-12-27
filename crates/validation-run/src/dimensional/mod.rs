@@ -6,9 +6,9 @@
 //! - Typed dimension values conform to expected types
 //! - Domain-member hierarchies are respected
 //!
-//! Module layout: [`validate`] holds context/member validation,
-//! [`typed_values`] holds typed-value checks, [`result`] holds aggregation,
-//! [`findings`] holds the finding constructors. This file only orchestrates
+//! Module layout: `validate` holds context/member validation,
+//! `typed_values` holds typed-value checks, `result` holds aggregation,
+//! `findings` holds the finding constructors. This file only orchestrates
 //! fact-level validation and re-exports the public surface.
 
 mod findings;

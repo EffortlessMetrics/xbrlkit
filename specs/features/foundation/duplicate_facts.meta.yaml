@@ -56,3 +56,55 @@ scenarios:
       - crates/xbrlkit-bdd-steps
       - specs/features/foundation
       - fixtures/synthetic/facts
+  SCN-XK-DUPLICATES-004:
+    ac_id: AC-XK-DUPLICATES-004
+    req_id: REQ-XK-DUPLICATES
+    crates: [xbrlkit-validation, xbrlkit-scenario-runner, xbrlkit-report-types, xbrlkit-rs, xbrlkit-contexts, xbrlkit-inline]
+    fixtures: [synthetic/facts/equivalent-references-01]
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/scenario-runner
+      - specs/features/foundation
+      - specs/spec_ledger.yaml
+      - tests/goldens/feature.grid.v1.json
+      - fixtures/synthetic/facts
+      - crates/xbrl-contexts
+      - crates/ixhtml-scan
+  SCN-XK-DUPLICATES-005:
+    ac_id: AC-XK-DUPLICATES-005
+    req_id: REQ-XK-DUPLICATES
+    crates: [xbrlkit-validation, xbrlkit-scenario-runner, xbrlkit-report-types, xbrlkit-inline, xbrlkit-cli]
+    fixtures: [synthetic/facts/language-alternatives-01]
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/scenario-runner
+      - specs/features/foundation
+      - specs/spec_ledger.yaml
+      - tests/goldens/feature.grid.v1.json
+      - fixtures/synthetic/facts
+      - crates/ixhtml-scan
+      - crates/xbrlkit-cli
+  SCN-XK-DUPLICATES-006:
+    ac_id: AC-XK-DUPLICATES-006
+    req_id: REQ-XK-DUPLICATES
+    crates: [xbrlkit-validation, xbrlkit-scenario-runner, xbrlkit-report-types]
+    fixtures: [synthetic/facts/nil-empty-01]
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/scenario-runner
+      - specs/features/foundation
+      - specs/spec_ledger.yaml
+      - tests/goldens/feature.grid.v1.json
+      - fixtures/synthetic/facts

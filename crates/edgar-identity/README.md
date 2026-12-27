@@ -1,12 +1,8 @@
-# xbrlkit-edgar-identity
+# EDGAR scaffold
 
-EDGAR filing identity and CIK lookup utilities.
+The private `xbrlkit-edgar` crate held synthetic manifest scaffolding in
+alpha.4. This directory is outside the [alpha.5 workspace](../../Cargo.toml).
+The historical `xbrlkit-edgar-identity` package has no current release.
 
-## Usage
-
-```toml
-[dependencies]
-xbrlkit-edgar-identity = "0.1.0-alpha.2"
-```
-
-See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.
+For the unreleased submission importer, see the
+[facade](../xbrlkit-core/src/edgar.rs) and [support limits](../../docs/STATUS.md).

@@ -1,0 +1,2 @@
+replace: 'name="dei:DocumentPeriodEndDate">2024-12-31'
+with: 'name="dei:DocumentPeriodEndDate">2024-12-30'

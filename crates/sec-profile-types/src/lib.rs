@@ -1,4 +1,5 @@
 //! SEC profile pack DTOs.
+#![doc = include_str!("../MIGRATION.md")]
 
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
@@ -65,6 +66,9 @@ pub struct ProfilePack {
     /// [`ProfilePack::required_facts_for`] to evaluate it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub required_fact_forms: BTreeMap<String, Vec<String>>,
+    /// Exact namespace URIs accepted for each prefix in `required_facts`.
+    /// Older serialized packs still decode. Call
+    /// [`Self::validate_required_fact_namespaces`] after decoding a pack directly.
     #[serde(default)]
     pub required_fact_namespaces: BTreeMap<String, Vec<String>>,
     #[serde(default)]
@@ -72,6 +76,48 @@ pub struct ProfilePack {
 }
 
 impl ProfilePack {
+    /// Checks the full set of required facts, including form-scoped entries.
+    /// Expanded `{namespace}local` and unqualified names need no prefix map.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first prefixed requirement that cannot be resolved with
+    /// the profile's own nonempty namespace lists, in profile order.
+    pub fn validate_required_fact_namespaces(&self) -> anyhow::Result<()> {
+        for name in &self.required_facts {
+            if name.starts_with('{') {
+                continue;
+            }
+            let Some((prefix, local)) = name.split_once(':') else {
+                continue;
+            };
+            anyhow::ensure!(
+                !prefix.is_empty()
+                    && !local.is_empty()
+                    && !local.contains(':')
+                    && !name.contains(char::is_whitespace),
+                "Incompatible profile '{}'. Expected prefix:local for required fact '{name}'",
+                self.id
+            );
+            let valid = self
+                .required_fact_namespaces
+                .get(prefix)
+                .is_some_and(|uris| {
+                    !uris.is_empty()
+                        && uris
+                            .iter()
+                            .all(|uri| !uri.is_empty() && !uri.contains(char::is_whitespace))
+                });
+            anyhow::ensure!(
+                valid,
+                "Incompatible profile '{}'. Required fact '{name}' needs a nonempty list of \
+                 namespace URIs for prefix '{prefix}' under required_fact_namespaces in profile.yaml",
+                self.id
+            );
+        }
+        Ok(())
+    }
+
     /// The facts required on a submission of type `form`, in profile order.
     ///
     /// `form` may be an amendment or transition variant. This says nothing
@@ -143,6 +189,10 @@ pub struct ProfileFiles<'a> {
 /// Assembles a [`ProfilePack`] from already-loaded documents. Single
 /// implementation behind both the workspace-file loader and embedded
 /// (packaged) loading, so the two paths cannot drift in behavior.
+///
+/// A legacy pack can still be read for migration. Call
+/// [`ProfilePack::validate_required_fact_namespaces`] before applying its
+/// required facts. The validation pipeline also checks borrowed packs.
 pub fn load_profile_from_strs(
     files: &ProfileFiles<'_>,
     profile_id: &str,
@@ -276,6 +326,51 @@ mod tests {
             },
             "p",
         )
+    }
+
+    #[test]
+    fn prefixed_requirements_need_complete_namespace_bindings() -> anyhow::Result<()> {
+        let load = |metadata: &str, requirements: &str| {
+            load_profile_from_strs(
+                &ProfileFiles {
+                    profile_yaml: &format!("id: p\nlabel: p\n{metadata}"),
+                    inline_rules_yaml: "{}",
+                    accepted_taxonomies_yaml: "years: [2024, 2025, 2026]",
+                    edgartaxonomies_xml: "",
+                    required_facts_yaml: requirements,
+                },
+                "p",
+            )
+        };
+        for metadata in [
+            "",
+            "required_fact_namespaces: {}",
+            "required_fact_namespaces: {other: [urn:other]}",
+            "required_fact_namespaces: {dei: []}",
+            "required_fact_namespaces: {dei: ['  ']}",
+            "required_fact_namespaces: {dei: [urn:dei, '']}",
+        ] {
+            let raw = load(metadata, "required_facts: [dei:A, dei:B]")?;
+            let error = raw
+                .validate_required_fact_namespaces()
+                .err()
+                .context("incompatible pack passed preflight")?
+                .to_string();
+            anyhow::ensure!(
+                error.contains("required_fact_namespaces") && error.contains("dei:A"),
+                "{error}"
+            );
+        }
+        let metadata = "required_fact_namespaces: {dei: [urn:dei]}";
+        let error = load(metadata, "required_facts: [dei:A, fund:B]")?
+            .validate_required_fact_namespaces()
+            .err()
+            .context("partially mapped pack passed preflight")?;
+        anyhow::ensure!(error.to_string().contains("fund:B"), "{error}");
+        load(metadata, "required_facts: [dei:A]")?.validate_required_fact_namespaces()?;
+        load("", "required_facts: ['{urn:dei}A', B]")?.validate_required_fact_namespaces()?;
+        load("", "")?.validate_required_fact_namespaces()?;
+        Ok(())
     }
 
     #[test]

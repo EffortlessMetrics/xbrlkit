@@ -17,14 +17,9 @@ primary:
   hidden_facts: 58
 expected:
   fact_count: 996
-  receipt_result: warning
+  receipt_result: success
   exit_code: 0
   findings:
-    - rule: XBRL.INLINE.UNTRANSFORMED_FORMAT
-      severity: warning
-    - rule: XBRL.DIMENSION.UNVERIFIED
-      severity: info
-      message: "1 dimension(s) could not be verified because the resolved taxonomy does not define their domain: {http://xbrl.sec.gov/ecd/2025}IndividualAxis"
     - rule: XBRL.DUPLICATE_FACT.CONSISTENT
       severity: info
 # Cover facts also visible in the pinned 10-K.
@@ -37,7 +32,53 @@ facts:
     context_ref: Duration_3_30_2025_To_3_28_2026_CjyAbGJKj0utfAiRTo0ZCw
     unit_ref: null
     value: "2026-03-28"
+# SEC nonnumeric transformations checked against the stored XML instance.
+  - concept: "{http://xbrl.sec.gov/dei/2025}EntityIncorporationStateCountryCode"
+    context_ref: Duration_3_30_2025_To_3_28_2026_CjyAbGJKj0utfAiRTo0ZCw
+    unit_ref: null
+    value: "DE"
+    source: "boot-20260328x10k_htm.xml #Narr__jqWhMMuHUeTKg9YGV2ujg (ixt-sec:stateprovnameen)"
+  - concept: "{http://xbrl.sec.gov/dei/2025}SecurityExchangeName"
+    context_ref: Duration_3_30_2025_To_3_28_2026_CjyAbGJKj0utfAiRTo0ZCw
+    unit_ref: null
+    value: "NYSE"
+    source: "boot-20260328x10k_htm.xml #Tc_oZ9FDl9zRUW9WRzehwhEaQ_1_2 (ixt-sec:exchnameen)"
+  - concept: "{http://xbrl.sec.gov/dei/2025}EntityFilerCategory"
+    context_ref: Duration_3_30_2025_To_3_28_2026_CjyAbGJKj0utfAiRTo0ZCw
+    unit_ref: null
+    value: "Large Accelerated Filer"
+    source: "boot-20260328x10k_htm.xml #Narr_nbPDvBWl-0Cmsh78JnuwwQ (ixt-sec:entityfilercategoryen)"
+  - concept: "{http://fasb.org/us-gaap/2025}FiscalPeriodDuration"
+    context_ref: Duration_4_2_2023_To_3_30_2024_3bOaWfg6mEWjiboxi1qeCg
+    unit_ref: null
+    value: "P364D"
+    source: "boot-20260328x10k_htm.xml #Narr_pB3yZs_MtUO_jBPr1bQEYQ (ixt-sec:durweek)"
+  - concept: "{http://fasb.org/us-gaap/2025}FiscalPeriodDuration"
+    context_ref: Duration_3_31_2024_To_3_29_2025_DSKP5fjHcE-JzyVoxkVl2A
+    unit_ref: null
+    value: "P364D"
+    source: "boot-20260328x10k_htm.xml #Narr_fBhqlK9oG0CUmdF7f8se3Q (ixt-sec:durweek)"
+  - concept: "{http://fasb.org/us-gaap/2025}FiscalPeriodDuration"
+    context_ref: Duration_3_30_2025_To_3_28_2026_CjyAbGJKj0utfAiRTo0ZCw
+    unit_ref: null
+    value: "P364D"
+    source: "boot-20260328x10k_htm.xml #Narr_9eqomJ9DuUGU_aRdptTZ4A (ixt-sec:durweek)"
+  - concept: "{http://www.bootbarn.com/20260328}NumberOfDaysFromAwardGrantDateInWhichCustomersMustMakeQualifyingPurchaseInOrderToRedeemAwards"
+    context_ref: Duration_3_30_2025_To_3_28_2026_srt_ProductOrServiceAxis_boot_CustomerLoyaltyProgramMember_ItwKrabA9U67b10YLtUmVw
+    unit_ref: null
+    value: "P60D"
+    source: "boot-20260328x10k_htm.xml #Narr_RUMHYIqsYk2oouNoKJRZ2Q (ixt-sec:durwordsen)"
+  - concept: "{http://fasb.org/us-gaap/2025}ShareBasedCompensationArrangementByShareBasedPaymentAwardAwardVestingPeriod1"
+    context_ref: Duration_3_30_2025_To_3_28_2026_us-gaap_AwardTypeAxis_us-gaap_PerformanceSharesMember_us-gaap_PlanNameAxis_boot_EquityIncentivePlan2020Member_Z_yIUGdBUkuzE9y5V44slw
+    unit_ref: null
+    value: "P3Y"
+    source: "boot-20260328x10k_htm.xml #Narr_jGrtRoK7lUCc6JDYjA6HYQ (ixt-sec:durwordsen)"
+  - concept: "{http://fasb.org/us-gaap/2025}LesseeOperatingLeaseTermOfContract"
+    context_ref: As_Of_3_28_2026_srt_RangeAxis_srt_MaximumMember_FVPzdxAWmU-nSsmwQxpGyA
+    unit_ref: null
+    value: "P10Y"
+    source: "boot-20260328x10k_htm.xml #Narr_N_IPDU05Wk2eL3THkSXRXA (ixt-sec:durwordsen)"
 notes: >
-  v77-era filing (DEI 2025). All 14 required facts present. Receipt is
-  warning/0: untransformed SEC name transforms + unverified dimensions +
-  consistent duplicates. Profile digest: be4493c6f0cf42ee3be7f3f7a55438cac20f8f686a063c5039a0f1ee281a227a.
+  v77-era filing (DEI 2025). All 14 required facts present. The receipt returns
+  success with exit 0 and consistent duplicates.
+  Profile digest: be4493c6f0cf42ee3be7f3f7a55438cac20f8f686a063c5039a0f1ee281a227a.

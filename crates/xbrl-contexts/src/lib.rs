@@ -139,6 +139,10 @@ pub enum ContextError {
 
 /// Parse contexts from an XBRL instance document XML.
 ///
+/// This legacy reader leaves unprefixed dimension and member names
+/// unqualified. For filing validation use [`parse_contexts_with_diagnostics`]
+/// to resolve the default namespace and surface unrepresented content.
+///
 /// # Errors
 ///
 /// Returns an error if the XML is malformed or a context is missing required
@@ -159,7 +163,8 @@ pub fn parse_contexts(xml: &str) -> Result<ContextSet, ContextError> {
             && node.tag_name().name() == "context"
             && let Some(id_attr) = node.attribute("id")
         {
-            let context = parse_context_element(&node, id_attr, &mut Vec::new())?;
+            let context =
+                parse_context_element(&node, id_attr, &mut Vec::new(), QNameDefaults::Unqualified)?;
             set.insert(context);
         }
     }
@@ -210,7 +215,8 @@ pub struct ContextParse {
 /// not mention skipped content, this reports every problem as a
 /// [`ContextDiagnostic`]. Callers must surface the diagnostics: a non-empty
 /// list means the set does not fully describe the document. Only `context`
-/// elements in the XBRL instance namespace are considered.
+/// elements in the XBRL instance namespace are considered. Unprefixed
+/// dimension and member `QName` values use the in-scope default namespace.
 ///
 /// # Errors
 ///
@@ -244,7 +250,7 @@ pub fn parse_contexts_with_diagnostics(xml: &str) -> Result<ContextParse, Contex
             });
         };
         let mut dropped = Vec::new();
-        match parse_context_element(&node, &id, &mut dropped) {
+        match parse_context_element(&node, &id, &mut dropped, QNameDefaults::InScope) {
             Ok(context) => {
                 if parsed.contexts.get(&id).is_some() {
                     diagnose(
@@ -270,19 +276,26 @@ pub fn parse_contexts_with_diagnostics(xml: &str) -> Result<ContextParse, Contex
     Ok(parsed)
 }
 
+#[derive(Clone, Copy)]
+enum QNameDefaults {
+    Unqualified,
+    InScope,
+}
+
 /// Parse a single context element, describing in `dropped` any segment or
 /// scenario content the model cannot hold.
 fn parse_context_element(
     node: &roxmltree::Node<'_, '_>,
     id: &str,
     dropped: &mut Vec<String>,
+    defaults: QNameDefaults,
 ) -> Result<Context, ContextError> {
     let entity_node = find_child(node, "entity")
         .ok_or_else(|| ContextError::MissingElement("entity".to_string()))?;
 
     let entity = parse_entity(&entity_node)?;
     let entity_segment = find_child(&entity_node, "segment")
-        .map(|n| parse_dimensional_container(&n, dropped))
+        .map(|n| parse_dimensional_container(&n, dropped, defaults))
         .transpose()?;
 
     let period_node = find_child(node, "period")
@@ -290,7 +303,7 @@ fn parse_context_element(
     let period = parse_period(&period_node)?;
 
     let scenario = find_child(node, "scenario")
-        .map(|n| parse_dimensional_container(&n, dropped))
+        .map(|n| parse_dimensional_container(&n, dropped, defaults))
         .transpose()?;
 
     Ok(Context {
@@ -300,6 +313,21 @@ fn parse_context_element(
         period,
         scenario,
     })
+}
+
+// A comment or processing instruction can split one simple value into
+// several text nodes. In particular, Node::text() returns only the first.
+fn simple_value(node: roxmltree::Node<'_, '_>) -> String {
+    node.children()
+        .filter(roxmltree::Node::is_text)
+        .filter_map(|n| n.text())
+        .collect()
+}
+
+fn nonempty_value(node: roxmltree::Node<'_, '_>) -> Option<String> {
+    let value = simple_value(node);
+    let trimmed = value.trim_matches([' ', '\n', '\r', '\t']);
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 /// Parse entity identifier.
@@ -312,10 +340,7 @@ fn parse_entity(node: &roxmltree::Node<'_, '_>) -> Result<EntityIdentifier, Cont
         .unwrap_or("http://www.sec.gov/CIK")
         .to_string();
 
-    let value = identifier_node
-        .text()
-        .map(|t| t.trim().to_string())
-        .filter(|s| !s.is_empty())
+    let value = nonempty_value(identifier_node)
         .ok_or_else(|| ContextError::InvalidEntity("empty identifier".to_string()))?;
 
     Ok(EntityIdentifier { scheme, value })
@@ -324,23 +349,14 @@ fn parse_entity(node: &roxmltree::Node<'_, '_>) -> Result<EntityIdentifier, Cont
 /// Parse period element.
 fn parse_period(node: &roxmltree::Node<'_, '_>) -> Result<Period, ContextError> {
     if let Some(instant) = find_child(node, "instant") {
-        let date = instant
-            .text()
-            .map(|t| t.trim().to_string())
-            .filter(|s| !s.is_empty())
+        let date = nonempty_value(instant)
             .ok_or_else(|| ContextError::InvalidPeriod("empty instant".to_string()))?;
         return Ok(Period::Instant(date));
     }
 
-    let start_date = find_child(node, "startDate")
-        .and_then(|n| n.text())
-        .map(|t| t.trim().to_string())
-        .filter(|s| !s.is_empty());
+    let start_date = find_child(node, "startDate").and_then(nonempty_value);
 
-    let end_date = find_child(node, "endDate")
-        .and_then(|n| n.text())
-        .map(|t| t.trim().to_string())
-        .filter(|s| !s.is_empty());
+    let end_date = find_child(node, "endDate").and_then(nonempty_value);
 
     match (start_date, end_date) {
         (Some(start), Some(end)) => Ok(Period::Duration { start, end }),
@@ -355,7 +371,9 @@ fn parse_period(node: &roxmltree::Node<'_, '_>) -> Result<Period, ContextError> 
 fn parse_dimensional_container(
     node: &roxmltree::Node<'_, '_>,
     dropped: &mut Vec<String>,
+    defaults: QNameDefaults,
 ) -> Result<DimensionalContainer, ContextError> {
+    let before = dropped.len();
     let container = node.tag_name().name();
     let mut dimensions = Vec::new();
 
@@ -378,18 +396,17 @@ fn parse_dimensional_container(
             })?;
         if tag_name == "explicitMember" {
             dimensions.push(DimensionMember {
-                dimension: resolve_qname_value(&child, dim_attr),
-                member: resolve_qname_value(&child, child.text().unwrap_or_default()),
+                dimension: resolve_qname_value(&child, dim_attr, defaults),
+                member: resolve_qname_value(&child, &simple_value(child), defaults),
                 is_typed: false,
                 typed_value: None,
             });
         } else {
-            let typed_member = parse_typed_member(&child);
-            if child
-                .children()
-                .filter(roxmltree::Node::is_element)
-                .any(|value| {
-                    value.attributes().len() > 0 || value.children().any(|inner| inner.is_element())
+            let mut elements = child.children().filter(roxmltree::Node::is_element);
+            let value = elements.next();
+            if elements.next().is_some()
+                || value.is_none_or(|node| {
+                    node.attributes().len() > 0 || node.children().any(|inner| inner.is_element())
                 })
             {
                 dropped.push(format!(
@@ -397,18 +414,23 @@ fn parse_dimensional_container(
                 ));
             }
 
+            // Preserve whitespace. The typed domain may be xs:string.
+            let text = value.map_or_default(simple_value);
             dimensions.push(DimensionMember {
-                dimension: resolve_qname_value(&child, dim_attr),
-                member: typed_member.value.clone(),
+                dimension: resolve_qname_value(&child, dim_attr, defaults),
+                member: text.clone(),
                 is_typed: true,
-                typed_value: Some(typed_member.value),
+                typed_value: Some(text),
             });
         }
     }
 
     Ok(DimensionalContainer {
         dimensions,
-        raw_xml: None,
+        // Even callers of parse_contexts without diagnostics must be able
+        // to distinguish partially represented containers.
+        raw_xml: (dropped.len() != before)
+            .then(|| node.document().input_text()[node.range()].to_string()),
     })
 }
 
@@ -418,13 +440,12 @@ fn parse_dimensional_container(
 /// - `prefix:local` resolves `prefix` with `Node::lookup_namespace_uri` and
 ///   stores `{namespace}local`; the document prefix is not part of identity.
 /// - An unresolvable prefix is kept visibly unresolved as `?prefix:local`.
-/// - An unprefixed token is treated as an unqualified local name. XBRL
-///   QName-valued content is not silently qualified with the default element
-///   namespace here: unprefixed `QNames` (and attributes such as
-///   `explicitMember@dimension`) are kept unqualified unless a prefix is
-///   explicitly bound. This is a deliberate narrowed behavior, not full XML
-///   Schema datatype `QName` default-namespace resolution.
-fn resolve_qname_value(node: &roxmltree::Node<'_, '_>, lexical: &str) -> String {
+/// - The legacy reader alone leaves unprefixed names unqualified.
+fn resolve_qname_value(
+    node: &roxmltree::Node<'_, '_>,
+    lexical: &str,
+    defaults: QNameDefaults,
+) -> String {
     let trimmed = lexical.trim();
     if trimmed.is_empty() {
         return String::new();
@@ -435,30 +456,12 @@ fn resolve_qname_value(node: &roxmltree::Node<'_, '_>, lexical: &str) -> String 
         }
         return format!("?{trimmed}");
     }
+    if matches!(defaults, QNameDefaults::InScope)
+        && let Some(namespace) = node.lookup_namespace_uri(None)
+    {
+        return ExpandedName::new(namespace, trimmed).key();
+    }
     ExpandedName::unqualified(trimmed).key()
-}
-
-/// Represents a parsed typed member value.
-struct TypedMemberValue {
-    /// The extracted typed value from nested element
-    value: String,
-}
-
-/// Parse a typedMember element to extract the typed value.
-///
-/// Typed members contain a nested element with the actual value:
-/// <xbrldi:typedMember dimension="tax:dCustomer">
-///     <cust>12345</cust>
-/// </xbrldi:typedMember>
-fn parse_typed_member(node: &roxmltree::Node<'_, '_>) -> TypedMemberValue {
-    // Get the first child element which contains the typed value
-    let value = node
-        .children()
-        .find(roxmltree::Node::is_element)
-        .and_then(|child| child.text())
-        .map_or_default(|t| t.trim().to_string());
-
-    TypedMemberValue { value }
 }
 
 /// Find a child element by name (local name only).

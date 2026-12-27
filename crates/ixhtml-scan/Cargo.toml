@@ -15,6 +15,7 @@ path = "src/lib.rs"
 serde.workspace = true
 thiserror.workspace = true
 roxmltree = "0.20"
+iri-string = "0.7.11"
 xbrlkit-report-types.workspace = true
 xbrlkit-contexts.workspace = true
 

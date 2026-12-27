@@ -46,3 +46,39 @@ scenarios:
       - xtask
       - specs/features/sec
       - profiles/sec/efm-77/opco
+  SCN-XK-SEC-REQUIRED-003:
+    ac_id: AC-XK-SEC-REQUIRED-003
+    req_id: REQ-XK-SEC-REQUIRED
+    crates: [xbrlkit-validation, xbrlkit-profiles, xbrlkit-rs, scenario-runner, xbrlkit-cli]
+    fixtures: [synthetic/sec/required-facts/decoded-unmapped]
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/sec-profile-types
+      - crates/scenario-runner
+      - fixtures/synthetic/sec/required-facts
+      - crates/xbrlkit-cli
+      - specs/features/sec
+      - specs/spec_ledger.yaml
+      - tests/goldens/feature.grid.v1.json
+  SCN-XK-SEC-REQUIRED-004:
+    ac_id: AC-XK-SEC-REQUIRED-004
+    req_id: REQ-XK-SEC-REQUIRED
+    crates: [xbrlkit-validation, xbrlkit-profiles, xbrlkit-rs, scenario-runner, xbrlkit-cli]
+    fixtures: [synthetic/sec/required-facts/unexpanded-concept]
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/sec-profile-types
+      - crates/scenario-runner
+      - fixtures/synthetic/sec/required-facts
+      - crates/xbrlkit-cli
+      - specs/features/sec
+      - specs/spec_ledger.yaml
+      - tests/goldens/feature.grid.v1.json

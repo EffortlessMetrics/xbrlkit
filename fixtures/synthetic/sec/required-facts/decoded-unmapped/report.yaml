@@ -1,0 +1,4 @@
+facts:
+  - concept: "{http://xbrl.sec.gov/dei/2025}DocumentType"
+    context: c1
+    value: "10-K"

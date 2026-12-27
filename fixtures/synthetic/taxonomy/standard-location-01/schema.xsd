@@ -27,8 +27,9 @@
   <xsd:element name="ScenarioAxis" id="demo_ScenarioAxis"
                substitutionGroup="xbrldt:dimensionItem" type="xsd:string"/>
   <xsd:element name="CustomerAxis" id="demo_CustomerAxis"
-               substitutionGroup="xbrldt:dimensionItem" type="xsd:string"
+               substitutionGroup="xbrldt:dimensionItem" type="xbrli:stringItemType"
                xbrldt:typedDomainRef="#demo_CustomerDomain"/>
+  <xsd:element name="CustomerDomain" id="demo_CustomerDomain" type="xsd:string"/>
 
   <xsd:element name="ScenarioDomain" id="demo_ScenarioDomain"
                type="xbrli:domainItemType"/>

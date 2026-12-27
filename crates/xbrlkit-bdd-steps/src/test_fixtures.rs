@@ -82,9 +82,7 @@ pub fn scenario_taxonomy() -> DimensionTaxonomy {
         default_domain: Some(domain_key.clone()),
         required: false,
     });
-    taxonomy
-        .dimension_domains
-        .insert(axis_key.clone(), domain_key);
+    taxonomy.link_dimension_domain(axis_key.clone(), domain_key);
 
     let mut hypercube = Hypercube::new(table_key);
     hypercube.add_dimension(axis_key, true);

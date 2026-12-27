@@ -84,6 +84,24 @@ stories:
               - type: bdd
                 tag: "@AC-XK-DUPLICATES-003"
                 file: "specs/features/foundation/duplicate_facts.feature"
+          - id: AC-XK-DUPLICATES-004
+            title: Reject conflicting facts with equivalent contexts and units
+            tests:
+              - type: bdd
+                tag: "@AC-XK-DUPLICATES-004"
+                file: "specs/features/foundation/duplicate_facts.feature"
+          - id: AC-XK-DUPLICATES-005
+            title: Keep text in different languages separate
+            tests:
+              - type: bdd
+                tag: "@AC-XK-DUPLICATES-005"
+                file: "specs/features/foundation/duplicate_facts.feature"
+          - id: AC-XK-DUPLICATES-006
+            title: Distinguish a nil value from an empty string
+            tests:
+              - type: bdd
+                tag: "@AC-XK-DUPLICATES-006"
+                file: "specs/features/foundation/duplicate_facts.feature"
       - id: REQ-XK-WORKFLOW
         title: Package scenario-bounded work for agents
         acceptance_criteria:
@@ -213,6 +231,51 @@ stories:
               - type: bdd
                 tag: "@AC-XK-SEC-NEGATIVE-005"
                 file: "specs/features/sec/negative_values.feature"
+      - id: REQ-XK-SEC-DEI
+        title: Qualify required DEI values in the integrated filing run
+        acceptance_criteria:
+          - id: AC-XK-SEC-DEI-001
+            title: An operating company submits all required facts in the reporting context
+            tests:
+              - type: bdd
+                tag: "@AC-XK-SEC-DEI-001"
+                file: "specs/features/sec/filing_dei.feature"
+          - id: AC-XK-SEC-DEI-002
+            title: A nil DocumentType cannot supply a required value
+            tests:
+              - type: bdd
+                tag: "@AC-XK-SEC-DEI-002"
+                file: "specs/features/sec/filing_dei.feature"
+          - id: AC-XK-SEC-DEI-003
+            title: DocumentType disagrees with the submission form
+            tests:
+              - type: bdd
+                tag: "@AC-XK-SEC-DEI-003"
+                file: "specs/features/sec/filing_dei.feature"
+          - id: AC-XK-SEC-DEI-004
+            title: A segmented DocumentType does not supply the required duration
+            tests:
+              - type: bdd
+                tag: "@AC-XK-SEC-DEI-004"
+                file: "specs/features/sec/filing_dei.feature"
+          - id: AC-XK-SEC-DEI-005
+            title: A changed CIK disagrees independently with the context and header
+            tests:
+              - type: bdd
+                tag: "@AC-XK-SEC-DEI-005"
+                file: "specs/features/sec/filing_dei.feature"
+          - id: AC-XK-SEC-DEI-006
+            title: A different DocumentPeriodEndDate produces a warning
+            tests:
+              - type: bdd
+                tag: "@AC-XK-SEC-DEI-006"
+                file: "specs/features/sec/filing_dei.feature"
+          - id: AC-XK-SEC-DEI-007
+            title: Raw fallback text cannot supply a formatted DocumentType
+            tests:
+              - type: bdd
+                tag: "@AC-XK-SEC-DEI-007"
+                file: "specs/features/sec/filing_dei.feature"
       - id: REQ-XK-SEC-REQUIRED
         title: Verify presence of SEC-required DEI facts
         acceptance_criteria:
@@ -227,6 +290,18 @@ stories:
             tests:
               - type: bdd
                 tag: "@AC-XK-SEC-REQUIRED-002"
+                file: "specs/features/sec/required_facts.feature"
+          - id: AC-XK-SEC-REQUIRED-003
+            title: A decoded profile without required prefix bindings is incompatible
+            tests:
+              - type: bdd
+                tag: "@AC-XK-SEC-REQUIRED-003"
+                file: "specs/features/sec/required_facts.feature"
+          - id: AC-XK-SEC-REQUIRED-004
+            title: A lexical concept alone cannot establish a required namespace
+            tests:
+              - type: bdd
+                tag: "@AC-XK-SEC-REQUIRED-004"
                 file: "specs/features/sec/required_facts.feature"
       - id: REQ-XK-TAXONOMY-LOADER
         title: Load and cache taxonomy definitions for validation

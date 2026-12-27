@@ -5,7 +5,7 @@ use super::result::DimensionalValidationResult;
 use super::typed_values::validate_typed_dimension_value;
 use xbrlkit_contexts::{Context, DimensionMember, get_dimensional_members};
 use xbrlkit_report_types::ValidationFinding;
-use xbrlkit_taxonomy_types::{DimensionTaxonomy, Domain};
+use xbrlkit_taxonomy_types::{DimensionTaxonomy, DimensionValidationError, Domain};
 
 /// Validate dimensions for a single context against taxonomy for a specific concept.
 ///
@@ -77,25 +77,22 @@ fn validate_dimension_member(
         return validate_typed_dimension_value(dim_member, dimension);
     }
 
-    // For explicit dimensions, validate the member against the domain
-    if let Some(domain_qname) = dim_taxonomy.dimension_domains.get(&dim_member.dimension)
-        && let Some(domain) = dim_taxonomy.domains.get(domain_qname)
-    {
-        if domain.contains(&dim_member.member) {
-            return Ok(());
-        }
-        return Err(findings::invalid_member(
-            &dim_member.member,
-            &dim_member.dimension,
-            domain_qname,
-        ));
-    }
-
-    // No domain defined for this dimension
-    Err(findings::no_domain(
-        &dim_member.dimension,
-        &dim_member.member,
-    ))
+    // For explicit dimensions, validate the member against the domains
+    let (dimension, member) = (&dim_member.dimension, &dim_member.member);
+    dim_taxonomy
+        .validate_member(dimension, member)
+        .map_err(|error| match error {
+            DimensionValidationError::UnknownDimension { .. } => {
+                findings::unknown_dimension(dimension, member)
+            }
+            DimensionValidationError::NoDomain { .. } => findings::no_domain(dimension, member),
+            DimensionValidationError::InvalidMember { domain, .. } => {
+                findings::invalid_member(member, dimension, &domain)
+            }
+            DimensionValidationError::DefaultMemberReported { .. } => {
+                findings::default_member_reported(member, dimension)
+            }
+        })
 }
 
 /// Check if a member is a descendant of another member in a domain.

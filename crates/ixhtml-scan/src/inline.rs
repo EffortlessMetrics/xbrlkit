@@ -7,6 +7,8 @@
 //! content and records the diagnostics that make an unsupported or
 //! incomplete document visible instead of silently empty.
 
+mod content;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -22,7 +24,7 @@ const XBRLI: &str = "http://www.xbrl.org/2003/instance";
 const LINKBASE: &str = "http://www.xbrl.org/2003/linkbase";
 const XLINK: &str = "http://www.w3.org/1999/xlink";
 pub(super) const XSI: &str = "http://www.w3.org/2001/XMLSchema-instance";
-const XML: &str = "http://www.w3.org/XML/1998/namespace";
+pub(super) const XML: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// Why an inline document could not be parsed at all.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -108,6 +110,8 @@ pub struct InlineFact {
     pub sign: i32,
     pub format: Option<String>,
     pub value: String,
+    /// Relevant content before transformation. For escaped facts this is
+    /// serialized, untrusted markup, never safe-to-render HTML.
     pub raw: String,
     pub nil: bool,
     /// See [`Fact::language`].
@@ -222,7 +226,12 @@ fn resolve_qname(node: &roxmltree::Node<'_, '_>, lexical: &str) -> Option<String
             .lookup_namespace_uri(Some(prefix))
             .map(|namespace| format!("{{{namespace}}}{local}"));
     }
-    Some(trimmed.to_string())
+    // A QName value uses the default namespace, even in an unqualified
+    // attribute such as name on ix:nonNumeric.
+    Some(
+        node.lookup_namespace_uri(None)
+            .map_or_else(|| trimmed.to_string(), |ns| format!("{{{ns}}}{trimmed}")),
+    )
 }
 
 /// Resolves a `format` lexical to its registry namespace and local name in
@@ -239,12 +248,24 @@ fn resolve_format<'a>(
         .map(|namespace| (namespace, local))
 }
 
-/// The `xml:lang` in scope at `node`. An empty value means no language.
-fn language_in_scope(node: &roxmltree::Node<'_, '_>) -> Option<String> {
-    node.ancestors()
-        .find_map(|ancestor| ancestor.attribute((XML, "lang")))
-        .map(str::trim)
-        .filter(|language| !language.is_empty())
+/// Inline XBRL 1.1 §§11.2.2 and 12.2.2. The target inherits language
+/// from ix:references, not the surrounding XHTML. An explicit empty
+/// language on the fact clears the target default.
+fn fact_language(
+    node: &roxmltree::Node<'_, '_>,
+    targets: &BTreeMap<&str, Option<&str>>,
+) -> Option<String> {
+    let target = node.attribute("target").unwrap_or_default();
+    let lang = if let Some(default) = targets.get(target) {
+        node.attribute((XML, "lang")).or(*default)
+    } else {
+        // A loose fragment without ix:references has no target document.
+        // Preserve the fragment reader's source-language convention.
+        node.ancestors()
+            .find_map(|ancestor| ancestor.attribute((XML, "lang")))
+    };
+    lang.map(str::trim)
+        .filter(|lang| !lang.is_empty())
         .map(str::to_string)
 }
 
@@ -273,70 +294,11 @@ fn collect_usages(node: &roxmltree::Node<'_, '_>, usages: &mut Vec<InlineUsage>)
     }
 }
 
-struct ExtractedText {
-    text: String,
-    finding: Option<ValidationFinding>,
-}
-
-fn append_children(node: &roxmltree::Node<'_, '_>, out: &mut String) {
-    for child in node.children() {
-        if child.is_text() {
-            out.push_str(child.text().unwrap_or_default());
-        } else if child.is_element() && !is_exclude(&child) {
-            append_children(&child, out);
-        }
-    }
-}
-
-/// Renders fact content, dropping `ix:exclude` subtrees and following
-/// `continuedAt` chains.
-fn rendered_text(
-    node: &roxmltree::Node<'_, '_>,
-    continuations: &BTreeMap<String, roxmltree::Node<'_, '_>>,
+pub(super) fn finding_for_continuation(
     member: &str,
     concept: &str,
-) -> ExtractedText {
-    let mut text = String::new();
-    append_children(node, &mut text);
-
-    let mut finding = None;
-    let mut seen = BTreeSet::new();
-    let mut next = node.attribute("continuedAt").map(str::to_string);
-    let mut steps = 0_usize;
-    while let Some(id) = next {
-        if !seen.insert(id.clone()) {
-            finding = Some(finding_for_continuation(
-                member,
-                concept,
-                &format!("continuation cycle at '{id}'"),
-            ));
-            break;
-        }
-        steps += 1;
-        if steps > 256 {
-            finding = Some(finding_for_continuation(
-                member,
-                concept,
-                "continuation chain exceeds 256 links",
-            ));
-            break;
-        }
-        let Some(continuation) = continuations.get(&id) else {
-            finding = Some(finding_for_continuation(
-                member,
-                concept,
-                &format!("missing continuation '{id}'"),
-            ));
-            break;
-        };
-        append_children(continuation, &mut text);
-        next = continuation.attribute("continuedAt").map(str::to_string);
-    }
-
-    ExtractedText { text, finding }
-}
-
-fn finding_for_continuation(member: &str, concept: &str, message: &str) -> ValidationFinding {
+    message: &str,
+) -> ValidationFinding {
     finding(
         "XBRL.INLINE.CONTINUATION",
         "error",
@@ -399,20 +361,29 @@ fn parse_units(
         };
         let mut divide_numerator = Vec::new();
         let mut divide_denominator = Vec::new();
+        let mut add_measure = |node: &roxmltree::Node<'_, '_>, target: &mut Vec<String>| {
+            let lexical: String = node
+                .children()
+                .filter(roxmltree::Node::is_text)
+                .filter_map(|n| n.text())
+                .collect();
+            if let Some(key) = resolve_qname(node, &lexical) {
+                target.push(key);
+            } else {
+                findings.push(
+                    finding(
+                        "XBRL.UNIT.UNRESOLVED_MEASURE",
+                        "error",
+                        member,
+                        format!("Unit '{id}' has an unresolvable measure '{lexical}'"),
+                    )
+                    .with_subject(&id),
+                );
+            }
+        };
         for child in node.children().filter(roxmltree::Node::is_element) {
             match child.tag_name().name() {
-                "measure" => {
-                    let lexical = child.text().unwrap_or_default();
-                    match resolve_qname(&child, lexical) {
-                        Some(key) => unit.numerator.push(key),
-                        None => findings.push(finding(
-                            "XBRL.UNIT.UNRESOLVED_MEASURE",
-                            "error",
-                            member,
-                            format!("Unit '{id}' has an unresolvable measure '{lexical}'"),
-                        )),
-                    }
-                }
+                "measure" => add_measure(&child, &mut unit.numerator),
                 "divide" => {
                     for part in child.children().filter(roxmltree::Node::is_element) {
                         let target = match part.tag_name().name() {
@@ -424,10 +395,7 @@ fn parse_units(
                             if measure.tag_name().name() != "measure" {
                                 continue;
                             }
-                            let lexical = measure.text().unwrap_or_default();
-                            if let Some(key) = resolve_qname(&measure, lexical) {
-                                target.push(key);
-                            }
+                            add_measure(&measure, target);
                         }
                     }
                 }
@@ -479,6 +447,7 @@ struct Diagnostics<'a> {
     member: &'a str,
     findings: &'a mut Vec<ValidationFinding>,
     untransformed: &'a mut BTreeSet<String>,
+    target_languages: BTreeMap<&'a str, Option<&'a str>>,
 }
 
 /// The attributes a fact needs before its value can be interpreted.
@@ -635,7 +604,10 @@ fn read_fact_attributes(
             }
             resolved.map(|(namespace, local)| (namespace.to_string(), local.to_string()))
         });
-        (transform, language_in_scope(node))
+        (
+            transform,
+            fact_language(node, &diagnostics.target_languages),
+        )
     } else {
         (None, None)
     };
@@ -674,8 +646,13 @@ fn read_fact_attributes(
     })
 }
 
-/// Computes a fact's value from its rendered text.
-fn fact_value(attributes: &FactAttributes, raw: &str, diagnostics: &mut Diagnostics<'_>) -> String {
+/// Compute the value from its plain or serialized relevant content.
+fn fact_value(
+    attributes: &FactAttributes,
+    raw: &str,
+    escaped: bool,
+    diagnostics: &mut Diagnostics<'_>,
+) -> String {
     if attributes.nil || attributes.numeric.invalid {
         return String::new();
     }
@@ -714,7 +691,11 @@ fn fact_value(attributes: &FactAttributes, raw: &str, diagnostics: &mut Diagnost
         }
         diagnostics.untransformed.extend(attributes.format.clone());
     }
-    let value = raw.replace("\r\n", "\n").trim().to_string();
+    let value = if escaped {
+        raw.to_owned()
+    } else {
+        raw.replace("\r\n", "\n").trim().to_string()
+    };
     if value.is_empty() {
         diagnostics.findings.push(
             finding(
@@ -730,20 +711,24 @@ fn fact_value(attributes: &FactAttributes, raw: &str, diagnostics: &mut Diagnost
 }
 
 /// Extracts one `ix:nonFraction` or `ix:nonNumeric` element.
-fn extract_fact(
-    node: &roxmltree::Node<'_, '_>,
+fn extract_fact<'a, 'input>(
+    node: &roxmltree::Node<'a, 'input>,
     local: &str,
     order: usize,
-    continuations: &BTreeMap<String, roxmltree::Node<'_, '_>>,
+    content: &content::Content<'a, 'input>,
     diagnostics: &mut Diagnostics<'_>,
 ) -> Option<InlineFact> {
     let attributes = read_fact_attributes(node, local, diagnostics)?;
-    let rendered = rendered_text(node, continuations, diagnostics.member, &attributes.concept);
-    if let Some(finding) = rendered.finding {
-        diagnostics.findings.push(finding);
-    }
-    let raw = rendered.text;
-    let value = fact_value(&attributes, &raw, diagnostics);
+    let (raw, value) = match content.render(*node, diagnostics.member, &attributes.concept) {
+        Ok((raw, escaped)) => {
+            let value = fact_value(&attributes, &raw, escaped, diagnostics);
+            (raw, value)
+        }
+        Err(problem) => {
+            diagnostics.findings.push(problem);
+            (String::new(), String::new())
+        }
+    };
     Some(InlineFact {
         element: local.to_string(),
         concept: attributes.concept,
@@ -792,11 +777,19 @@ pub fn parse_inline_document(xml: &str, member: &str) -> Result<InlineDocument, 
     let contexts = collect_contexts(body, member, &mut findings);
     let units = parse_units(&document, member, &mut findings);
 
-    let continuations: BTreeMap<String, roxmltree::Node<'_, '_>> = document
+    let content = content::Content::new(&document, member);
+
+    let mut target_languages = BTreeMap::new();
+    for node in document
         .descendants()
-        .filter(|node| is_inline_element(node, "continuation"))
-        .filter_map(|node| node.attribute("id").map(|id| (id.to_string(), node)))
-        .collect();
+        .filter(|node| is_inline_element(node, "references"))
+    {
+        let target = node.attribute("target").unwrap_or_default();
+        let language = target_languages.entry(target).or_insert(None);
+        if let Some(lang) = node.attribute((XML, "lang")) {
+            *language = Some(lang);
+        }
+    }
 
     let mut element_counts = BTreeMap::new();
     let mut untransformed = BTreeSet::new();
@@ -807,6 +800,7 @@ pub fn parse_inline_document(xml: &str, member: &str) -> Result<InlineDocument, 
             member,
             findings: &mut findings,
             untransformed: &mut untransformed,
+            target_languages,
         };
         for (order, node) in document
             .descendants()
@@ -826,8 +820,7 @@ pub fn parse_inline_document(xml: &str, member: &str) -> Result<InlineDocument, 
                 continue;
             }
 
-            if let Some(fact) = extract_fact(&node, local, order, &continuations, &mut diagnostics)
-            {
+            if let Some(fact) = extract_fact(&node, local, order, &content, &mut diagnostics) {
                 facts.push(fact);
             }
         }
@@ -1052,6 +1045,32 @@ mod tests {
                 ]
         );
 
+        Ok(())
+    }
+
+    #[test]
+    fn a_fact_uses_its_own_target_language_and_can_clear_it() -> anyhow::Result<()> {
+        let doc = parse_inline_document(
+            r#"<html xml:lang="nl" xmlns:i="http://www.xbrl.org/2013/inlineXBRL">
+            <i:references/><i:references target="en" xml:lang="en-US"/>
+            <i:references target="fr" xml:lang="fr"/>
+            <i:nonNumeric name="label" contextRef="c">No default</i:nonNumeric>
+            <i:nonNumeric name="label" contextRef="c" target="en">English</i:nonNumeric>
+            <i:nonNumeric name="label" contextRef="c" target="en" xml:lang="EN-us">English</i:nonNumeric>
+            <i:nonNumeric name="label" contextRef="c" target="fr">Français</i:nonNumeric>
+            <i:nonNumeric name="label" contextRef="c" target="fr" xml:lang="">Reset</i:nonNumeric>
+        </html>"#,
+            "test.htm",
+        )?;
+        let languages: Vec<_> = doc
+            .facts
+            .iter()
+            .map(|fact| fact.language.as_deref())
+            .collect();
+        assert_eq!(
+            languages,
+            [None, Some("en-US"), Some("EN-us"), Some("fr"), None]
+        );
         Ok(())
     }
 

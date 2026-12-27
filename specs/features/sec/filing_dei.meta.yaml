@@ -1,0 +1,130 @@
+feature_id: FEAT-XK-SEC-DEI
+layer: sec
+module: filing-dei
+scenarios:
+  SCN-XK-SEC-DEI-001:
+    ac_id: AC-XK-SEC-DEI-001
+    req_id: REQ-XK-SEC-DEI
+    crates: [xbrlkit-validation, xbrlkit-rs, xbrlkit-scenario-runner, xbrlkit-cli, xtask]
+    fixtures: [synthetic/sec/required-facts/filing]
+    profile_pack: sec/efm-77/opco
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/scenario-runner
+      - crates/xbrlkit-cli/tests
+      - specs/features/sec
+      - specs/spec_ledger.yaml
+      - fixtures/synthetic/sec/required-facts
+      - tests/goldens/feature.grid.v1.json
+  SCN-XK-SEC-DEI-002:
+    ac_id: AC-XK-SEC-DEI-002
+    req_id: REQ-XK-SEC-DEI
+    crates: [xbrlkit-validation, xbrlkit-rs, xbrlkit-scenario-runner, xbrlkit-cli, xtask]
+    fixtures: [synthetic/sec/required-facts/filing, synthetic/sec/required-facts/nil-document]
+    profile_pack: sec/efm-77/opco
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/scenario-runner
+      - crates/xbrlkit-cli/tests
+      - specs/features/sec
+      - specs/spec_ledger.yaml
+      - fixtures/synthetic/sec/required-facts
+      - tests/goldens/feature.grid.v1.json
+  SCN-XK-SEC-DEI-003:
+    ac_id: AC-XK-SEC-DEI-003
+    req_id: REQ-XK-SEC-DEI
+    crates: [xbrlkit-validation, xbrlkit-rs, xbrlkit-scenario-runner, xbrlkit-cli, xtask]
+    fixtures: [synthetic/sec/required-facts/filing, synthetic/sec/required-facts/wrong-form]
+    profile_pack: sec/efm-77/opco
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/scenario-runner
+      - crates/xbrlkit-cli/tests
+      - specs/features/sec
+      - specs/spec_ledger.yaml
+      - fixtures/synthetic/sec/required-facts
+      - tests/goldens/feature.grid.v1.json
+  SCN-XK-SEC-DEI-004:
+    ac_id: AC-XK-SEC-DEI-004
+    req_id: REQ-XK-SEC-DEI
+    crates: [xbrlkit-validation, xbrlkit-rs, xbrlkit-scenario-runner, xbrlkit-cli, xtask]
+    fixtures: [synthetic/sec/required-facts/filing, synthetic/sec/required-facts/product-context]
+    profile_pack: sec/efm-77/opco
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/scenario-runner
+      - crates/xbrlkit-cli/tests
+      - specs/features/sec
+      - specs/spec_ledger.yaml
+      - fixtures/synthetic/sec/required-facts
+      - tests/goldens/feature.grid.v1.json
+  SCN-XK-SEC-DEI-005:
+    ac_id: AC-XK-SEC-DEI-005
+    req_id: REQ-XK-SEC-DEI
+    crates: [xbrlkit-validation, xbrlkit-rs, xbrlkit-scenario-runner, xbrlkit-cli, xtask]
+    fixtures: [synthetic/sec/required-facts/filing, synthetic/sec/required-facts/wrong-cik]
+    profile_pack: sec/efm-77/opco
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/scenario-runner
+      - crates/xbrlkit-cli/tests
+      - specs/features/sec
+      - specs/spec_ledger.yaml
+      - fixtures/synthetic/sec/required-facts
+      - tests/goldens/feature.grid.v1.json
+  SCN-XK-SEC-DEI-006:
+    ac_id: AC-XK-SEC-DEI-006
+    req_id: REQ-XK-SEC-DEI
+    crates: [xbrlkit-validation, xbrlkit-rs, xbrlkit-scenario-runner, xbrlkit-cli, xtask]
+    fixtures: [synthetic/sec/required-facts/filing, synthetic/sec/required-facts/period-warning]
+    profile_pack: sec/efm-77/opco
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/scenario-runner
+      - crates/xbrlkit-cli/tests
+      - specs/features/sec
+      - specs/spec_ledger.yaml
+      - fixtures/synthetic/sec/required-facts
+      - tests/goldens/feature.grid.v1.json
+  SCN-XK-SEC-DEI-007:
+    ac_id: AC-XK-SEC-DEI-007
+    req_id: REQ-XK-SEC-DEI
+    crates: [xbrlkit-validation, xbrlkit-rs, xbrlkit-scenario-runner, xbrlkit-cli, xtask]
+    fixtures: [synthetic/sec/required-facts/filing, synthetic/sec/required-facts/unverified-format]
+    profile_pack: sec/efm-77/opco
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/scenario-runner
+      - crates/xbrlkit-cli/tests
+      - specs/features/sec
+      - specs/spec_ledger.yaml
+      - fixtures/synthetic/sec/required-facts
+      - tests/goldens/feature.grid.v1.json

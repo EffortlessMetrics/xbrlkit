@@ -1,6 +1,8 @@
 //! CLI edge for xbrlkit.
 #![allow(clippy::too_many_lines)]
 
+mod text_facts;
+
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use std::fmt::Write as _;
@@ -65,8 +67,10 @@ enum Command {
         /// `--profile-root` is also given.
         #[arg(long, default_value = "sec/efm-77/opco")]
         profile: String,
-        /// Directory holding the pinned, SHA-256 keyed taxonomy cache. Without
-        /// it dimensional checks are skipped and validation reports an error.
+        /// Directory holding the taxonomy cache, one file per document, named
+        /// by the SHA-256 of its URL. The content is not checked against a pin;
+        /// the receipt records its digest. Without a cache dimensional checks
+        /// are skipped and validation reports an error.
         #[arg(long, value_name = "DIR")]
         taxonomy_cache: Option<PathBuf>,
         /// Allow fetching taxonomy documents that are missing from the cache.
@@ -301,7 +305,9 @@ fn run(cli: Cli) -> anyhow::Result<u8> {
                 (false, Some(dir)) => taxonomy_loader::TaxonomyLoader::offline_with_cache_dir(dir),
                 (false, None) => taxonomy_loader::TaxonomyLoader::offline(),
             };
-            match loader.load(&entrypoint) {
+            let result = loader.load(&entrypoint);
+            warn_cache_write_errors(&loader);
+            match result {
                 Ok(taxonomy) => {
                     if json {
                         let json = serde_json::to_string_pretty(&taxonomy)
@@ -364,7 +370,7 @@ fn has_xbrl_content(xml: &str) -> bool {
 fn load_profile(profile_id: &str, root: Option<&Path>) -> anyhow::Result<ProfilePack> {
     // Precedence: an explicit `--profile-root` wins; otherwise the packaged
     // snapshot is used. The build checkout is never consulted implicitly.
-    if let Some(root) = root {
+    let profile = if let Some(root) = root {
         let profile_dir = xbrlkit_profiles::profile_dir(root, profile_id);
         if !profile_dir.join("profile.yaml").exists() {
             anyhow::bail!(
@@ -372,12 +378,15 @@ fn load_profile(profile_id: &str, root: Option<&Path>) -> anyhow::Result<Profile
                 root.display()
             );
         }
-        return load_profile_from_workspace(root, profile_id)
-            .with_context(|| format!("loading profile pack {profile_id} from {}", root.display()));
-    }
-    load_packaged_profile(profile_id).with_context(|| {
-        format!("profile pack {profile_id} has no packaged snapshot (use --profile-root)")
-    })
+        load_profile_from_workspace(root, profile_id)
+            .with_context(|| format!("loading profile pack {profile_id} from {}", root.display()))?
+    } else {
+        load_packaged_profile(profile_id).with_context(|| {
+            format!("profile pack {profile_id} has no packaged snapshot (use --profile-root)")
+        })?
+    };
+    profile.validate_required_fact_namespaces()?;
+    Ok(profile)
 }
 
 /// Writes one line of output, propagating write failures instead of panicking
@@ -420,9 +429,10 @@ fn validate_filing_command(
         }
     };
     let mut report = assembly.report();
-    let taxonomy = resolve_filing_taxonomy(&assembly, taxonomy_cache, allow_network, &mut report);
+    let (taxonomy, taxonomy_digest) =
+        resolve_filing_taxonomy(&assembly, taxonomy_cache, allow_network, &mut report);
     let header = assembly.manifest.filing.header();
-    let run = xbrlkit_validation::validate_filing(
+    let mut run = xbrlkit_validation::validate_filing(
         &xbrlkit_validation::FilingRunInput::new(
             &report,
             &assembly.inline.contexts,
@@ -431,8 +441,12 @@ fn validate_filing_command(
             &profile,
             &[&assembly.inline],
         )
+        .with_text_fact_types(&text_facts::entry_types(&assembly, &report))
         .with_header(&header),
     );
+    if let Some(digest) = taxonomy_digest {
+        run.receipt.notes.push(format!("taxonomy: sha256 {digest}"));
+    }
 
     let payload_sha256 = {
         use sha2::Digest as _;
@@ -520,25 +534,26 @@ fn validate_filing_command(
 /// resolve, while the pinned cache stays read-only: an acceptance run must be
 /// able to validate against a corpus it cannot write to. Any failure is
 /// recorded on the report as an error instead of silently validating against
-/// an empty taxonomy.
+/// an empty taxonomy. A resolved taxonomy comes with the digest of its
+/// documents.
 fn resolve_filing_taxonomy(
     assembly: &xbrlkit_rs::SubmissionAssembly,
     cache: Option<&Path>,
     allow_network: bool,
     report: &mut xbrlkit_report_types::CanonicalReport,
-) -> xbrlkit_taxonomy_types::DimensionTaxonomy {
+) -> (xbrlkit_taxonomy_types::DimensionTaxonomy, Option<String>) {
     use std::io::Write as _;
 
     fn unresolved(
         report: &mut xbrlkit_report_types::CanonicalReport,
         message: String,
-    ) -> xbrlkit_taxonomy_types::DimensionTaxonomy {
+    ) -> (xbrlkit_taxonomy_types::DimensionTaxonomy, Option<String>) {
         report.findings.push(ValidationFinding::new(
             "XBRL.TAXONOMY.UNRESOLVED",
             "error",
             message,
         ));
-        xbrlkit_taxonomy_types::DimensionTaxonomy::new()
+        (xbrlkit_taxonomy_types::DimensionTaxonomy::new(), None)
     }
 
     let Some(cache_dir) = cache else {
@@ -606,9 +621,13 @@ fn resolve_filing_taxonomy(
         taxonomy_loader::TaxonomyLoader::with_cache_dir(cache_dir)
     } else {
         taxonomy_loader::TaxonomyLoader::offline_with_cache_dir(cache_dir)
-    };
-    match loader.load(&entrypoint.to_string_lossy()) {
-        Ok(taxonomy) => taxonomy,
+    }
+    // The filed schema is untrusted: it may only reach its own attachments.
+    .with_local_root(entry_dir);
+    let result = loader.load(&entrypoint.to_string_lossy());
+    warn_cache_write_errors(&loader);
+    match result {
+        Ok(taxonomy) => (taxonomy, Some(loader.dts_digest())),
         Err(error) => unresolved(
             report,
             format!(
@@ -622,11 +641,29 @@ fn resolve_filing_taxonomy(
 /// Rewrites staged paths in a loader message as submission-relative names, so
 /// the report stays deterministic and does not disclose the local directory.
 fn without_staging_dir(message: &str, staging_dir: &Path) -> String {
-    let dir = staging_dir.to_string_lossy();
-    message
-        .replace(&format!("{dir}/"), "")
-        .replace(&format!("{dir}\\"), "")
-        .replace(&*dir, "the submission")
+    fn remove_dir(message: &str, dir: &Path) -> String {
+        let dir = dir.to_string_lossy();
+        message
+            .replace(&format!("{dir}/"), "")
+            .replace(&format!("{dir}\\"), "")
+            .replace(&*dir, "the submission")
+    }
+    match staging_dir.canonicalize() {
+        // A symlinked temporary root can be the suffix of its canonical path.
+        Ok(canonical) if canonical.as_os_str().len() > staging_dir.as_os_str().len() => {
+            remove_dir(&remove_dir(message, &canonical), staging_dir)
+        }
+        Ok(canonical) => remove_dir(&remove_dir(message, staging_dir), &canonical),
+        Err(_) => remove_dir(message, staging_dir),
+    }
+}
+
+/// Reports documents that a later offline run will miss. They do not affect
+/// this run's verdict, so they stay off the report and the exit code.
+fn warn_cache_write_errors(loader: &taxonomy_loader::TaxonomyLoader) {
+    for (url, error) in loader.cache_write_errors() {
+        eprintln!("warning: {url} was not saved to the taxonomy cache: {error}");
+    }
 }
 
 /// This filing lane stages flat EDGAR attachment names, not filesystem paths.

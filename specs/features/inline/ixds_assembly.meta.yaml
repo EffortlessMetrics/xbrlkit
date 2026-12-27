@@ -42,3 +42,20 @@ scenarios:
       - crates/xbrlkit-bdd-steps
       - specs/features/inline
       - fixtures/synthetic/inline
+  SCN-XK-IXDS-003:
+    ac_id: AC-XK-IXDS-002
+    req_id: REQ-XK-IXDS
+    crates: [xbrlkit-inline, xbrlkit-validation, xbrlkit-scenario-runner]
+    fixtures: [synthetic/inline/ixds-two-file-01, synthetic/inline/ixds-escaped-01]
+    profile_pack: sec/efm-77/opco
+    receipts: [ixds.assembly.v1, validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: direct
+    allowed_edit_roots:
+      - crates/ixhtml-scan
+      - crates/scenario-runner
+      - fixtures/synthetic/inline/ixds-escaped-01
+      - specs/features/inline
+      - tests/goldens/feature.grid.v1.json
+      - Cargo.lock
