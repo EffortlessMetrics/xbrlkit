@@ -72,6 +72,8 @@ alpha.4 CLI archive must still give 14 required facts and zero missing-fact
 errors on the valid fixture. Check each dependency-closed subset. With
 the new CLI, check that an unmigrated pack reports a configuration failure,
 then verify the migrated pack. Keep the two executables in separate roots.
+Run the [non-annual replay](#quarterly-and-current-report-replay) against
+both the embedded and migrated packs.
 Use `cargo xtask publish-plan` for order. The taxonomy loader must be
 available before packaging validation because of a development dependency.
 For recovery, read the visibility bits in `cargo xtask publish-plan` order.
@@ -94,3 +96,30 @@ registry and dry-run only missing packages before resuming. Fix published
 defects in a new version. Keep full EFM conformance, complete dimensional
 validation, multi-document inline assembly and broad oracle parity outside
 this release.
+
+## Quarterly and current report replay
+
+The [two Apple receipts](../docs/release-campaign/alpha5-forms.json) include
+SEC source links and SHA-256 digests of the complete submissions, primary
+payloads, embedded filed XML and original CLI JSON. Use unmodified copies
+of the two complete `.txt` files in one local directory. Keep the original
+filenames and line endings. Set `CLI` to the installed alpha.5 executable,
+`SUBMISSIONS` to that directory and `MIGRATED` to a copy of the alpha.4
+profile root with [both data changes](../crates/sec-profile-types/MIGRATION.md).
+From the checkout run these commands with Python 3.12 on Linux.
+
+```sh
+python3 scripts/check-alpha5-forms.py "$CLI" "$SUBMISSIONS"
+python3 scripts/check-alpha5-forms.py "$CLI" "$SUBMISSIONS" --profile-root "$MIGRATED"
+```
+
+Check the installer receipt and the printed CLI SHA-256 to establish
+which build ran. The check uses a copy of the Boot Barn taxonomy cache. It does
+not download filings or allow the CLI to fetch schemas. The 10-Q should
+return 845 facts and the 8-K should return 40, both with exit 0. Replacing
+the only `name="dei:DocumentType"` with `name="aapl:DocumentType"` in
+each copy must retain the fact count and produce exactly one error,
+`SEC.REQUIRED_FACT.DEI_DOCUMENTTYPE`, with exit 1. The checker verifies
+all four CLI outputs byte for byte against their recorded hashes.
+These pins cover this release check. JSON formatting can change between
+versions. A successful replay does not establish full SEC compliance.

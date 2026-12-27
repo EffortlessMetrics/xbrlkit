@@ -1,0 +1,59 @@
+[
+  {
+    "form": "10-Q",
+    "source": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000013/0000320193-26-000013.txt",
+    "bytes": 5809851,
+    "documents": 61,
+    "submission_sha256": "0b3e4c4d187cd10598e99da2eec9ede54bbbe75dfc8a59a2c9dd4f46455a9912",
+    "primary": "aapl-20260328.htm",
+    "payload_sha256": "9efdd833326728b9fd50a567666bfc151578a5ab70a84f7976b5228881f95ebc",
+    "filed_xml_sha256": "7be464d0ce6ba8ac3c1c6fb35ad83ae7a5c97c82f873090d17a947f1718b36f1",
+    "facts": 845,
+    "receipt": {
+      "artifacts": [],
+      "kind": "validation.report",
+      "notes": [
+        "1 finding(s)",
+        "profile: sec/efm-77/opco 3b04ad67df2c864be5767de476531ced8cee21b4725d7d82b9cc452d5f998f1d",
+        "taxonomy: sha256 811d874cc98b5297f544e97ba3d924ba9e1b35446f925b4199a9606002b2efab"
+      ],
+      "result": "success",
+      "subject": "845 facts in 1 member(s)",
+      "version": "v1"
+    },
+    "json_sha256": "7ad9ffef286397494587749f07bffec6d28ba56e3e646f4117400316abe5cfd2",
+    "missing_document_type": {
+      "submission_sha256": "41b6ea901427450b52cf654d16bfe7fc083ae4726c9bb15d9b91a47494c1af49",
+      "payload_sha256": "055d88f77988b02aa0e78cc54ef4244d93d48b5bf758978cbb2a6cbb291d46a5",
+      "json_sha256": "d5c44b08692510f995f9e5766456b9d75ab419ab7cce46bbe774e876a6192e7f"
+    }
+  },
+  {
+    "form": "8-K",
+    "source": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000011/0000320193-26-000011.txt",
+    "bytes": 412047,
+    "documents": 14,
+    "submission_sha256": "c6a8b78864b57200dc6a6e013e03bde36be90461f781bf95f99dd4aa3031f945",
+    "primary": "aapl-20260430.htm",
+    "payload_sha256": "1b17060cf2ae4ac31fb7022cd61a2892f498ba511cffea6980944abf50fb72b5",
+    "filed_xml_sha256": "d122ac04445f2c8e449bd9354584e67cbbaa2f21e40b4c2aee50594b60346819",
+    "facts": 40,
+    "receipt": {
+      "artifacts": [],
+      "kind": "validation.report",
+      "notes": [
+        "profile: sec/efm-77/opco 3b04ad67df2c864be5767de476531ced8cee21b4725d7d82b9cc452d5f998f1d",
+        "taxonomy: sha256 a63f9ab701235f3adfe9bf4326664e47c1488ffe50ba0ec9b47ac0871f2dd845"
+      ],
+      "result": "success",
+      "subject": "40 facts in 1 member(s)",
+      "version": "v1"
+    },
+    "json_sha256": "d65a694cc3b1404cde65717f51510b6dfb722050235c4f46f3b443391ad8d1b8",
+    "missing_document_type": {
+      "submission_sha256": "212c6c4199365617be4b2cb6a7c7451def4775033305c47298944b020b4ea2e6",
+      "payload_sha256": "e8583ea0cfaded8b8012ba61b73aef79675b38557a69310d5f02244a54ffd0c3",
+      "json_sha256": "c0ed2e58c09f99dafa4470a29e64ed0e57a15e6839fb71267503eebe65347626"
+    }
+  }
+]

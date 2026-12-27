@@ -101,9 +101,15 @@ all taxonomy sign constraints.
 Two additional complete Apple submissions were checked outside the
 synthetic suite with the existing 2025 taxonomy cache. The [10-Q](https://www.sec.gov/Archives/edgar/data/320193/000032019326000013/0000320193-26-000013.txt)
 contained 845 facts and the [8-K](https://www.sec.gov/Archives/edgar/data/320193/000032019326000011/0000320193-26-000011.txt)
-contained 40. Both had no error findings. Comparing facts with the XML
-instances in the same submissions checks extraction. It does not establish
-agreement with SEC validation decisions.
+contained 40. Neither had an error finding. The 10-Q had one informational
+duplicate finding. Changing only the DEI DocumentType to the same local name
+in the issuer namespace gave exit 1 and `SEC.REQUIRED_FACT.DEI_DOCUMENTTYPE`
+on each submission. The [receipts and SHA-256 pins](release-campaign/alpha5-forms.json)
+cover both complete submissions and those two edits. The
+[offline replay](../plans/alpha5-readiness.md#quarterly-and-current-report-replay)
+exercises an installed CLI. Comparing facts with the XML instances in the
+same submissions checks extraction. It does not establish agreement with
+SEC validation decisions.
 
 On 123 selected cases with recorded SEC results, the integrated source agreed
 on whether an ordinary error was present in 105 cases. Fourteen SEC-only
