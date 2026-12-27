@@ -39,6 +39,14 @@ Feature: SEC negative value validation
     When the document is validated
     Then the validation report contains a finding with rule ID containing "NEGATIVE_VALUE"
     And the finding subject is "dei:EntityNumberOfEmployees"
+    Given an inline XBRL document with fact "ext:countOfEmployees" valued "-2"
+    When the document is validated
+    Then the validation report contains a finding with rule ID containing "NEGATIVE_VALUE"
+    And the finding subject is "ext:countOfEmployees"
+    Given an inline XBRL document with fact "ext:EmployeeHeadcount" valued "-1"
+    When the document is validated
+    Then the validation report contains a finding with rule ID containing "NEGATIVE_VALUE"
+    And the finding subject is "ext:EmployeeHeadcount"
 
   @alpha-candidate
   @AC-XK-SEC-NEGATIVE-004

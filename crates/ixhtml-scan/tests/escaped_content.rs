@@ -428,4 +428,39 @@ fn unmatched_end_includes_nonvoid_markup_only() {
     invalid_escaped_capture("a</em>b");
     invalid_escaped_capture("a</t:br>b");
     both(&fact("escape='1'", "a<br></br>b"), &["a<br/>b"]);
+    // A void tag can locally escape a foreign default or prefix binding.
+    // Consume its explicit end before looking up the restored binding.
+    both(
+        &fact(r#"escape="1" xmlns="urn:other""#, r#"a<br xmlns=""></br>b"#),
+        &["a<br/>b"],
+    );
+    both(
+        &fact(
+            r#"escape="1" xmlns:h="urn:other""#,
+            r#"a<h:br xmlns:h="http://www.w3.org/1999/xhtml"></h:br>b"#,
+        ),
+        &["a<h:br/>b"],
+    );
+    both(
+        &fact(
+            r#"escape="1" xmlns="urn:other""#,
+            r#"<br>a<br xmlns=""></br>b</br>"#,
+        ),
+        &["<br>a<br/>b</br>"],
+    );
+    both(
+        &fact("escape='1'", r#"a<br xmlns="urn:other">x</br>b"#),
+        &["a<br>x</br>b"],
+    );
+    for body in [
+        r#"a<br xmlns=""/></br>b"#,
+        r#"a<br xmlns="">x</br>b"#,
+        r#"a<br xmlns=""></br></br>b"#,
+        r#"a<br xmlns=""><i>x</i></br>b"#,
+    ] {
+        let raw = fact(r#"escape="1" xmlns="urn:other""#, body);
+        let report = assemble(&[("doc.htm", &doc(&raw))]);
+        assert_eq!(report.findings[0].rule_id, "XBRL.INLINE.ESCAPE", "{body}");
+        assert_eq!(report.facts[0].value, "", "{body}");
+    }
 }

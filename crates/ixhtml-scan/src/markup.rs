@@ -270,6 +270,8 @@ mod tests {
             r#"<ix:nonNumeric escape="1">a<br/>b</ix:nonNumeric>"#,
             r#"<ix:nonNumeric escape="1">a<br xmlns="">b</ix:nonNumeric>"#,
             r#"<ix:nonNumeric escape="1" xmlns="">a<br></br>b</ix:nonNumeric>"#,
+            r#"<ix:nonNumeric escape="1" xmlns="urn:foreign">a<br xmlns=""></br>b</ix:nonNumeric>"#,
+            r#"<ix:nonNumeric escape="1" xmlns="urn:foreign">a<br xmlns=""/>b</ix:nonNumeric>"#,
         ] {
             let report = crate::assemble(&[("a.html", input)]);
             assert!(report.findings.is_empty(), "{input} {:?}", report.findings);

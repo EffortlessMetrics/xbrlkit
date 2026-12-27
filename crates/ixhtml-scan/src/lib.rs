@@ -64,6 +64,9 @@ struct Open<'a> {
 #[derive(Default)]
 struct Scanner<'a> {
     open: Vec<Open<'a>>,
+    // A void start can shadow a foreign binding. Match its optional
+    // adjacent end before consulting the restored namespace or ancestors.
+    pending_void: Option<&'a str>,
     namespaces: BTreeMap<String, String>,
     fragments: Vec<Scanned>,
     text: String,
@@ -87,6 +90,9 @@ fn html_element(prefix: &str, namespace: Option<&str>) -> bool {
 
 impl<'a> Scanner<'a> {
     fn characters(&mut self, data: &str, cdata: bool) {
+        if !data.is_empty() {
+            self.pending_void = None;
+        }
         let offset = self.text.len();
         if cdata {
             self.text.push_str(data);
@@ -159,6 +165,7 @@ impl<'a> Scanner<'a> {
     }
 
     fn start(&mut self, tag: &'a str, other_ids: &mut Vec<String>) {
+        self.pending_void = None;
         let (tag, empty) = tag.strip_suffix('/').map_or((tag, false), |s| (s, true));
         let (name, attributes, supported) = parse_start_tag(tag.trim());
         let mut previous = Vec::new();
@@ -235,10 +242,14 @@ impl<'a> Scanner<'a> {
         });
         if empty || void {
             self.end(name);
+            self.pending_void = (void && !empty).then_some(name);
         }
     }
 
     fn end(&mut self, name: &str) {
+        if self.pending_void.take() == Some(name) {
+            return;
+        }
         let Some(position) = self.open.iter().rposition(|element| element.name == name) else {
             // An XHTML void start tag was closed immediately in start().
             let (prefix, local) = name.split_once(':').unwrap_or(("", name));

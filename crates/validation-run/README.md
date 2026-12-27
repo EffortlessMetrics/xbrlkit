@@ -62,3 +62,13 @@ See the SEC staff [April 2026](https://www.sec.gov/files/edgar/filer-information
 and [October 2026](https://www.sec.gov/files/edgar/filer-information/specifications/xbrl-guide-2026-10-23.pdf#page=26)
 EDGAR XBRL Guides, sections 3.1 through 3.1.7. Local findings describe this validator's
 scope. They do not establish SEC acceptance.
+
+## Sign checks
+
+The negative-value rule checks explicitly prohibited concepts first.
+Its local-name heuristic also recognizes count and headcount words
+(including plurals) at separators and camel-case boundaries. For example,
+`countOfCustomers` and `EmployeeHeadcount` trigger the check.
+`AccountsReceivable` and `DiscountRate` allow signed changes unless an
+explicit rule prohibits them. A concept name alone cannot establish
+every valid sign for an extension taxonomy.

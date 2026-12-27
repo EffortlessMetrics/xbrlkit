@@ -83,7 +83,12 @@ impl<'a, 'input> Content<'a, 'input> {
 }
 
 fn html(node: Node<'_, '_>) -> bool {
-    matches!(node.tag_name().namespace(), None | Some(XHTML))
+    match node.tag_name().namespace() {
+        // roxmltree preserves an explicit default namespace reset as "".
+        // As in the fragment scanner, only unprefixed names fall back to HTML.
+        Some("") => !name(node).contains(':'),
+        ns => matches!(ns, None | Some(XHTML)),
+    }
 }
 
 fn name<'a>(node: Node<'a, '_>) -> &'a str {

@@ -116,17 +116,29 @@ fn concept_prohibits_negative(concept: &str, prohibited_concepts: &[String]) -> 
 }
 
 fn is_count_word(word: &str) -> bool {
-    if ["count", "counts", "headcount", "headcounts"]
-        .iter()
-        .any(|token| word.eq_ignore_ascii_case(token))
-    {
-        return true;
+    let is_count = |part: &str| {
+        ["count", "counts", "headcount", "headcounts"]
+            .iter()
+            .any(|token| part.eq_ignore_ascii_case(token))
+    };
+    // Split lowerCamelCase and acronyms (USCount, DISCOUNTRate) without
+    // allocating or taking a substring out of an unrelated word.
+    let mut chars = word.char_indices().peekable();
+    let mut start = 0;
+    let mut previous_lower = false;
+    while let Some((i, ch)) = chars.next() {
+        if i != 0
+            && ch.is_uppercase()
+            && (previous_lower || chars.peek().is_some_and(|(_, next)| next.is_lowercase()))
+        {
+            if is_count(&word[start..i]) {
+                return true;
+            }
+            start = i;
+        }
+        previous_lower = ch.is_lowercase();
     }
-    word.match_indices("Count").any(|(start, token)| {
-        let rest = &word[start + token.len()..];
-        let tail = rest.strip_prefix('s').unwrap_or(rest);
-        tail.is_empty() || tail.starts_with(char::is_uppercase)
-    })
+    is_count(&word[start..])
 }
 
 #[cfg(test)]
@@ -151,6 +163,12 @@ mod tests {
             "{http://fasb.org/us-gaap/2025}IncreaseDecreaseInAccountsReceivable",
             "us-gaap:IncreaseDecreaseInAccountsPayable",
             "ext:DiscountRate",
+            "ext:DISCOUNTRate",
+            "ext:ACCOUNTS",
+            "ext:countdown",
+            "ext:Counterbalance",
+            "ext:Countries",
+            "ext:CustomerCountry",
             "ext:CounterpartyExposure",
             "ext:CountryRiskAdjustment",
             "{https://shares.example/count/}NetIncomeLoss",
@@ -175,6 +193,14 @@ mod tests {
             "ext:AccountCount",
             "ext:Headcount",
             "ext:CountOfCustomers",
+            "ext:countOfCustomers",
+            "ext:countsByEntity",
+            "ext:EmployeeHeadcount",
+            "ext:headcountOfEmployees",
+            "ext:HeadcountsOfEmployees",
+            "ext:employeeHeadcounts",
+            "ext:CustomerCOUNT",
+            "ext:USCountOfCustomers",
             "ext:Employees_Count",
             "ext:EventCounts",
             "ext:NumberOfEmployees",
