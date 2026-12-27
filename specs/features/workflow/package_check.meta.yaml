@@ -5,7 +5,7 @@ scenarios:
   SCN-XK-WORKFLOW-006:
     ac_id: AC-XK-WORKFLOW-004
     req_id: REQ-XK-WORKFLOW
-    crates: [xtask, xbrlkit-rs]
+    crates: [xtask, xbrlkit-rs, xbrlkit-cli, xbrlkit-bdd-steps]
     fixtures: []
     receipts: [scenario.run.v1]
     suite: synthetic
@@ -13,6 +13,7 @@ scenarios:
     execution: bdd
     allowed_edit_roots:
       - Cargo.toml
+      - Cargo.lock
       - CHANGELOG.md
       - crates
       - docs/how-to

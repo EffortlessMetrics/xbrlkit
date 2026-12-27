@@ -6,7 +6,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-description.workspace = true
+description = "Rust facade for XBRL ingestion, inline filing checks and report comparison"
 
 [lib]
 path = "src/lib.rs"

@@ -1,10 +1,26 @@
 # xbrlkit-cli
 
+## 0.2.0-alpha.5
+
+With Rust 1.100.1, install the candidate into a dedicated root once the
+cohort is available in your registry. The executable is named `xbrlkit-cli`
+in both releases. Calling the absolute path selects the intended version.
+
+```sh
+cargo +1.100.1 install xbrlkit-cli --locked --version '=0.2.0-alpha.5' --root "$HOME/.xbrlkit/0.2.0-alpha.5"
+"$HOME/.xbrlkit/0.2.0-alpha.5/bin/xbrlkit-cli" --version
+```
+
+See the [upgrade guide](../../docs/how-to/alpha5-migration.md) for the
+source install and saved-profile changes.
+
+## Published alpha.4
+
 Install the published CLI with Rust 1.100.1.
 
 ```sh
-cargo +1.100.1 install xbrlkit-cli --version 0.1.0-alpha.4 --locked
-xbrlkit-cli describe-profile --profile sec/efm-77/opco --json
+cargo +1.100.1 install xbrlkit-cli --locked --version '=0.1.0-alpha.4' --root "$HOME/.xbrlkit/0.1.0-alpha.4"
+"$HOME/.xbrlkit/0.1.0-alpha.4/bin/xbrlkit-cli" describe-profile --profile sec/efm-77/opco --json
 ```
 
 By default the CLI uses its embedded `sec/efm-77/opco` snapshot, even inside

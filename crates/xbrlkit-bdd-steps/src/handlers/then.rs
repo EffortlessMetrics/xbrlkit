@@ -972,6 +972,16 @@ fn handle_taxonomy_storage_assertion(world: &mut World, step: &Step) -> anyhow::
         return Ok(true);
     }
 
+    if step.text == "the CLI version matches its publication metadata" {
+        world
+            .streaming_state
+            .package_inventory
+            .as_ref()
+            .context("publication inventory has not been loaded")?
+            .assert_cli_version(&world.repo_root)?;
+        return Ok(true);
+    }
+
     if step.text == "private packages are excluded from the publication inventory" {
         let inventory = world
             .streaming_state

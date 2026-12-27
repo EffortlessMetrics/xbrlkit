@@ -15,6 +15,20 @@ fn cli(args: &[&str]) -> anyhow::Result<Output> {
         .context("running xbrlkit-cli")
 }
 
+#[test]
+fn version_identifies_the_installed_package() -> anyhow::Result<()> {
+    for flag in ["--version", "-V"] {
+        let out = cli(&[flag])?;
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert_eq!(stderr(&out), "");
+        assert_eq!(
+            String::from_utf8(out.stdout)?.trim_end(),
+            concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION"))
+        );
+    }
+    Ok(())
+}
+
 /// Runs with a stdout whose reader is already gone.
 fn cli_with_closed_stdout(args: &[&str]) -> anyhow::Result<Output> {
     let (reader, writer) = std::io::pipe().context("pipe")?;

@@ -1,4 +1,4 @@
-# Alpha.5 release plan
+# 0.2.0-alpha.5 release plan
 
 Start from [#524](https://github.com/EffortlessMetrics/xbrlkit/pull/524) and the
 [scenario ledger](../specs/spec_ledger.yaml). Keep the
@@ -6,6 +6,13 @@ Start from [#524](https://github.com/EffortlessMetrics/xbrlkit/pull/524) and the
 installable. The target is a reproducible verdict for a single inline primary
 in an SEC submission, offline, with the bundled `sec/efm-77/opco` rules and a
 local taxonomy cache. The verdict covers selected rules only.
+
+The candidate keeps [the eleven public names](../docs/reference/repo-map.md)
+and pins internal requirements to `=0.2.0-alpha.5`. See the
+[upgrade guide](../docs/how-to/alpha5-migration.md) for application changes
+and the [evidence limits](../docs/STATUS.md) for the current v77 scope.
+The steps below describe the integration plan. Publication requires a separate
+decision on the final reviewed commit.
 
 ## Integration order
 
@@ -58,12 +65,17 @@ cargo publish --workspace --dry-run --locked --registry crates-io
 ```
 
 Confirm the eleven-package set against the registry, exercise the installed
-CLI outside the checkout, and build an external facade consumer. Also run
-the exact alpha.4 facade against the new siblings with the profile from the
-alpha.4 CLI archive. The valid DEI fixture must have all 14 required facts
-and zero missing-fact errors. Follow the publication order in
-[#524](https://github.com/EffortlessMetrics/xbrlkit/pull/524). Publish the
-qualified commit, check registry checksums and VCS commit IDs, then run a
+CLI outside the checkout, and build an external facade consumer. Verify
+the exact alpha.4 facade with both cohorts visible. Fresh, retained and
+updated locks must resolve only alpha.4 siblings. The profile from the
+alpha.4 CLI archive must still give 14 required facts and zero missing-fact
+errors on the valid fixture. Check each dependency-closed subset. With
+the new CLI, check that an unmigrated pack reports a configuration failure,
+then verify the migrated pack. Keep the two executables in separate roots.
+Use `cargo xtask publish-plan` for order. The taxonomy loader must be
+available before packaging validation because of a development dependency.
+After authorization, publish the qualified commit, check registry checksums
+and VCS commit IDs, then run a
 fresh registry consumer and CLI installation. Only then tag that commit
 and create the GitHub prerelease. Record the result under
 [release-campaign](../docs/release-campaign/).

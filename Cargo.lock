@@ -1780,7 +1780,7 @@ checksum = "9edde0db4769d2dc68579893f2306b26c6ecfbe0ef499b013d731b7b9247e0b9"
 
 [[package]]
 name = "xbrlkit-bdd"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "tempfile",
@@ -1794,7 +1794,7 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-bdd-steps"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -1816,7 +1816,7 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-cli"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "clap",
@@ -1837,7 +1837,7 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-contexts"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "roxmltree",
@@ -1848,7 +1848,7 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-feature-grid"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "serde",
@@ -1861,7 +1861,7 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-inline"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "iri-string",
@@ -1874,7 +1874,7 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-profiles"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "serde",
@@ -1884,7 +1884,7 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-receipts"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -1892,7 +1892,7 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-report-types"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "serde",
@@ -1901,7 +1901,7 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-rs"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "quick-xml",
@@ -1921,14 +1921,14 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-scenario-contract"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "xbrlkit-scenario-runner"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "serde",
@@ -1944,7 +1944,7 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-stream"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "quick-xml",
@@ -1953,7 +1953,7 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-taxonomy-loader"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "percent-encoding",
@@ -1971,7 +1971,7 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-taxonomy-types"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "serde",
@@ -1981,7 +1981,7 @@ dependencies = [
 
 [[package]]
 name = "xbrlkit-validation"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "regex",
@@ -2001,7 +2001,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.0-alpha.5"
+version = "0.2.0-alpha.5"
 dependencies = [
  "anyhow",
  "clap",

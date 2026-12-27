@@ -25,7 +25,7 @@ Exit codes:
 const EXIT_UNUSABLE: u8 = 2;
 
 #[derive(Debug, Parser)]
-#[command(name = "xbrlkit")]
+#[command(name = env!("CARGO_PKG_NAME"), version)]
 #[command(about = "Scenario-driven XBRL / EDGAR workspace CLI", after_help = EXIT_CODES)]
 struct Cli {
     /// Load profile packs from this directory tree instead of the packaged

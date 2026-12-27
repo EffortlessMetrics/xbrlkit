@@ -12,5 +12,13 @@ Use `load_profile_from_workspace(root, id)` for `<root>/profiles/<id>/` or
 configured SEC rules. The [alpha.4 CLI](../xbrlkit-cli/README.md) embeds
 `sec/efm-77/opco` and accepts an explicit `--profile-root` override.
 
-The unreleased alpha.5 library adds
+When the new version is available in your registry, use the following pin.
+
+```toml
+[dependencies]
+xbrlkit-profiles = "=0.2.0-alpha.5"
+```
+
+[Migrate saved packs](MIGRATION.md) before checking filings.
+The 0.2.0-alpha.5 library adds
 [`load_packaged_profile("sec/efm-77/opco")`](src/packaged.rs).

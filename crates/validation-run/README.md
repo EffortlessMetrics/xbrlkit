@@ -2,6 +2,15 @@
 
 Validate inline members, contexts and dimensional data. See the [supported checks](../../docs/STATUS.md).
 
+## 0.2.0-alpha.5 dependency
+
+Use this exact version when it is available in your registry.
+
+```toml
+[dependencies]
+xbrlkit-validation = "=0.2.0-alpha.5"
+```
+
 ## Published alpha.4 dependency
 
 ```toml

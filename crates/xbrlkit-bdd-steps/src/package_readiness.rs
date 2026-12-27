@@ -31,7 +31,7 @@ pub const EXPECTED_PRIVATE_PACKAGES: [&str; 6] = [
     "xtask",
 ];
 
-const EXPECTED_VERSION: &str = "0.1.0-alpha.5";
+const EXPECTED_VERSION: &str = env!("CARGO_PKG_VERSION");
 const EXPECTED_LICENSE: &str = "AGPL-3.0-or-later";
 const EXPECTED_REPOSITORY: &str = "https://github.com/EffortlessMetrics/xbrlkit";
 const EXPECTED_RUST_VERSION: &str = "1.100.1";
@@ -276,6 +276,39 @@ impl Inventory {
         }
     }
 
+    /// Run the binary from this checkout. A binary on PATH may be another release.
+    pub fn assert_cli_version(&self, repo_root: &Path) -> Result<()> {
+        let cli = self
+            .publishable
+            .iter()
+            .find(|p| p.name == EXPECTED_CLI_PACKAGE)
+            .context("no publishable CLI")?;
+        let output = Command::new("cargo")
+            .args([
+                "run",
+                "--quiet",
+                "--offline",
+                "--locked",
+                "-p",
+                &cli.name,
+                "--",
+                "--version",
+            ])
+            .current_dir(repo_root)
+            .output()
+            .context("running the workspace CLI with --version")?;
+        let actual = String::from_utf8(output.stdout)?;
+        let expected = format!("{} {}", cli.name, cli.version);
+        if !output.status.success() || actual.trim_end() != expected {
+            bail!(
+                "expected {expected:?}, got {actual:?} with {}: {}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        Ok(())
+    }
+
     /// Re-assert that no private package appears in the publication inventory.
     pub fn assert_private_excluded(&self) -> Result<()> {
         if self.private.is_empty() {
@@ -370,7 +403,36 @@ fn load_metadata(repo_root: &Path) -> Result<Metadata> {
             repo_root.display()
         )
     })?;
+    check_public_requirements(&value)?;
     Metadata::from_json(&value)
+}
+
+/// Local paths can conceal a broader requirement after publication. Inspect the
+/// actual package name (including renamed dependencies) and the registry range.
+fn check_public_requirements(metadata: &Value) -> Result<()> {
+    let expected = format!("={EXPECTED_VERSION}");
+    for package in metadata["packages"]
+        .as_array()
+        .context("missing packages")?
+    {
+        let name = required_str(package, "name")?;
+        if !EXPECTED_PUBLIC_PACKAGES.contains(&name) {
+            continue;
+        }
+        for dep in package["dependencies"]
+            .as_array()
+            .context("missing dependencies")?
+        {
+            let sibling = required_str(dep, "name")?;
+            if EXPECTED_PUBLIC_PACKAGES.contains(&sibling) {
+                let req = required_str(dep, "req")?;
+                if req != expected {
+                    bail!("{name} requires {sibling} {req}, expected {expected}");
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Validates a Cargo metadata snapshot against the expected publication inventory.
@@ -536,8 +598,26 @@ fn edge_violations(
 mod tests {
     use super::*;
 
+    #[test]
+    fn public_sibling_pins_use_real_package_names() -> Result<()> {
+        let mut metadata = serde_json::json!({"packages": [{
+            "name": "xbrlkit-rs",
+            "dependencies": [
+                {"name": "xbrlkit-taxonomy-loader", "rename": "taxonomy-loader", "req": format!("={EXPECTED_VERSION}")},
+                {"name": "serde", "req": "^1"}
+            ]
+        }]});
+        check_public_requirements(&metadata)?;
+        for req in [format!("^{EXPECTED_VERSION}"), "=0.1.0-alpha.4".to_string()] {
+            metadata["packages"][0]["dependencies"][0]["req"] = req.into();
+            let error = check_public_requirements(&metadata).expect_err("incompatible sibling");
+            assert!(error.to_string().contains("xbrlkit-taxonomy-loader"));
+        }
+        Ok(())
+    }
+
     fn package_id(name: &str) -> String {
-        format!("path+file:///repo/{name}#0.1.0-alpha.5")
+        format!("path+file:///repo/{name}#{EXPECTED_VERSION}")
     }
 
     fn publishable_package(name: &str) -> PackageMetadata {
@@ -792,7 +872,7 @@ mod tests {
                 {
                     "id": "pkg-public",
                     "name": "xbrlkit-cli",
-                    "version": "0.1.0-alpha.5",
+                    "version": EXPECTED_VERSION,
                     "license": "AGPL-3.0-or-later",
                     "repository": "https://github.com/EffortlessMetrics/xbrlkit",
                     "rust_version": "1.100.1",
@@ -801,7 +881,7 @@ mod tests {
                 {
                     "id": "pkg-private",
                     "name": "xtask",
-                    "version": "0.1.0-alpha.5",
+                    "version": EXPECTED_VERSION,
                     "license": "AGPL-3.0-or-later",
                     "repository": "https://github.com/EffortlessMetrics/xbrlkit",
                     "rust_version": "1.100.1",

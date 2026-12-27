@@ -12,14 +12,20 @@ A successful run does not establish full XBRL, dimensional or EFM conformance.
 
 Use **Rust 1.100.1** (the [minimum and pinned toolchain](rust-toolchain.toml)).
 The [published packages](docs/release-campaign/publication-2026-12-14-alpha4.md)
-are **0.1.0-alpha.4**. This checkout develops **0.1.0-alpha.5**.
+are **0.1.0-alpha.4**. This checkout develops **0.2.0-alpha.5**.
 See the [package and import migration map](docs/reference/repo-map.md) and
 [support limits and acceptance tests](docs/STATUS.md).
+
+The [upgrade guide](docs/how-to/alpha5-migration.md) covers exact dependency
+pins, separate CLI installation roots, SEC profile migration and the report
+fields lost by a typed round trip through alpha.4.
 
 ## Install the alpha.4 CLI
 
 With Rust 1.100.1 installed through rustup and Cargo’s bin directory on your
-PATH, run these commands from any directory.
+PATH, run these commands from any directory. If you already use another
+version, follow the [separate-root instructions](docs/how-to/alpha5-migration.md#cli)
+to keep both executables.
 
 ```sh
 cargo +1.100.1 install xbrlkit-cli --version 0.1.0-alpha.4 --locked
@@ -93,6 +99,19 @@ include context and taxonomy types. JSON exports contain the internal report
 with unresolved context and unit IDs.
 
 ## Work from source (unreleased alpha.5)
+
+From this checkout, run the candidate without replacing an installed CLI.
+
+```sh
+cargo +1.100.1 run --locked -p xbrlkit-cli -- --version
+cargo +1.100.1 run --locked -p xbrlkit-cli -- validate-filing \
+  corpus/sec/aapl-10-k-2026/0000320193-26-000026.txt \
+  --taxonomy-cache corpus/sec/aapl-10-k-2026/taxonomy-cache \
+  --profile sec/efm-77/opco --json
+```
+
+Check for `xbrlkit-cli 0.2.0-alpha.5` and a completed filing receipt.
+Exit 0 covers only the [implemented checks](docs/STATUS.md).
 
 The [source example](crates/xbrlkit-core/src/lib.rs) uses the new submission
 and filing APIs, `load_packaged_profile` and the re-exported `TaxonomyLoader`.

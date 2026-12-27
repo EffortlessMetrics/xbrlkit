@@ -6,7 +6,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-description.workspace = true
+description = "Inline XBRL validation and selected SEC operating-company filing checks"
 
 [lib]
 path = "src/lib.rs"

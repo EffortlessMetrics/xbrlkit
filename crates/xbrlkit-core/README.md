@@ -12,7 +12,17 @@ Import `xbrlkit_rs`. Supply a profile with `load_profile_from_workspace` or
 `load_profile_from_strs`. For taxonomy loading, depend separately on
 `xbrlkit-taxonomy-loader`. See the [migration map](../../docs/reference/repo-map.md).
 
-## Unreleased alpha.5 source
+## 0.2.0-alpha.5
+
+When available in your registry, use this exact facade version.
+
+```toml
+[dependencies]
+xbrlkit-rs = "=0.2.0-alpha.5"
+```
+
+Read the [upgrade guide](../../docs/how-to/alpha5-migration.md) before
+reusing an existing profile or exchanging reports between versions.
 
 The [submission example](src/lib.rs) uses the new `load_packaged_profile`,
 `TaxonomyLoader`, `assemble_submission` and `validate_filing` exports.

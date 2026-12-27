@@ -6,7 +6,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-description.workspace = true
+description = "SEC validation profiles and the packaged EFM v77 operating-company rules for xbrlkit"
 
 [lib]
 path = "src/lib.rs"

@@ -54,3 +54,13 @@ one `SEC.PROFILE.REQUIRED_FACT_NAMESPACES` error and skips all missing-fact
 findings for that check. A filing receipt records an error and independent
 findings remain. Treat this as a configuration problem. The filing's
 required facts have not yet been assessed.
+
+## Filing evidence after preflight
+
+The filing path uses the parsed inline occurrence and context for `DocumentType`,
+CIK and period end. Keep the parsed members, context declarations and header
+when constructing `FilingRunInput`. Missing header evidence can produce
+`SEC.REQUIRED_FACTS.HEADER_UNAVAILABLE`. Unverifiable values and ineligible
+durations can produce `SEC.REQUIRED_FACTS.VALUE_UNVERIFIED` and
+`SEC.DEI.REQUIRED_CONTEXT`. Existing Rust struct literals may need to specify
+`required_fact_forms` as well as the namespace map.

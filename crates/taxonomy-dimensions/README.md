@@ -4,11 +4,13 @@ Represent XBRL dimensions, domains, members and hypercubes. Use
 [`xbrlkit-taxonomy-loader`](https://crates.io/crates/xbrlkit-taxonomy-loader)
 to read a taxonomy from schemas and linkbases.
 
-## Usage
+## 0.2.0-alpha.5 usage
+
+Use this exact version when it is available in your registry.
 
 ```toml
 [dependencies]
-xbrlkit-taxonomy-types = "=0.1.0-alpha.5"
+xbrlkit-taxonomy-types = "=0.2.0-alpha.5"
 ```
 
 An explicit axis can have multiple domains in different link roles.

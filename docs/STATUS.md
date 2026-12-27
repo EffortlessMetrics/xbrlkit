@@ -47,7 +47,7 @@ The release provides no public submission importer or filing verdict.
 [features]: https://github.com/EffortlessMetrics/xbrlkit/blob/v0.1.0-alpha.4/crates/taxonomy-loader/Cargo.toml
 [edgar]: https://github.com/EffortlessMetrics/xbrlkit/blob/v0.1.0-alpha.4/crates/edgar-identity/src/lib.rs
 
-## Unreleased 0.1.0-alpha.5 source
+## Unreleased 0.2.0-alpha.5 source
 
 - **Submission manifest.** `inspect-submission` and `load_from_submission`
   read SEC headers and document blocks and retain co-registrants. A count
@@ -81,6 +81,32 @@ The release provides no public submission importer or filing verdict.
   also considers unit ID, decimals, language and nil state. In both versions,
   JSON is an internal report projection. It lacks the context and unit
   definitions needed for an OIM exchange document.
+
+## Filing limits in 0.2.0-alpha.5
+
+The v77 operating-company profile checks required names against configured
+namespaces. The [profile migration](../crates/sec-profile-types/MIGRATION.md)
+and [filing rules](../crates/validation-run/README.md) explain which values,
+contexts and header fields supply evidence. There is no bundled v78 profile.
+
+On 123 selected cases with recorded SEC results, the integrated source agreed
+on whether an ordinary error was present in 105 cases. Fourteen SEC-only
+differences persisted, including two extra Apple facts in a disallowed
+dimensional context. Four additional cases were stricter locally. A nil current
+fact failed locally even when a prior duration had a usable value.
+These are targeted regression cases, not a population error rate.
+
+Axis membership does not establish whether a primary item may use that axis.
+Role-aware closed-hypercube applicability remains unchecked. Cache hits and a
+taxonomy digest cannot prove that a schema was imported from a permitted
+location or that every combination of versions is allowed. In particular,
+a reference dated 2099 backed by cached 2026 bytes and mixed DEI 2025 and
+2026 imports with US GAAP 2026 need independent checks.
+
+All 147 escaped values on the two pinned filings matched the reference.
+Eleven of 112 additional escaping controls still differed. The SEC transform
+namespace uses HTTP. Support for its HTTPS spelling is a Rust extension.
+An exit status of 0 does not imply SEC acceptance.
 
 For remaining release work, see the [alpha.5 plan](../plans/alpha5-readiness.md).
 For current scenario selection, use the [compiled grid](../tests/goldens/feature.grid.v1.json)

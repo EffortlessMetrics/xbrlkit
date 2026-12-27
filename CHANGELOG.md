@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-### 0.1.0-alpha.5 (unreleased)
+### 0.2.0-alpha.5 (unreleased)
+
+- Move the eleven public packages to a separate numeric line and pin sibling requirements exactly. Published alpha.4 consumers can resolve their original libraries. See the [upgrade guide](docs/how-to/alpha5-migration.md) before changing versions.
+- Add `xbrlkit-cli --version`. Install each CLI into its own root to keep both binaries.
+- Preserve escaped inline content and continuations in the supported cases. Resolve equivalent context and unit declarations for duplicate comparisons. Distinguish nil, language and conflicting values. An alpha.4 typed report round trip drops the new nil and language fields.
+- Require complete ballot glyphs and English durations. Add the SEC state or province, exchange, filer category and week transforms. The HTTPS namespace alias is a Rust extension.
+- Reject incomplete namespace maps before reporting missing required facts. Check filing evidence for DocumentType, CIK and period end under the [v77 operating-company profile](crates/sec-profile-types/MIGRATION.md). A current nil with an earlier usable duration can produce a stricter verdict. Read the [acceptance limits](docs/STATUS.md).
 
 - Add an offline SEC submission-to-verdict CLI path with namespace-aware facts, pinned taxonomy inputs, and a profile-bound receipt. The pinned Apple and Boot Barn filings exercise selected rules; this is not a full EFM conformance claim.
 - `validate-filing` validates only the primary document. A submission with inline XBRL in any other document, or with none at all, is refused as unsupported (exit code 2) and the documents are named. An inline filing fee exhibit only adds an `XBRL.INLINE.MEMBER_NOT_VALIDATED` warning.
