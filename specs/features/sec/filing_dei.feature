@@ -80,3 +80,23 @@ Feature: Compare required filing identities with the submission header
     And the single filing edit in "synthetic/sec/required-facts/unverified-format"
     When I validate the filing
     Then the validation report contains rule "SEC.REQUIRED_FACTS.VALUE_UNVERIFIED"
+
+  @alpha-active
+  @AC-XK-SEC-DEI-008
+  @SCN-XK-SEC-DEI-008
+  @speed.fast
+  Scenario: A quarterly report omits annual and auditor facts
+    Given the profile pack "sec/efm-77/opco"
+    And the fixture directory "synthetic/sec/required-facts/quarterly"
+    When I validate the filing
+    Then the validation report has no error findings
+
+  @alpha-active
+  @AC-XK-SEC-DEI-009
+  @SCN-XK-SEC-DEI-009
+  @speed.fast
+  Scenario: An ordinary current report omits fiscal and annual facts
+    Given the profile pack "sec/efm-77/opco"
+    And the fixture directory "synthetic/sec/required-facts/current-report"
+    When I validate the filing
+    Then the validation report has no error findings

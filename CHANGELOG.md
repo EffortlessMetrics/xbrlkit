@@ -6,6 +6,9 @@
 
 - Move the eleven public packages to a separate numeric line and pin sibling requirements exactly. Published alpha.4 consumers can resolve their original libraries. See the [upgrade guide](docs/how-to/alpha5-migration.md) before changing versions.
 - Add `xbrlkit-cli --version`. Install each CLI into its own root to keep both binaries.
+- Scope annual and fiscal requirements by submission form. Saved operating-company profiles need the form mapping as well as the namespace bindings to match the embedded policy.
+- Accept signed changes in accounts receivable and payable. Ignore namespace text and distinguish counts from account names when inferring sign constraints.
+- Treat a cleared default namespace as unqualified HTML in the loose scanner. Charge nested copies of resolved relative links against the member's URI expansion budget.
 - Preserve escaped inline content and continuations in the supported cases. Resolve equivalent context and unit declarations for duplicate comparisons. Distinguish nil, language and conflicting values. An alpha.4 typed report round trip drops the new nil and language fields.
 - Require complete ballot glyphs and English durations. Add the SEC state or province, exchange, filer category and week transforms. The HTTPS namespace alias is a Rust extension.
 - Reject incomplete namespace maps before reporting missing required facts. Check filing evidence for DocumentType, CIK and period end under the [v77 operating-company profile](crates/sec-profile-types/MIGRATION.md). A current nil with an earlier usable duration can produce a stricter verdict. Read the [acceptance limits](docs/STATUS.md).

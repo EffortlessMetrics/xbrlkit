@@ -124,7 +124,8 @@ fn append(
                         value: a.value(),
                     })
                     .collect();
-                markup::start(out, name(node), html(node), attrs, base)?;
+                // This traversal serializes just one fact at a time.
+                markup::start(out, name(node), html(node), attrs, base, 1)?;
                 if html(node) && markup::void_element(node.tag_name().name()) {
                     if node.has_children() {
                         return Err("void HTML element has child content");

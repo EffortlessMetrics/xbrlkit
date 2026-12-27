@@ -39,6 +39,38 @@ mod tests {
     const OPCO_ID: &str = "sec/efm-77/opco";
 
     #[test]
+    fn filing_form_selects_fiscal_and_annual_requirements() -> anyhow::Result<()> {
+        let p = load_packaged_profile("sec/efm-77/opco")?;
+        let annual = [
+            "dei:DocumentAnnualReport",
+            "dei:AuditorName",
+            "dei:AuditorFirmId",
+            "dei:AuditorLocation",
+        ];
+        for (form, count, require_annual, require_end) in [
+            ("10-K", 14, true, true),
+            ("10-KT/A", 14, true, true),
+            ("10-Q", 10, false, true),
+            ("10-QT/A", 10, false, true),
+            ("8-K", 9, false, false),
+            ("8-K/A", 9, false, false),
+            ("20-F", 14, true, true),
+            ("40-F", 14, true, true),
+            ("6-K", 10, false, true),
+        ] {
+            let required: Vec<_> = p.required_facts_for(form).collect();
+            anyhow::ensure!(required.len() == count, "{form}: {required:?}");
+            for name in &annual {
+                anyhow::ensure!(required.contains(name) == require_annual, "{form}: {name}");
+            }
+            anyhow::ensure!(required.contains(&"dei:CurrentFiscalYearEndDate") == require_end);
+            anyhow::ensure!(required.contains(&"dei:DocumentType"));
+            anyhow::ensure!(required.contains(&"dei:EntityCentralIndexKey"));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn only_packaged_ids_load() -> anyhow::Result<()> {
         let profile = load_packaged_profile(OPCO_ID).context("packaged profile loads")?;
         anyhow::ensure!(profile.id == OPCO_ID);

@@ -59,3 +59,13 @@ Feature: SEC negative value validation
     And an inline XBRL document with fact "us-gaap:NetIncomeLoss" valued "-5000000"
     When the document is validated
     Then the validation report has no findings with severity "error"
+
+  @alpha-candidate
+  @AC-XK-SEC-NEGATIVE-006
+  @SCN-XK-SEC-NEGATIVE-006
+  @speed.fast
+  Scenario: A decrease in accounts receivable may be negative
+    Given the profile pack "sec/efm-77/opco"
+    And an inline XBRL document with fact "us-gaap:IncreaseDecreaseInAccountsReceivable" valued "-5000000"
+    When the document is validated
+    Then the validation report has no findings with severity "error"

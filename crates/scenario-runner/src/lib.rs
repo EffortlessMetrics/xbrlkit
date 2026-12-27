@@ -263,7 +263,9 @@ pub fn assert_scenario_outcome(
     // Table-driven AC assertions — add new ACs here
     match scenario.ac_id.as_deref() {
         // Integrated DEI evidence
-        Some("AC-XK-SEC-DEI-001") => dei::check(execution, &[], "warning"),
+        Some("AC-XK-SEC-DEI-001" | "AC-XK-SEC-DEI-008" | "AC-XK-SEC-DEI-009") => {
+            dei::check(execution, &[], "warning")
+        }
         Some("AC-XK-SEC-DEI-002") => dei::check(execution, &["SEC.DEI.NIL"], "error"),
         Some("AC-XK-SEC-DEI-003") => dei::check(execution, &["SEC.DEI.DOCUMENT_TYPE"], "error"),
         Some("AC-XK-SEC-DEI-004") => dei::check(execution, &["SEC.DEI.REQUIRED_CONTEXT"], "error"),
@@ -366,6 +368,8 @@ pub fn direct_assertion_supported(ac_id: &str) -> bool {
             | "AC-XK-SEC-DEI-005"
             | "AC-XK-SEC-DEI-006"
             | "AC-XK-SEC-DEI-007"
+            | "AC-XK-SEC-DEI-008"
+            | "AC-XK-SEC-DEI-009"
             | "AC-XK-SEC-INLINE-001"
             | "AC-XK-SEC-INLINE-002"
             | "AC-XK-SEC-REQUIRED-001"
@@ -413,7 +417,7 @@ fn check_escaped_ixds(execution: &ScenarioExecution) -> anyhow::Result<()> {
         .as_ref()
         .context("missing validation run")?;
     for (concept, expected) in [
-        ("ex:MarkupNote", "<b>A &amp; B</b><i> C</i>"),
+        ("ex:MarkupNote", "<b>A &amp; B</b><br/><i> C</i>"),
         ("ex:PlainNote", "A & B C"),
     ] {
         let mut values = validation

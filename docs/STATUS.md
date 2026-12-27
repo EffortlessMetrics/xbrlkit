@@ -89,6 +89,22 @@ namespaces. The [profile migration](../crates/sec-profile-types/MIGRATION.md)
 and [filing rules](../crates/validation-run/README.md) explain which values,
 contexts and header fields supply evidence. There is no bundled v78 profile.
 
+With a usable header, the embedded profile requires 14 names on 10-K,
+10 on 10-Q and nine on ordinary 8-K filings. Current fiscal year end stays
+required for 10-Q. The annual indicator and auditor names no longer apply
+to those quarterly or current reports. Item 5.03, the separate quarterly
+indicator and full form-specific filing rules remain unchecked. Negative
+count checks use the local concept name. Signed movements in accounts
+receivable and payable are allowed. The name heuristic cannot determine
+all taxonomy sign constraints.
+
+Two additional complete Apple submissions were checked outside the
+synthetic suite with the existing 2025 taxonomy cache. The [10-Q](https://www.sec.gov/Archives/edgar/data/320193/000032019326000013/0000320193-26-000013.txt)
+contained 845 facts and the [8-K](https://www.sec.gov/Archives/edgar/data/320193/000032019326000011/0000320193-26-000011.txt)
+contained 40. Both had no error findings. Comparing facts with the XML
+instances in the same submissions checks extraction. It does not establish
+agreement with SEC validation decisions.
+
 On 123 selected cases with recorded SEC results, the integrated source agreed
 on whether an ordinary error was present in 105 cases. Fourteen SEC-only
 differences persisted, including two extra Apple facts in a disallowed

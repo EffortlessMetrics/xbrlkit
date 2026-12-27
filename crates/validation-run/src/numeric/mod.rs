@@ -86,16 +86,19 @@ fn concept_prohibits_negative(concept: &str, prohibited_concepts: &[String]) -> 
         return true;
     }
 
-    // Check concept name patterns that imply non-negative
-    let concept_lower = concept.to_lowercase();
+    // Only the local name carries a hint about the quantity. A namespace
+    // URI or a caller's choice of prefix must not change its sign policy.
+    let local = concept.rsplit(['}', ':']).next().unwrap_or(concept);
+    let concept_lower = local.to_ascii_lowercase();
 
     // Shares-related concepts (share counts can't be negative)
     if concept_lower.contains("shares") {
         return true;
     }
 
-    // Count-related concepts
-    if concept_lower.contains("count") {
+    // "Accounts" and "Discount" contain the letters "count" but can
+    // denote signed amounts. Match a count word, including in CamelCase.
+    if local.split(|c: char| !c.is_alphabetic()).any(is_count_word) {
         return true;
     }
 
@@ -112,6 +115,20 @@ fn concept_prohibits_negative(concept: &str, prohibited_concepts: &[String]) -> 
     false
 }
 
+fn is_count_word(word: &str) -> bool {
+    if ["count", "counts", "headcount", "headcounts"]
+        .iter()
+        .any(|token| word.eq_ignore_ascii_case(token))
+    {
+        return true;
+    }
+    word.match_indices("Count").any(|(start, token)| {
+        let rest = &word[start + token.len()..];
+        let tail = rest.strip_prefix('s').unwrap_or(rest);
+        tail.is_empty() || tail.starts_with(char::is_uppercase)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,6 +142,49 @@ mod tests {
             decimals: None,
             member: String::new(),
             ..Fact::default()
+        }
+    }
+
+    #[test]
+    fn account_changes_are_not_counts() {
+        for name in [
+            "{http://fasb.org/us-gaap/2025}IncreaseDecreaseInAccountsReceivable",
+            "us-gaap:IncreaseDecreaseInAccountsPayable",
+            "ext:DiscountRate",
+            "ext:CounterpartyExposure",
+            "ext:CountryRiskAdjustment",
+            "{https://shares.example/count/}NetIncomeLoss",
+            "Count:NetIncomeLoss",
+        ] {
+            assert!(
+                validate_negative_values(&[fact(name, "-42")], &[]).is_empty(),
+                "{name}"
+            );
+        }
+        let name = "ext:IncreaseDecreaseInAccountsPayable";
+        assert_eq!(
+            validate_negative_values(&[fact(name, "-1")], &[name.into()]).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn negative_count_tokens_are_still_rejected() {
+        for name in [
+            "{urn:ext}CustomerCount",
+            "ext:AccountCount",
+            "ext:Headcount",
+            "ext:CountOfCustomers",
+            "ext:Employees_Count",
+            "ext:EventCounts",
+            "ext:NumberOfEmployees",
+            "dei:EntityCommonStockSharesOutstanding",
+        ] {
+            assert_eq!(
+                validate_negative_values(&[fact(name, "-1")], &[]).len(),
+                1,
+                "{name}"
+            );
         }
     }
 

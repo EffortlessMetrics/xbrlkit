@@ -22,3 +22,12 @@ required_facts:
   - dei:AuditorName
   - dei:AuditorFirmId
   - dei:AuditorLocation
+
+# Form scope for the selected v77 presence checks. The separate 8-K Item
+# 5.03 dependency on fiscal year end requires item data we do not check.
+required_fact_forms:
+  dei:CurrentFiscalYearEndDate: [10-K, 10-Q, 20-F, 40-F, 6-K]
+  dei:DocumentAnnualReport: [10-K, 20-F, 40-F]
+  dei:AuditorName: [10-K, 20-F, 40-F]
+  dei:AuditorFirmId: [10-K, 20-F, 40-F]
+  dei:AuditorLocation: [10-K, 20-F, 40-F]

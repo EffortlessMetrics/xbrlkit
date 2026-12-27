@@ -24,7 +24,13 @@ See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.
 
 Use `validate_filing` with the assembled report, parsed members, context declarations and `FilingHeader`.
 The operating-company profile selects the forms, accepted DEI namespaces and required names.
-Only applicable requirements opt into these additional value comparisons.
+For a usable submission form, the packaged profile applies all 14 names on
+10-K, ten on 10-Q and nine on an ordinary 8-K. The latter excludes fiscal
+year end. This does not evaluate the Item 5.03 dependency. Both shorter
+lists omit the annual indicator and three auditor fields. A missing form
+leaves all 14 names active. See the [migration notes](../sec-profile-types/MIGRATION.md)
+for updating a saved pack. Only applicable requirements opt into the
+additional value comparisons below.
 `efm::validate_required_facts` checks concept presence alone. The legacy `validate_html_members` fragment scanner has only lexical names and cannot establish a filing verdict.
 
 | Finding | Level | Meaning |

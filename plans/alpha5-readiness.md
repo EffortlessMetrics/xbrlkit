@@ -74,6 +74,14 @@ the new CLI, check that an unmigrated pack reports a configuration failure,
 then verify the migrated pack. Keep the two executables in separate roots.
 Use `cargo xtask publish-plan` for order. The taxonomy loader must be
 available before packaging validation because of a development dependency.
+For recovery, read the visibility bits in `cargo xtask publish-plan` order.
+Of 76 runtime-closed sets, 75 also satisfy the packaging dependencies.
+At `11111110000` do not add validation by itself. That would produce
+`11111110100` with validation present and the loader absent. This state
+can satisfy runtime resolution but fails the packaging prerequisite.
+Verify all visible checksums and restore the missing loader first.
+A complete cohort needs no uploads.
+
 After authorization, publish the qualified commit, check registry checksums
 and VCS commit IDs, then run a
 fresh registry consumer and CLI installation. Only then tag that commit

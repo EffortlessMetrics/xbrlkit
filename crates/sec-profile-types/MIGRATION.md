@@ -6,7 +6,7 @@ already declares its required fact namespaces.
 
 If you saved the alpha.4 operating-company pack, copy it to a new root. Add
 this top-level entry to `profiles/sec/efm-77/opco/profile.yaml` in that copy.
-Keep the other four files and the required fact names unchanged.
+Keep the exact HTTP namespace spellings.
 
 ```yaml
 required_fact_namespaces:
@@ -14,6 +14,26 @@ required_fact_namespaces:
     - http://xbrl.sec.gov/dei/2025
     - http://xbrl.sec.gov/dei/2026
 ```
+
+For the same form policy as the embedded pack, also append this top-level
+mapping to the copy of `profiles/sec/efm-77/opco/required_facts.yaml`.
+Keep all fourteen names. Leave the three other files unchanged. A pack
+with just the namespace fix resolves names but still applies every
+unscoped requirement on every form.
+
+```yaml
+required_fact_forms:
+  dei:CurrentFiscalYearEndDate: [10-K, 10-Q, 20-F, 40-F, 6-K]
+  dei:DocumentAnnualReport: [10-K, 20-F, 40-F]
+  dei:AuditorName: [10-K, 20-F, 40-F]
+  dei:AuditorFirmId: [10-K, 20-F, 40-F]
+  dei:AuditorLocation: [10-K, 20-F, 40-F]
+```
+
+With a usable submission header, this requires 14 names on a 10-K, 10 on
+a 10-Q and nine on an ordinary 8-K. The Item 5.03 filing dependency is not
+checked. A call with no form still checks the entire list. The checked
+namespace list applies even to requirements inactive for one form.
 
 Check the copy before using it to validate a submission. Replace the three
 paths below with your own.

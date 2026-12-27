@@ -83,6 +83,12 @@ alpha.4 directory for older callers. The required DEI namespaces are
 `http://xbrl.sec.gov/dei/2025` and `http://xbrl.sec.gov/dei/2026`.
 A supported taxonomy year alone supplies no namespace binding.
 
+Copy both the namespace bindings and the `required_fact_forms` mapping
+from the migration guide. A namespace-only update retains the old uniform
+policy and can report annual facts missing on a 10-Q or 8-K. The embedded
+pack uses the submission header to select its requirements. Preserve the
+original 14 names when migrating. A call without a form checks all 14.
+
 An incompatible explicit profile root produces exit 2 with diagnostic
 output on stderr. A borrowed, already-decoded pack can instead yield
 `SEC.PROFILE.REQUIRED_FACT_NAMESPACES` during validation. Fix this before

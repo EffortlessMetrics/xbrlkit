@@ -77,3 +77,20 @@ scenarios:
       - crates/validation-run
       - crates/sec-profile-types
       - specs/features/sec
+
+  SCN-XK-SEC-NEGATIVE-006:
+    ac_id: AC-XK-SEC-NEGATIVE-006
+    req_id: REQ-XK-SEC-NEGATIVE
+    crates: [xbrlkit-validation, xbrlkit-profiles, xbrlkit-report-types, xbrlkit-bdd, xbrlkit-bdd-steps]
+    fixtures: []
+    profile_pack: sec/efm-77/opco
+    receipts: [validation.report.v1, scenario.run.v1]
+    suite: synthetic
+    speed: fast
+    execution: bdd
+    allowed_edit_roots:
+      - crates/validation-run
+      - crates/sec-profile-types
+      - specs/features/sec
+      - specs/spec_ledger.yaml
+      - tests/goldens/feature.grid.v1.json

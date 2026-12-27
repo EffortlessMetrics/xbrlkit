@@ -79,6 +79,12 @@ struct Scanner<'a> {
     member: usize,
 }
 
+// In loose HTML, clearing the default namespace is equivalent to no
+// default declaration. Never give a prefixed name this fallback.
+fn html_element(prefix: &str, namespace: Option<&str>) -> bool {
+    namespace == Some(XHTML) || (prefix.is_empty() && matches!(namespace, None | Some("")))
+}
+
 impl<'a> Scanner<'a> {
     fn characters(&mut self, data: &str, cdata: bool) {
         let offset = self.text.len();
@@ -170,7 +176,7 @@ impl<'a> Scanner<'a> {
         let (prefix, local) = name.split_once(':').unwrap_or(("", name));
         let bound = self.namespaces.get(prefix).map(String::as_str);
         let is_inline = inline::is_inline_namespace(bound) || (prefix == "ix" && bound.is_none());
-        let html = matches!(bound, Some(XHTML)) || (bound.is_none() && prefix.is_empty());
+        let html = html_element(prefix, bound);
         let void = html && markup::void_element(local);
         if !(is_inline && local == "continuation")
             && let Some(id) = attributes.get("id")
@@ -208,7 +214,11 @@ impl<'a> Scanner<'a> {
                         }),
                     })
                     .collect();
-                if let Err(reason) = markup::start(&mut self.markup, name, html, attrs, &self.base)
+                // Each enclosing escaped capture will retain a copy of this
+                // link. An exclude hides it from the suspended captures.
+                let copies = self.captures - self.excluded_depth;
+                if let Err(reason) =
+                    markup::start(&mut self.markup, name, html, attrs, &self.base, copies)
                 {
                     self.errors.push(reason);
                 }
@@ -233,7 +243,7 @@ impl<'a> Scanner<'a> {
             // An XHTML void start tag was closed immediately in start().
             let (prefix, local) = name.split_once(':').unwrap_or(("", name));
             let ns = self.namespaces.get(prefix).map(String::as_str);
-            let html = ns == Some(XHTML) || (ns.is_none() && prefix.is_empty());
+            let html = html_element(prefix, ns);
             if self.captures > self.excluded_depth && !(html && markup::void_element(local)) {
                 self.errors.push("unbalanced markup");
             }

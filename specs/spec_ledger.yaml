@@ -231,6 +231,12 @@ stories:
               - type: bdd
                 tag: "@AC-XK-SEC-NEGATIVE-005"
                 file: "specs/features/sec/negative_values.feature"
+          - id: AC-XK-SEC-NEGATIVE-006
+            title: A decrease in accounts receivable may be negative
+            tests:
+              - type: bdd
+                tag: "@AC-XK-SEC-NEGATIVE-006"
+                file: "specs/features/sec/negative_values.feature"
       - id: REQ-XK-SEC-DEI
         title: Qualify required DEI values in the integrated filing run
         acceptance_criteria:
@@ -275,6 +281,18 @@ stories:
             tests:
               - type: bdd
                 tag: "@AC-XK-SEC-DEI-007"
+                file: "specs/features/sec/filing_dei.feature"
+          - id: AC-XK-SEC-DEI-008
+            title: A quarterly report omits annual and auditor facts
+            tests:
+              - type: bdd
+                tag: "@AC-XK-SEC-DEI-008"
+                file: "specs/features/sec/filing_dei.feature"
+          - id: AC-XK-SEC-DEI-009
+            title: An ordinary current report omits fiscal and annual facts
+            tests:
+              - type: bdd
+                tag: "@AC-XK-SEC-DEI-009"
                 file: "specs/features/sec/filing_dei.feature"
       - id: REQ-XK-SEC-REQUIRED
         title: Verify presence of SEC-required DEI facts

@@ -70,5 +70,5 @@ Feature: IXDS assembly
     And the report contains 16 facts
     And the validation report has no error findings
     And the fact values are:
-      | ex:MarkupNote | <b>A &amp; B</b><i> C</i> |
+      | ex:MarkupNote | <b>A &amp; B</b><br/><i> C</i> |
       | ex:PlainNote | A & B C |

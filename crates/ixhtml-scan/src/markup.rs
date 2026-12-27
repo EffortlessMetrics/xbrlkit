@@ -49,7 +49,12 @@ impl Base {
         self.ambiguous |= self.declared.replace(encoded_uri(href)).is_some();
     }
 
-    fn uri(&self, value: &str, codebase: Option<&str>) -> Result<String, &'static str> {
+    fn uri(
+        &self,
+        value: &str,
+        codebase: Option<&str>,
+        copies: usize,
+    ) -> Result<String, &'static str> {
         let encoded = encoded_uri(value);
         let reference = IriReferenceStr::new(&encoded).map_err(|_| "invalid URI reference")?;
         if reference.to_iri().is_ok() {
@@ -62,11 +67,25 @@ impl Base {
             .or(self.declared.as_deref())
             .or(self.document.as_deref())
             .ok_or("relative URI without a document URI or HTML base")?;
-        let charged = self.charged_bytes.get().saturating_add(base.len());
-        if charged > MAX_BASE_BYTES {
+        // Pay for all retained copies before resolving or appending. Do a
+        // cheap size check first so an exhausted budget cannot force a
+        // rescan of a long base on every relative link. A literal ampersand
+        // in a valid IRI occupies five bytes in an escaped attribute.
+        let remaining = MAX_BASE_BYTES - self.charged_bytes.get();
+        let raw = base.len().saturating_mul(copies);
+        if raw > remaining {
             return Err("relative URI base expansion exceeds 16 MiB");
         }
-        self.charged_bytes.set(charged);
+        let extra = base
+            .matches('&')
+            .count()
+            .saturating_mul(4)
+            .saturating_mul(copies);
+        if extra > remaining - raw {
+            return Err("relative URI base expansion exceeds 16 MiB");
+        }
+        self.charged_bytes
+            .set(self.charged_bytes.get() + raw + extra);
         let base = IriAbsoluteStr::new(base).map_err(|_| "invalid absolute HTML base")?;
         let resolved = reference.resolve_against(base);
         resolved
@@ -149,6 +168,7 @@ pub(super) fn start(
     html: bool,
     mut attrs: Vec<Attribute<'_>>,
     base: &Base,
+    copies: usize,
 ) -> Result<(), &'static str> {
     let tag = if html {
         name.rsplit(':').next().unwrap_or(name)
@@ -167,7 +187,7 @@ pub(super) fn start(
             .iter()
             .find(|a| a.name == "codebase" && !a.value.is_empty())
             .map(|a| {
-                base.uri(a.value, None).map(|mut s| {
+                base.uri(a.value, None, 1).map(|mut s| {
                     if !s.ends_with('/') {
                         s.push('/');
                     }
@@ -189,13 +209,13 @@ pub(super) fn start(
                         if i > 0 {
                             out.push(' ');
                         }
-                        attribute(out, &base.uri(entry, codebase.as_deref())?);
+                        attribute(out, &base.uri(entry, codebase.as_deref(), copies)?);
                     }
                 }
                 ("object", "classid" | "data") => {
-                    attribute(out, &base.uri(attr.value, codebase.as_deref())?);
+                    attribute(out, &base.uri(attr.value, codebase.as_deref(), copies)?);
                 }
-                _ => attribute(out, &base.uri(attr.value, None)?),
+                _ => attribute(out, &base.uri(attr.value, None, copies)?),
             }
         } else {
             attribute(out, attr.value);
@@ -224,11 +244,89 @@ mod tests {
         let address = "https://example.org/a/";
         let base = Base::new(address);
         base.charged_bytes.set(MAX_BASE_BYTES - address.len());
-        assert_eq!(base.uri("x", None).unwrap(), "https://example.org/a/x");
-        assert!(base.uri("y", None).is_err());
+        assert_eq!(base.uri("x", None, 1).unwrap(), "https://example.org/a/x");
+        assert!(base.uri("y", None, 1).is_err());
         assert_eq!(
-            base.uri("https://example.org/z", None).unwrap(),
+            base.uri("https://example.org/z", None, usize::MAX).unwrap(),
             "https://example.org/z"
         );
+    }
+
+    #[test]
+    fn escaped_base_bytes_count_per_copy_without_overflow() {
+        let address = "https://example.org/a&b/";
+        let base = Base::new(address);
+        assert!(base.uri("x", None, usize::MAX).is_err());
+        assert_eq!(base.charged_bytes.get(), 0);
+        base.charged_bytes
+            .set(MAX_BASE_BYTES - 2 * (address.len() + 4));
+        assert_eq!(base.uri("x", None, 2).unwrap(), "https://example.org/a&b/x");
+        assert_eq!(base.charged_bytes.get(), MAX_BASE_BYTES);
+    }
+
+    #[test]
+    fn loose_html_with_a_cleared_default_namespace() {
+        for input in [
+            r#"<ix:nonNumeric escape="1">a<br/>b</ix:nonNumeric>"#,
+            r#"<ix:nonNumeric escape="1">a<br xmlns="">b</ix:nonNumeric>"#,
+            r#"<ix:nonNumeric escape="1" xmlns="">a<br></br>b</ix:nonNumeric>"#,
+        ] {
+            let report = crate::assemble(&[("a.html", input)]);
+            assert!(report.findings.is_empty(), "{input} {:?}", report.findings);
+            assert_eq!(report.facts[0].value, "a<br/>b");
+        }
+        let input = r#"<ix:nonNumeric escape="1">a<br xmlns="urn:foreign">b</ix:nonNumeric>"#;
+        let report = crate::assemble(&[("a.html", input)]);
+        assert_eq!(report.findings[0].rule_id, "XBRL.INLINE.ESCAPE");
+        assert_eq!(report.facts[0].value, "");
+    }
+
+    #[test]
+    fn nested_captures_share_a_member_budget_for_relative_links() {
+        let address = "https://example.org/a/";
+        let link = r#"<a href="https://example.org/a/x">x</a>"#;
+        // Leave room for one or two copies without allocating megabytes.
+        let nested = |copies: usize, exclude: bool| {
+            let mut scanner = crate::Scanner {
+                base: Base::new(address),
+                ..crate::Scanner::default()
+            };
+            scanner
+                .base
+                .charged_bytes
+                .set(MAX_BASE_BYTES - copies * address.len());
+            let mut ids = Vec::new();
+            scanner.start(r#"ix:nonNumeric escape="1""#, &mut ids);
+            if exclude {
+                scanner.start("ix:exclude", &mut ids);
+            }
+            scanner.start(r#"ix:nonNumeric escape="1""#, &mut ids);
+            scanner.start(r#"a href="x""#, &mut ids);
+            scanner.characters("x", false);
+            scanner.end("a");
+            scanner.end("ix:nonNumeric");
+            if exclude {
+                scanner.end("ix:exclude");
+            }
+            scanner.end("ix:nonNumeric");
+            scanner
+                .fragments
+                .into_iter()
+                .map(|f| f.markup)
+                .collect::<Vec<_>>()
+        };
+        let over = nested(1, false);
+        assert_eq!(over.len(), 2);
+        assert!(
+            over.iter()
+                .all(|v| *v == Err("relative URI base expansion exceeds 16 MiB"))
+        );
+        assert_eq!(
+            nested(2, false),
+            [Ok(link.to_string()), Ok(link.to_string())]
+        );
+        let excluded = nested(1, true);
+        assert_eq!(excluded[0], Ok(String::new()));
+        assert_eq!(excluded[2], Ok(link.to_string()));
     }
 }
