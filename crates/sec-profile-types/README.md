@@ -1,16 +1,17 @@
 # xbrlkit-profiles
 
-Load SEC profile data with the published alpha.4 library.
+## Existing alpha.4 applications
 
-```toml
-[dependencies]
-xbrlkit-profiles = "=0.1.0-alpha.4"
-```
+Pinning the alpha.4 profile library alone can select alpha.5 taxonomy types.
+Keep a verified all-alpha.4 application lockfile and build with `--locked`.
+See the [upgrade guide](../../docs/how-to/alpha5-migration.md).
 
 Use `load_profile_from_workspace(root, id)` for `<root>/profiles/<id>/` or
 `load_profile_from_strs` for in-memory data. `ProfilePack::default()` has no
 configured SEC rules. The [alpha.4 CLI](../xbrlkit-cli/README.md) embeds
 `sec/efm-77/opco` and accepts an explicit `--profile-root` override.
+
+## 0.1.0-alpha.5 dependency
 
 When the new version is available in your registry, use the following pin.
 

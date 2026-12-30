@@ -19,11 +19,10 @@ Use this exact version when it is available in your registry.
 xbrlkit-inline = "=0.1.0-alpha.5"
 ```
 
-## Published alpha.4 dependency
+## Existing alpha.4 applications
 
-```toml
-[dependencies]
-xbrlkit-inline = "=0.1.0-alpha.4"
-```
+Pinning the alpha.4 scanner alone can select alpha.5 report types and
+break compilation. Keep a verified all-alpha.4 application lockfile and
+build with `--locked`. See the [upgrade guide](../../docs/how-to/alpha5-migration.md).
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.

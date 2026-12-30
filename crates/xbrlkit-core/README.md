@@ -2,14 +2,9 @@
 
 The [alpha.4 quickstart](../../README.md) validates inline HTML, compares
 reports and exports JSON on Rust 1.100.1 with an all-alpha.4 lockfile.
-The facade pin alone permits incompatible siblings. See the
+Build with `--locked`. The facade pin alone permits incompatible siblings. See the
 [lockfile guidance](../../docs/how-to/alpha5-migration.md#staying-on-alpha4)
 before resolving or updating.
-
-```toml
-[dependencies]
-xbrlkit-rs = "=0.1.0-alpha.4"
-```
 
 Import `xbrlkit_rs`. Supply a profile with `load_profile_from_workspace` or
 `load_profile_from_strs`. For taxonomy loading, depend separately on
