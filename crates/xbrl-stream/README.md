@@ -1,6 +1,6 @@
 # xbrlkit-stream
 
-Streaming reader for plain XBRL instances. See the [parser limits](../../docs/STATUS.md).
+Streaming reader for plain XBRL instances. See the [parser limits](https://github.com/EffortlessMetrics/xbrlkit/blob/ab80aa924e1947e23b8b08e4f192a79789302bf9/docs/STATUS.md).
 
 ## 0.1.0-alpha.5 dependency
 

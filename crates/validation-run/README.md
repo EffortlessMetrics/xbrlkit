@@ -1,6 +1,6 @@
 # xbrlkit-validation
 
-Validate inline members, contexts and dimensional data. See the [supported checks](../../docs/STATUS.md).
+Validate inline members, contexts and dimensional data. See the [supported checks](https://github.com/EffortlessMetrics/xbrlkit/blob/ab80aa924e1947e23b8b08e4f192a79789302bf9/docs/STATUS.md).
 
 ## 0.1.0-alpha.5 dependency
 
@@ -15,7 +15,7 @@ xbrlkit-validation = "=0.1.0-alpha.5"
 
 Pinning the alpha.4 validator alone can select alpha.5 libraries.
 Keep a verified all-alpha.4 application lockfile and build with `--locked`.
-Follow the [upgrade guide](../../docs/how-to/alpha5-migration.md) before
+Follow the [upgrade guide](https://github.com/EffortlessMetrics/xbrlkit/blob/ab80aa924e1947e23b8b08e4f192a79789302bf9/docs/how-to/alpha5-migration.md) before
 using saved profiles with alpha.5.
 
 See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.
@@ -28,7 +28,7 @@ For a usable submission form, the packaged profile applies all 14 names on
 10-K, ten on 10-Q and nine on an ordinary 8-K. The latter excludes fiscal
 year end. This does not evaluate the Item 5.03 dependency. Both shorter
 lists omit the annual indicator and three auditor fields. A missing form
-leaves all 14 names active. See the [migration notes](../sec-profile-types/MIGRATION.md)
+leaves all 14 names active. See the [migration notes](https://github.com/EffortlessMetrics/xbrlkit/blob/ab80aa924e1947e23b8b08e4f192a79789302bf9/crates/sec-profile-types/MIGRATION.md)
 for updating a saved pack. Only applicable requirements opt into the
 additional value comparisons below.
 `efm::validate_required_facts` checks concept presence alone. The legacy `validate_html_members` fragment scanner has only lexical names and cannot establish a filing verdict.
