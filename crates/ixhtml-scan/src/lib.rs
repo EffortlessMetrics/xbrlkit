@@ -1,5 +1,6 @@
 //! Inline HTML scanning primitives.
 
+use markup::{Attribute, Base, XHTML};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -21,10 +22,14 @@ pub struct InlineFragment {
 /// ones. An unbound `ix` prefix is accepted in loose fixtures. Explicit
 /// namespace bindings take precedence and are scoped to their element.
 /// Inline names are returned as `ix:local`. Values omit excluded text and
-/// resolve character references. Prefer [`parse_inline_document`] for filings.
+/// resolve character references. Escaped facts keep serialized markup. A
+/// broken chain or unsupported escaped value returns an empty value here.
+/// Use [`assemble`] for diagnostics and cross-member continuations or
+/// [`parse_inline_document`] for namespace-aware filing extraction.
 #[must_use]
 pub fn scan_inline_fragments(html: &str) -> Vec<InlineFragment> {
-    scan_fragments(html)
+    assemble::resolved(&[("", html)])
+        .0
         .into_iter()
         .map(|item| item.fragment)
         .collect()
@@ -33,6 +38,17 @@ pub fn scan_inline_fragments(html: &str) -> Vec<InlineFragment> {
 struct Scanned {
     fragment: InlineFragment,
     nil: bool,
+    location: continuation::Location,
+    markup: Result<String, &'static str>,
+}
+
+struct Capture {
+    index: usize,
+    text: usize,
+    markup: usize,
+    errors: usize,
+    serialize: bool,
+    excluded_depth: usize,
 }
 
 /// Keep only the bindings shadowed by each open tag, to avoid copying all
@@ -40,21 +56,118 @@ struct Scanned {
 struct Open<'a> {
     name: &'a str,
     previous: Vec<(String, Option<String>)>,
-    value: Option<(usize, usize)>,
+    value: Option<Capture>,
+    close_markup: bool,
+    html_head: bool,
 }
 
 #[derive(Default)]
 struct Scanner<'a> {
     open: Vec<Open<'a>>,
+    // A void start can shadow a foreign binding. Match its optional
+    // adjacent end before consulting the restored namespace or ancestors.
+    pending_void: Option<&'a str>,
     namespaces: BTreeMap<String, String>,
     fragments: Vec<Scanned>,
     text: String,
+    // Buffer only while an escaped fact or continuation is open. Keep
+    // separate positions so ix:exclude can roll back both representations.
+    markup: String,
+    errors: Vec<&'static str>,
+    captures: usize,
+    // An exclude suspends only outer captures. A fact nested inside it
+    // is still independently extractable.
+    excluded_depth: usize,
+    base: Base,
+    member: usize,
+}
+
+// In loose HTML, clearing the default namespace is equivalent to no
+// default declaration. Never give a prefixed name this fallback.
+fn html_element(prefix: &str, namespace: Option<&str>) -> bool {
+    namespace == Some(XHTML) || (prefix.is_empty() && matches!(namespace, None | Some("")))
 }
 
 impl<'a> Scanner<'a> {
-    fn start(&mut self, tag: &'a str) {
+    fn characters(&mut self, data: &str, cdata: bool) {
+        if !data.is_empty() {
+            self.pending_void = None;
+        }
+        let offset = self.text.len();
+        if cdata {
+            self.text.push_str(data);
+        } else if !push_character_data(data, &mut self.text) && self.captures > self.excluded_depth
+        {
+            self.errors.push("unsupported character reference");
+        }
+        if self.captures > self.excluded_depth {
+            // Normalize literal line endings before decoding. A numeric
+            // reference to CR is data and must survive this step.
+            if data.contains('\r') {
+                let normalized = data.replace("\r\n", "\n").replace('\r', "\n");
+                if cdata {
+                    markup::text(&mut self.markup, &normalized);
+                } else {
+                    let mut decoded = String::new();
+                    push_character_data(&normalized, &mut decoded);
+                    markup::text(&mut self.markup, &decoded);
+                }
+            } else {
+                markup::text(&mut self.markup, &self.text[offset..]);
+            }
+        }
+    }
+
+    fn open_inline(&mut self, local: &str, attributes: BTreeMap<String, String>) -> Capture {
+        let serialize = local == "continuation"
+            || (local == "nonNumeric"
+                && markup::escaped(attributes.get("escape").map(String::as_str)) == Ok(true));
+        let position = Capture {
+            index: self.fragments.len(),
+            text: self.text.len(),
+            markup: self.markup.len(),
+            errors: self.errors.len(),
+            serialize,
+            excluded_depth: self.excluded_depth,
+        };
+        if local == "exclude" {
+            self.excluded_depth = self.captures;
+        }
+        if serialize {
+            self.captures += 1;
+        }
+        let nil = attributes.iter().any(|(key, value)| {
+            key.split_once(':').is_some_and(|(prefix, local)| {
+                !prefix.is_empty()
+                    && local == "nil"
+                    && self.namespaces.get(prefix).map(String::as_str) == Some(inline::XSI)
+                    && matches!(value.trim(), "true" | "1")
+            })
+        });
+        self.fragments.push(Scanned {
+            nil,
+            location: continuation::Location {
+                member: self.member,
+                range: position.index..position.index,
+            },
+            markup: Err("unclosed markup"),
+            fragment: InlineFragment {
+                element_name: format!("ix:{local}"),
+                fact_name: attributes.get("name").cloned(),
+                context_ref: attributes.get("contextRef").cloned(),
+                unit_ref: attributes.get("unitRef").cloned(),
+                decimals: attributes.get("decimals").cloned(),
+                value: String::new(),
+                attributes,
+            },
+        });
+        position
+    }
+
+    fn start(&mut self, tag: &'a str, other_ids: &mut Vec<String>) {
+        self.pending_void = None;
         let (tag, empty) = tag.strip_suffix('/').map_or((tag, false), |s| (s, true));
-        let (name, attributes) = parse_start_tag(tag.trim());
+        let (name, attributes, supported) = parse_start_tag(tag.trim());
         let mut previous = Vec::new();
         for (key, value) in &attributes {
             let prefix = if key == "xmlns" {
@@ -69,44 +182,82 @@ impl<'a> Scanner<'a> {
         }
         let (prefix, local) = name.split_once(':').unwrap_or(("", name));
         let bound = self.namespaces.get(prefix).map(String::as_str);
-        let value = if inline::is_inline_namespace(bound) || (prefix == "ix" && bound.is_none()) {
-            let position = (self.fragments.len(), self.text.len());
-            let nil = attributes.iter().any(|(key, value)| {
-                key.split_once(':').is_some_and(|(prefix, local)| {
-                    !prefix.is_empty()
-                        && local == "nil"
-                        && self.namespaces.get(prefix).map(String::as_str) == Some(inline::XSI)
-                        && matches!(value.trim(), "true" | "1")
-                })
-            });
-            self.fragments.push(Scanned {
-                nil,
-                fragment: InlineFragment {
-                    element_name: format!("ix:{local}"),
-                    fact_name: attributes.get("name").cloned(),
-                    context_ref: attributes.get("contextRef").cloned(),
-                    unit_ref: attributes.get("unitRef").cloned(),
-                    decimals: attributes.get("decimals").cloned(),
-                    value: String::new(),
-                    attributes,
-                },
-            });
-            Some(position)
+        let is_inline = inline::is_inline_namespace(bound) || (prefix == "ix" && bound.is_none());
+        let html = html_element(prefix, bound);
+        let void = html && markup::void_element(local);
+        if !(is_inline && local == "continuation")
+            && let Some(id) = attributes.get("id")
+        {
+            other_ids.push(id.clone());
+        }
+        if html
+            && local == "base"
+            && self.open.last().is_some_and(|p| p.html_head)
+            && let Some(href) = attributes.get("href")
+        {
+            self.base.declare(if supported { href } else { "" });
+        }
+        let mut close_markup = false;
+        let value = if is_inline {
+            Some(self.open_inline(local, attributes))
         } else {
+            if self.captures > self.excluded_depth {
+                if !supported {
+                    self.errors
+                        .push("unsupported attribute or character reference");
+                }
+                let attrs = attributes
+                    .iter()
+                    .filter(|(key, _)| *key != "xmlns" && !key.starts_with("xmlns:"))
+                    .map(|(key, value)| Attribute {
+                        name: key,
+                        value,
+                        namespace: key.split_once(':').and_then(|(p, _)| {
+                            if p == "xml" {
+                                Some(inline::XML)
+                            } else {
+                                self.namespaces.get(p).map(String::as_str)
+                            }
+                        }),
+                    })
+                    .collect();
+                // Each enclosing escaped capture will retain a copy of this
+                // link. An exclude hides it from the suspended captures.
+                let copies = self.captures - self.excluded_depth;
+                if let Err(reason) =
+                    markup::start(&mut self.markup, name, html, attrs, &self.base, copies)
+                {
+                    self.errors.push(reason);
+                }
+                close_markup = !void;
+            }
             None
         };
         self.open.push(Open {
             name,
             previous,
             value,
+            close_markup,
+            html_head: html && local == "head" && self.open.len() <= 1 && self.captures == 0,
         });
-        if empty {
+        if empty || void {
             self.end(name);
+            self.pending_void = (void && !empty).then_some(name);
         }
     }
 
     fn end(&mut self, name: &str) {
+        if self.pending_void.take() == Some(name) {
+            return;
+        }
         let Some(position) = self.open.iter().rposition(|element| element.name == name) else {
+            // An XHTML void start tag was closed immediately in start().
+            let (prefix, local) = name.split_once(':').unwrap_or(("", name));
+            let ns = self.namespaces.get(prefix).map(String::as_str);
+            let html = html_element(prefix, ns);
+            if self.captures > self.excluded_depth && !(html && markup::void_element(local)) {
+                self.errors.push("unbalanced markup");
+            }
             return;
         };
         while self.open.len() > position {
@@ -120,29 +271,66 @@ impl<'a> Scanner<'a> {
                     self.namespaces.remove(&prefix);
                 }
             }
-            if self.open.len() == position
-                && let Some((index, start)) = element.value
-                && let Some(scanned) = self.fragments.get_mut(index)
-                && let Some(value) = self.text.get(start..)
-            {
-                scanned.fragment.value = value.trim().to_string();
-                if scanned.fragment.element_name == "ix:exclude" {
-                    self.text.truncate(start);
+            // Restore the enclosing capture before charging an unclosed exclude.
+            if let Some(mark) = &element.value {
+                self.excluded_depth = mark.excluded_depth;
+            }
+            let matched = self.open.len() == position;
+            if !matched && self.captures > self.excluded_depth {
+                self.errors.push("unbalanced markup");
+            }
+            if element.close_markup {
+                markup::end(&mut self.markup, element.name);
+            }
+            if let Some(mark) = element.value {
+                let end = self.fragments.len();
+                let scanned = &mut self.fragments[mark.index];
+                if matched {
+                    scanned.location.range.end = end;
+                    self.text[mark.text..].clone_into(&mut scanned.fragment.value);
+                    if mark.serialize {
+                        scanned.markup = match self.errors.get(mark.errors) {
+                            Some(reason) => Err(reason),
+                            None => Ok(self.markup[mark.markup..].to_owned()),
+                        };
+                    }
+                    if scanned.fragment.element_name == "ix:exclude" {
+                        self.text.truncate(mark.text);
+                        self.markup.truncate(mark.markup);
+                        self.errors.truncate(mark.errors);
+                    }
+                }
+                if mark.serialize {
+                    self.captures -= 1;
+                    if self.captures == 0 {
+                        self.markup.clear();
+                        self.errors.clear();
+                    }
                 }
             }
         }
     }
 }
 
-fn scan_fragments(mut rest: &str) -> Vec<Scanned> {
-    let mut scanner = Scanner::default();
+fn scan_fragments(
+    input: &str,
+    member: usize,
+    address: &str,
+    other_ids: &mut Vec<String>,
+) -> Vec<Scanned> {
+    let mut rest = inline::strip_wrapper(input);
+    let mut scanner = Scanner {
+        member,
+        base: Base::new(address),
+        ..Scanner::default()
+    };
     while let Some((data, markup)) = rest.split_once('<') {
-        push_character_data(data, &mut scanner.text);
+        scanner.characters(data, false);
         let Some(tag) = rest.get(data.len()..) else {
             break;
         };
         if let Some((content, after)) = split_non_markup(tag) {
-            scanner.text.push_str(content);
+            scanner.characters(content, true);
             rest = after;
             continue;
         }
@@ -150,7 +338,7 @@ fn scan_fragments(mut rest: &str) -> Vec<Scanned> {
             .and_then(|end| tag.split_at_checked(end))
             .and_then(|(body, after)| Some((body.strip_prefix('<')?, after.strip_prefix('>')?)))
         else {
-            scanner.text.push('<');
+            scanner.characters("<", true);
             rest = markup;
             continue;
         };
@@ -158,7 +346,7 @@ fn scan_fragments(mut rest: &str) -> Vec<Scanned> {
         if let Some(name) = body.strip_prefix('/') {
             scanner.end(name.trim());
         } else if !body.starts_with('!') {
-            scanner.start(body.trim_end());
+            scanner.start(body.trim_end(), other_ids);
         }
     }
     scanner.fragments
@@ -166,7 +354,10 @@ fn scan_fragments(mut rest: &str) -> Vec<Scanned> {
 
 /// Appends character data to `out`, resolving numeric character references and
 /// the named ones that occur in numbers and plain text. Any other `&` is kept.
-fn push_character_data(mut data: &str, out: &mut String) {
+/// A false return marks a complete but unsupported HTML reference. Keep
+/// the permissive plain scanner's output, but flag unreliable escaped data.
+fn push_character_data(mut data: &str, out: &mut String) -> bool {
+    let mut supported = true;
     while let Some((before, after)) = data.split_once('&') {
         out.push_str(before);
         let reference = after.split_once(['&', ';']).and_then(|(name, rest)| {
@@ -188,16 +379,31 @@ fn push_character_data(mut data: &str, out: &mut String) {
                         Some(hex) => u32::from_str_radix(hex, 16),
                         None => number.parse(),
                     };
-                    char::from_u32(code.ok()?)?
+                    let ch = char::from_u32(code.ok()?)?;
+                    if (!matches!(ch, '\n' | '\r' | '\t') && ch < ' ')
+                        || matches!(ch, '\u{fffe}' | '\u{ffff}')
+                    {
+                        supported = false;
+                    }
+                    ch
                 }
             };
             Some((ch, rest))
         });
+        if reference.is_none()
+            && let Some((name, _)) = after.split_once(['&', ';'])
+            && after.strip_prefix(name).is_some_and(|s| s.starts_with(';'))
+            && (name.starts_with('#')
+                || (!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric())))
+        {
+            supported = false;
+        }
         let (ch, rest) = reference.unwrap_or(('&', after));
         out.push(ch);
         data = rest;
     }
     out.push_str(data);
+    supported
 }
 
 /// Splits a leading comment, CDATA section or processing instruction off
@@ -242,7 +448,8 @@ fn find_tag_end(markup: &str) -> Option<usize> {
     None
 }
 
-fn parse_start_tag(body: &str) -> (&str, BTreeMap<String, String>) {
+fn parse_start_tag(body: &str) -> (&str, BTreeMap<String, String>, bool) {
+    let mut supported = true;
     let (name, mut rest) = body.split_once(char::is_whitespace).unwrap_or((body, ""));
     let mut attributes = BTreeMap::new();
     loop {
@@ -268,14 +475,20 @@ fn parse_start_tag(body: &str) -> (&str, BTreeMap<String, String>) {
                 }
                 _ => raw.split_once(char::is_whitespace).unwrap_or((raw, "")),
             };
-            push_character_data(token, &mut value);
+            // XML attribute whitespace normalization precedes entity decoding.
+            if token.contains(['\t', '\n', '\r']) {
+                let normalized = token.replace("\r\n", " ").replace(['\t', '\n', '\r'], " ");
+                supported &= push_character_data(&normalized, &mut value);
+            } else {
+                supported &= push_character_data(token, &mut value);
+            }
             rest = tail;
         }
         if !key.is_empty() {
-            attributes.insert(key.to_string(), value);
+            supported &= attributes.insert(key.to_string(), value).is_none();
         }
     }
-    (name, attributes)
+    (name, attributes, supported)
 }
 
 #[cfg(test)]
@@ -417,7 +630,9 @@ mod tests {
 }
 
 mod assemble;
+mod continuation;
 mod inline;
+mod markup;
 mod numeric;
 mod transform;
 

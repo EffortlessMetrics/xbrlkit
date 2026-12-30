@@ -1,0 +1,2 @@
+replace: 'contextRef="current" name="dei:DocumentType"'
+with: 'contextRef="product" name="dei:DocumentType"'

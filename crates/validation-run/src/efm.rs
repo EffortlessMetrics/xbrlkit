@@ -98,7 +98,9 @@ pub fn validate_taxonomy_years(
 /// own versioned namespace map, not from the instance's prefix declarations, so
 /// an extension that rebinds the same prefix to a different namespace cannot
 /// satisfy a requirement. Observed concept names are already canonical expanded
-/// names from the XML. There is no local-name fallback.
+/// names from the XML. A lexical prefix on its own proves no namespace.
+/// An incompatible prefix map yields a single profile error and no missing
+/// required fact findings, even for a directly constructed profile.
 ///
 /// This entry point does not know the form, so it applies form-scoped facts
 /// too. [`crate::validate_filing`] applies only those of the submitted form.
@@ -108,7 +110,23 @@ pub fn validate_required_facts(
     profile: &ProfilePack,
 ) -> Vec<ValidationFinding> {
     let required = profile.required_facts.iter().map(String::as_str);
-    missing_required_facts(facts, required, profile)
+    missing_required_facts(facts, required, profile, ConceptNames::Expanded)
+}
+
+/// The lightweight fixture scanner retains names as written in the markup.
+/// Only that path compares literal strings. It cannot verify namespace identity.
+pub(crate) fn validate_fixture_required_facts(
+    facts: &[xbrlkit_report_types::Fact],
+    profile: &ProfilePack,
+) -> Vec<ValidationFinding> {
+    let required = profile.required_facts.iter().map(String::as_str);
+    missing_required_facts(facts, required, profile, ConceptNames::FixtureText)
+}
+
+#[derive(Clone, Copy)]
+enum ConceptNames {
+    Expanded,
+    FixtureText,
 }
 
 /// Validates the required facts that apply to a submission of type `form`.
@@ -121,7 +139,12 @@ pub(crate) fn validate_required_facts_for_form(
     form: &str,
     profile: &ProfilePack,
 ) -> Vec<ValidationFinding> {
-    let mut findings = missing_required_facts(facts, profile.required_facts_for(form), profile);
+    let mut findings = missing_required_facts(
+        facts,
+        profile.required_facts_for(form),
+        profile,
+        ConceptNames::Expanded,
+    );
     if !profile.forms.is_empty()
         && !profile.forms.contains(&base_form(form))
         && !profile.required_fact_forms.is_empty()
@@ -152,13 +175,25 @@ fn missing_required_facts<'a>(
     facts: &[xbrlkit_report_types::Fact],
     required: impl Iterator<Item = &'a str>,
     profile: &ProfilePack,
+    names: ConceptNames,
 ) -> Vec<ValidationFinding> {
+    // Public callers can deserialize or mutate a pack without using a loader.
+    if let Err(error) = profile.validate_required_fact_namespaces() {
+        return vec![
+            ValidationFinding::new(
+                "SEC.PROFILE.REQUIRED_FACT_NAMESPACES",
+                "error",
+                error.to_string(),
+            )
+            .with_subject(&profile.id),
+        ];
+    }
     let mut findings = Vec::new();
-
     for required in required {
-        let present = facts
-            .iter()
-            .any(|fact| concept_satisfies(required, &fact.concept, profile));
+        let present = facts.iter().any(|fact| match names {
+            ConceptNames::Expanded => concept_satisfies(required, &fact.concept, profile),
+            ConceptNames::FixtureText => required == fact.concept,
+        });
         if !present {
             findings.push(
                 ValidationFinding::new(
@@ -187,34 +222,13 @@ fn concept_satisfies(required: &str, concept: &str, profile: &ProfilePack) -> bo
         return false;
     };
 
-    let (observed_ns, observed_local) = if let Some(rest) = concept.strip_prefix('{') {
-        match rest.split_once('}') {
-            Some((ns, local)) => (Some(ns.to_string()), local),
-            None => (None, concept),
-        }
-    } else if let Some((prefix, local)) = concept.split_once(':') {
-        // Legacy lexical form: no namespace info, so accept when the prefix
-        // matches and the profile declares at least one accepted namespace.
-        let _ = prefix;
-        (None, local)
-    } else {
-        (None, concept)
-    };
-
-    if observed_local != req_local {
+    let Some((namespace, local)) = concept
+        .strip_prefix('{')
+        .and_then(|rest| rest.split_once('}'))
+    else {
         return false;
-    }
-    match observed_ns {
-        Some(ns) => accepted.iter().any(|a| a == &ns),
-        None => {
-            // Lexical observed name: accept if the prefix matches and there is
-            // at least one accepted namespace for it.
-            concept
-                .split_once(':')
-                .is_some_and(|(p, _)| p == req_prefix)
-                && !accepted.is_empty()
-        }
-    }
+    };
+    local == req_local && accepted.iter().any(|uri| uri == namespace)
 }
 
 fn inline_element_rule_id(element_name: &str) -> String {
@@ -392,6 +406,64 @@ mod tests {
         let findings = validate_required_facts(&facts, &profile_with_required_facts());
 
         assert!(findings.is_empty(), "expected empty: {findings:?}");
+    }
+
+    #[test]
+    fn unresolved_required_prefixes_are_one_profile_error() {
+        let mut pack = profile_with_required_facts();
+        pack.required_facts.push("fund:Class".into());
+        for namespaces in [None, Some(Vec::new()), Some(vec![" ".to_string()])] {
+            if let Some(uris) = namespaces {
+                pack.required_fact_namespaces.insert("fund".into(), uris);
+            }
+            let findings = validate_required_facts(&[], &pack);
+            assert_eq!(findings.len(), 1, "{findings:?}");
+            let finding = &findings[0];
+            assert_eq!(finding.rule_id, "SEC.PROFILE.REQUIRED_FACT_NAMESPACES");
+            assert_eq!(finding.subject.as_deref(), Some(pack.id.as_str()));
+            assert_eq!(finding.severity, "error");
+            assert!(finding.message.contains("fund:Class"));
+        }
+    }
+
+    #[test]
+    fn only_expanded_concepts_satisfy_prefixed_report_requirements() {
+        let mut pack = profile_with_required_facts();
+        pack.required_facts = vec!["dei:DocumentType".into()];
+        let fact = |name: &str| Fact {
+            concept: name.to_string(),
+            ..Fact::default()
+        };
+        for name in [
+            "dei:DocumentType",
+            "DocumentType",
+            "{http://xbrl.sec.gov/dei/2024}DocumentType",
+            "{https://xbrl.sec.gov/dei/2026}DocumentType",
+            "{urn:extension}DocumentType",
+        ] {
+            let findings = validate_required_facts(&[fact(name)], &pack);
+            assert_eq!(findings.len(), 1, "{name}");
+            assert_eq!(findings[0].rule_id, "SEC.REQUIRED_FACT.DEI_DOCUMENTTYPE");
+        }
+        let expanded = "{http://xbrl.sec.gov/dei/2026}DocumentType";
+        assert_eq!(
+            validate_required_facts(&[fact(expanded)], &pack),
+            Vec::new()
+        );
+        pack.required_facts = vec![expanded.into()];
+        pack.required_fact_namespaces.clear();
+        assert_eq!(
+            validate_required_facts(&[fact(expanded)], &pack),
+            Vec::new()
+        );
+        assert_eq!(
+            validate_required_facts(&[fact("dei:DocumentType")], &pack).len(),
+            1
+        );
+        assert_eq!(
+            validate_required_facts(&[], &ProfilePack::default()),
+            Vec::new()
+        );
     }
 
     #[test]

@@ -15,8 +15,8 @@ files already pinned here, with no network access.
 
 | Pack | Status | Contents |
 |------|--------|----------|
-| `sec-public/77d-260217` | pinned | One complete unmodified SEC 10-K submission (`corpus/sec/aapl-10-k-2026/`) plus the offline taxonomy cache that resolves its DTS. |
-| `sec-public/boot-barn-v77` | pinned | v77-era complete SEC 10-K (Boot Barn, `corpus/sec/boot-barn-10-k-2026/`) for offline qualification; DEI 2025, all 14 required facts and an exact warning verdict. |
+| `sec-public/77d-260217` | pinned | One complete unmodified SEC 10-K submission (`corpus/sec/aapl-10-k-2026/`) plus the offline taxonomy cache of the schemas and definition linkbases the loader reads (see [Taxonomy coverage](#taxonomy-coverage)). |
+| `sec-public/boot-barn-v77` | pinned | v77-era complete SEC 10-K (Boot Barn, `corpus/sec/boot-barn-10-k-2026/`) for offline qualification with DEI 2025, all 14 required facts and a success receipt. |
 | `inline-xbrl/1.1` | pinned | The filing's primary inline member as a real Inline XBRL 1.1 specimen (ix-2013 namespace). |
 
 ## Filing pack layout
@@ -70,13 +70,27 @@ SHA-256, each taxonomy cache and its `manifest_sha256`). Unresolved
 taxonomy in ordinary CLI use emits `XBRL.TAXONOMY.UNRESOLVED` at error
 severity, with an `error` receipt and exit 1.
 
+## Taxonomy coverage
+
+The loader reads only the DTS documents that can hold dimension declarations
+and relationships, and any of these that is missing is reported as above:
+
+- schema imports and includes;
+- definition linkbases, whether referenced from a schema or embedded in one;
+- the schemas that definition linkbase locators point to.
+
+It does not read label, presentation, calculation or reference linkbases, or
+the targets of `roleRef` and `arcroleRef`, and it does not report them when they
+are missing. The pinned caches are therefore not complete copies of each
+filing's DTS: for example, `srt-roles-2026.xsd` is not in the Apple cache.
+
 ## Scope note on the Apple filing
 
 The pinned Apple 10-K (accession `0000320193-26-000026`) was filed under EFM v78.
-Running the shipped v77 profile on it exercises extraction and a selected set of
-rules; it is not a claim of full SEC conformance. The golden run is deliberately
-`warning`/exit 0. Boot Barn is a separate period-correct v77 qualification fixture, not a
-claim of conformance.
+The shipped v77 profile checks extraction and a selected set of rules.
+Boot Barn is the period-correct v77 fixture. Both pinned runs return
+`success` with exit 0. Each manifest records the remaining informational
+findings. A successful receipt covers only the checks this profile runs.
 
 
 The cache is keyed by SHA-256 of the document URL, so refreshing it means

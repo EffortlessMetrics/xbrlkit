@@ -4,7 +4,14 @@
 //! entire group must be compatible with one underlying value, i.e. its
 //! closed rounding intervals must have a common intersection.
 
-use std::{cmp::Ordering, collections::BTreeMap};
+mod identity;
+
+use super::FilingRunInput;
+use identity::References;
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet},
+};
 use xbrlkit_report_types::{CanonicalReport, Fact};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,36 +21,78 @@ pub enum DuplicateDisposition {
     Inconsistent,
 }
 
+/// Classifies a report without declarations. Context and unit IDs must match
+/// as written. A non-numeric language is treated as applicable because a
+/// report has no concept types. Use [`crate::validate_filing`] for resolved
+/// contexts and units and [`FilingRunInput::with_text_fact_types`] for types.
 #[must_use]
 pub fn classify(report: &CanonicalReport) -> DuplicateDisposition {
-    let mut groups = BTreeMap::<(String, String, Option<String>), Vec<&Fact>>::new();
+    compare(report, &References::default(), None).0
+}
+
+pub(super) fn classify_filing(
+    input: &FilingRunInput<'_>,
+) -> (DuplicateDisposition, BTreeSet<String>) {
+    compare(input.report, &References::new(input), input.text_fact_types)
+}
+
+// OIM §§3.3, 5.1 and 6. First compare everything except language. Only a
+// group spanning languages needs type information to distinguish a translation
+// from a non-text duplicate. Never infer a datatype from a name or value.
+fn compare(
+    report: &CanonicalReport,
+    refs: &References<'_>,
+    text_fact_types: Option<&BTreeMap<String, bool>>,
+) -> (DuplicateDisposition, BTreeSet<String>) {
+    let mut groups = BTreeMap::new();
     for fact in &report.facts {
-        groups
-            .entry((
-                fact.concept.clone(),
-                fact.context_ref.clone(),
-                fact.unit_ref.clone(),
-            ))
-            .or_default()
-            .push(fact);
+        let aspects = (
+            fact.concept.as_str(),
+            refs.context(&fact.context_ref),
+            fact.unit_ref.as_deref().map(|id| refs.unit(id)),
+        );
+        groups.entry(aspects).or_insert_with(Vec::new).push(fact);
     }
 
-    let mut saw_duplicate = false;
-    for facts in groups.values() {
+    let mut disposition = DuplicateDisposition::None;
+    let mut unknown = BTreeSet::new();
+    for ((concept, _, unit), facts) in groups {
         if facts.len() < 2 {
             continue;
         }
-        saw_duplicate = true;
-        if !group_agrees(facts) {
-            return DuplicateDisposition::Inconsistent;
+        let text = if unit.is_some() || facts.iter().any(|f| f.decimals.is_some()) {
+            Some(false)
+        } else {
+            text_fact_types
+                .and_then(|types| types.get(concept))
+                .copied()
+        };
+        let mut languages = BTreeMap::new();
+        for fact in facts {
+            let language = fact
+                .language
+                .as_deref()
+                .filter(|_| text != Some(false))
+                .map(str::trim)
+                .filter(|lang| !lang.is_empty())
+                .map(str::to_ascii_lowercase);
+            languages
+                .entry(language)
+                .or_insert_with(Vec::new)
+                .push(fact);
+        }
+        if text.is_none() && languages.len() > 1 {
+            unknown.insert(concept.to_string());
+        }
+        for group in languages.values().filter(|g| g.len() > 1) {
+            if !group_agrees(group) {
+                disposition = DuplicateDisposition::Inconsistent;
+            } else if disposition == DuplicateDisposition::None {
+                disposition = DuplicateDisposition::Consistent;
+            }
         }
     }
-
-    if saw_duplicate {
-        DuplicateDisposition::Consistent
-    } else {
-        DuplicateDisposition::None
-    }
+    (disposition, unknown)
 }
 
 /// Compares two facts for the same concept, context and unit.
@@ -166,6 +215,11 @@ impl Endpoint<'_> {
 }
 
 fn group_agrees(facts: &[&Fact]) -> bool {
+    // Nil is a value state. Putting it in the group key would hide conflicts
+    // between a nil fact and a reported value, including an empty string.
+    if facts.iter().any(|fact| fact.nil) {
+        return facts.iter().all(|fact| fact.nil);
+    }
     if facts.iter().any(|fact| fact.decimals.is_none()) {
         // Retain exact lexical comparison for facts lacking numeric precision.
         return facts.windows(2).all(|pair| pair[0].value == pair[1].value);

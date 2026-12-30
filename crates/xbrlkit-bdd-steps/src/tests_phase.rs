@@ -367,3 +367,46 @@ fn dimension_and_member_prefix_variants_update_context() {
         Some(test_fixtures::expand_test_qname("custom:BadMember").as_str())
     );
 }
+
+#[test]
+fn plural_context_steps_require_quoted_ids_and_an_exact_error_count() {
+    let mut world = World::new(PathBuf::from("."), FeatureGrid::default());
+    let scenario = ScenarioRecord::default();
+    let step = |text: &str| Step {
+        text: text.to_string(),
+        table: Vec::new(),
+    };
+    for malformed in [
+        "an XBRL report with contexts x and y",
+        r#"an XBRL report with context """#,
+    ] {
+        assert!(run_given_err(&mut world, malformed).contains("expected quoted context IDs"));
+    }
+    run_given(&mut world, r#"an XBRL report with contexts "a" and "b""#);
+    assert_eq!(world.context_completeness_context.contexts.len(), 2);
+    run_given(
+        &mut world,
+        r#"facts referencing concepts "c:X" and "c:Y" with contexts "x" and "y""#,
+    );
+    assert!(
+        handle_when(
+            &mut world,
+            &scenario,
+            &step("context completeness validation runs")
+        )
+        .expect("validation runs")
+    );
+    let check = |world: &mut World, count: &str| {
+        crate::handlers::then::handle_then(
+            world,
+            &scenario,
+            &step(&format!("{count} context-missing errors are reported")),
+        )
+    };
+    check(&mut world, "2").expect("two missing contexts");
+    assert!(check(&mut world, "1").is_err());
+    assert!(check(&mut world, "two").is_err());
+    world.context_completeness_context.findings[0].severity = "warning".to_string();
+    assert!(check(&mut world, "2").is_err());
+    check(&mut world, "1").expect("count only errors");
+}

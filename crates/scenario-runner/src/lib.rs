@@ -1,5 +1,7 @@
 //! Shared scenario execution for repo-local developer flows.
 
+mod dei;
+
 use anyhow::Context;
 use scenario_contract::ScenarioRecord;
 use serde::Deserialize;
@@ -46,6 +48,13 @@ pub fn execute_scenario(
         anyhow::bail!("scenario {} has no fixtures", scenario.scenario_id);
     }
 
+    if let [base, edits @ ..] = fixture_dirs.as_slice()
+        && base.join("filing.txt").is_file()
+    {
+        let profile = load_profile_for_scenario(repo_root, scenario)?;
+        return dei::execute(base, edits, &profile);
+    }
+
     if fixture_dirs
         .iter()
         .all(|fixture_dir| fixture_dir.join("entrypoints.yaml").exists())
@@ -73,8 +82,35 @@ pub fn execute_scenario(
         .all(|fixture_dir| fixture_dir.join("report.yaml").exists())
     {
         let report = load_fixture_facts(&fixture_dirs)?;
+        let run = if let [dir] = fixture_dirs.as_slice()
+            && dir.join("decoded-profile.yaml").is_file()
+        {
+            validate_decoded_report(dir, &report)?
+        } else {
+            validate_duplicate_report(report)
+        };
         return Ok(ScenarioExecution {
-            validation_run: Some(validate_duplicate_report(report)),
+            validation_run: Some(run),
+            ..ScenarioExecution::default()
+        });
+    }
+
+    if let [dir] = fixture_dirs.as_slice()
+        && dir.join("filing.xhtml").is_file()
+    {
+        // A report fixture cannot carry the context and unit declarations.
+        let xml = std::fs::read_to_string(dir.join("filing.xhtml"))?;
+        let member = xbrlkit_rs::parse_inline_document(&xml, "filing.xhtml")?;
+        let run = xbrlkit_rs::validate_filing(&xbrlkit_rs::FilingRunInput::new(
+            &member.to_report(),
+            &member.contexts,
+            &member.units,
+            &xbrlkit_rs::DimensionTaxonomy::new(),
+            &ProfilePack::default(),
+            &[&member],
+        ));
+        return Ok(ScenarioExecution {
+            validation_run: Some(run),
             ..ScenarioExecution::default()
         });
     }
@@ -103,6 +139,33 @@ pub fn execute_scenario(
         ixds_receipt,
         export_receipt,
     })
+}
+
+/// Exercise callers that already have a decoded profile and a canonical report.
+/// The synthetic facts only need context ids for the required-concept checks.
+fn validate_decoded_report(dir: &Path, report: &CanonicalReport) -> anyhow::Result<ValidationRun> {
+    use xbrlkit_rs::{ContextSet, DimensionTaxonomy, FilingRunInput, UnitSet, validate_filing};
+
+    let path = dir.join("decoded-profile.yaml");
+    let raw =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let profile: ProfilePack =
+        serde_yaml::from_str(&raw).with_context(|| format!("decoding {}", path.display()))?;
+    let mut contexts = ContextSet::new();
+    for fact in &report.facts {
+        contexts.insert(xbrlkit_rs::Context {
+            id: fact.context_ref.clone(),
+            ..xbrlkit_rs::Context::default()
+        });
+    }
+    Ok(validate_filing(&FilingRunInput::new(
+        report,
+        &contexts,
+        &UnitSet::default(),
+        &DimensionTaxonomy::new(),
+        &profile,
+        &[],
+    )))
 }
 
 pub fn load_fixture_facts(fixture_dirs: &[PathBuf]) -> anyhow::Result<CanonicalReport> {
@@ -199,6 +262,23 @@ pub fn assert_scenario_outcome(
 ) -> anyhow::Result<()> {
     // Table-driven AC assertions — add new ACs here
     match scenario.ac_id.as_deref() {
+        // Integrated DEI evidence
+        Some("AC-XK-SEC-DEI-001" | "AC-XK-SEC-DEI-008" | "AC-XK-SEC-DEI-009") => {
+            dei::check(execution, &[], "warning")
+        }
+        Some("AC-XK-SEC-DEI-002") => dei::check(execution, &["SEC.DEI.NIL"], "error"),
+        Some("AC-XK-SEC-DEI-003") => dei::check(execution, &["SEC.DEI.DOCUMENT_TYPE"], "error"),
+        Some("AC-XK-SEC-DEI-004") => dei::check(execution, &["SEC.DEI.REQUIRED_CONTEXT"], "error"),
+        Some("AC-XK-SEC-DEI-005") => dei::check(
+            execution,
+            &["SEC.DEI.CIK_CONTEXT", "SEC.DEI.CIK_SUBMISSION"],
+            "error",
+        ),
+        Some("AC-XK-SEC-DEI-006") => dei::check(execution, &["SEC.DEI.PERIOD_END"], "warning"),
+        Some("AC-XK-SEC-DEI-007") => {
+            dei::check(execution, &["SEC.REQUIRED_FACTS.VALUE_UNVERIFIED"], "error")
+        }
+
         // SEC Inline Restrictions
         Some("AC-XK-SEC-INLINE-001") => {
             check_validation_rule(execution, "SEC.INLINE.NO_IX_FRACTION")
@@ -210,6 +290,14 @@ pub fn assert_scenario_outcome(
             check_validation_rule(execution, "SEC.REQUIRED_FACT.DEI_ENTITYREGISTRANTNAME")
         }
         Some("AC-XK-SEC-REQUIRED-002") => ensure_report_has_no_error_findings(execution),
+        Some("AC-XK-SEC-REQUIRED-003") => {
+            check_validation_rule(execution, "SEC.PROFILE.REQUIRED_FACT_NAMESPACES")?;
+            check_validation_no_rule(execution, "SEC.REQUIRED_FACT.DEI_DOCUMENTTYPE")
+        }
+        Some("AC-XK-SEC-REQUIRED-004") => {
+            check_validation_rule(execution, "SEC.REQUIRED_FACT.DEI_DOCUMENTTYPE")?;
+            check_validation_no_rule(execution, "SEC.PROFILE.REQUIRED_FACT_NAMESPACES")
+        }
 
         // Taxonomy
         Some("AC-XK-TAXONOMY-001") => {
@@ -227,13 +315,21 @@ pub fn assert_scenario_outcome(
             check_validation_rule(execution, "XBRL.DUPLICATE_FACT.CONSISTENT")?;
             check_validation_no_rule(execution, "XBRL.DUPLICATE_FACT.INCONSISTENT")
         }
-        Some("AC-XK-DUPLICATES-003") => {
+        Some("AC-XK-DUPLICATES-005") => {
+            ensure_report_fact_count(execution, 2)?;
+            check_validation_no_rule(execution, "XBRL.DUPLICATE_FACT.INCONSISTENT")?;
+            check_validation_no_rule(execution, "XBRL.DUPLICATE_FACT.CONSISTENT")
+        }
+        Some("AC-XK-DUPLICATES-003" | "AC-XK-DUPLICATES-004" | "AC-XK-DUPLICATES-006") => {
             check_validation_rule(execution, "XBRL.DUPLICATE_FACT.INCONSISTENT")?;
             check_validation_no_rule(execution, "XBRL.DUPLICATE_FACT.CONSISTENT")
         }
 
         // IXDS Assembly
         Some("AC-XK-IXDS-001") => check_ixds_assembly(execution, 1),
+        Some("AC-XK-IXDS-002") if scenario.scenario_id == "SCN-XK-IXDS-003" => {
+            check_escaped_ixds(execution)
+        }
         Some("AC-XK-IXDS-002") => check_ixds_assembly(execution, 2),
 
         // Export
@@ -265,15 +361,29 @@ pub fn assert_scenario_outcome(
 pub fn direct_assertion_supported(ac_id: &str) -> bool {
     matches!(
         ac_id,
-        "AC-XK-SEC-INLINE-001"
+        "AC-XK-SEC-DEI-001"
+            | "AC-XK-SEC-DEI-002"
+            | "AC-XK-SEC-DEI-003"
+            | "AC-XK-SEC-DEI-004"
+            | "AC-XK-SEC-DEI-005"
+            | "AC-XK-SEC-DEI-006"
+            | "AC-XK-SEC-DEI-007"
+            | "AC-XK-SEC-DEI-008"
+            | "AC-XK-SEC-DEI-009"
+            | "AC-XK-SEC-INLINE-001"
             | "AC-XK-SEC-INLINE-002"
             | "AC-XK-SEC-REQUIRED-001"
             | "AC-XK-SEC-REQUIRED-002"
+            | "AC-XK-SEC-REQUIRED-003"
+            | "AC-XK-SEC-REQUIRED-004"
             | "AC-XK-TAXONOMY-001"
             | "AC-XK-TAXONOMY-002"
             | "AC-XK-DUPLICATES-001"
             | "AC-XK-DUPLICATES-002"
             | "AC-XK-DUPLICATES-003"
+            | "AC-XK-DUPLICATES-004"
+            | "AC-XK-DUPLICATES-005"
+            | "AC-XK-DUPLICATES-006"
             | "AC-XK-IXDS-001"
             | "AC-XK-IXDS-002"
             | "AC-XK-EXPORT-001"
@@ -296,6 +406,32 @@ fn check_validation_no_rule(execution: &ScenarioExecution, rule_id: &str) -> any
         .as_ref()
         .context("missing validation run")?;
     ensure_report_does_not_contain_rule(validation_run, rule_id)
+}
+
+fn check_escaped_ixds(execution: &ScenarioExecution) -> anyhow::Result<()> {
+    ensure_ixds_member_count(execution, 4)?;
+    ensure_report_fact_count(execution, 16)?;
+    ensure_report_has_no_error_findings(execution)?;
+    let validation = execution
+        .validation_run
+        .as_ref()
+        .context("missing validation run")?;
+    for (concept, expected) in [
+        ("ex:MarkupNote", "<b>A &amp; B</b><br/><i> C</i>"),
+        ("ex:PlainNote", "A & B C"),
+    ] {
+        let mut values = validation
+            .report
+            .facts
+            .iter()
+            .filter(|f| f.concept == concept)
+            .map(|f| f.value.as_str());
+        anyhow::ensure!(
+            values.next() == Some(expected) && values.next().is_none(),
+            "expected one {concept} with value {expected:?}"
+        );
+    }
+    Ok(())
 }
 
 /// Helper: Check IXDS assembly with expected member count and standard DEI concepts

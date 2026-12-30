@@ -15,6 +15,20 @@ fn cli(args: &[&str]) -> anyhow::Result<Output> {
         .context("running xbrlkit-cli")
 }
 
+#[test]
+fn version_identifies_the_installed_package() -> anyhow::Result<()> {
+    for flag in ["--version", "-V"] {
+        let out = cli(&[flag])?;
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert_eq!(stderr(&out), "");
+        assert_eq!(
+            String::from_utf8(out.stdout)?.trim_end(),
+            concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION"))
+        );
+    }
+    Ok(())
+}
+
 /// Runs with a stdout whose reader is already gone.
 fn cli_with_closed_stdout(args: &[&str]) -> anyhow::Result<Output> {
     let (reader, writer) = std::io::pipe().context("pipe")?;
@@ -206,6 +220,22 @@ fn unresolved_taxonomy_findings_name_submission_documents_only() -> anyhow::Resu
         "output is not repeatable"
     );
 
+    let alias = dir.path().join("temp-alias");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.path(), &alias)?;
+    #[cfg(not(unix))]
+    fs::create_dir(&alias)?;
+    let relocated = Command::new(env!("CARGO_BIN_EXE_xbrlkit-cli"))
+        .args(args)
+        .env("TMPDIR", &alias)
+        .env("TMP", &alias)
+        .env("TEMP", &alias)
+        .output()?;
+    anyhow::ensure!(taxonomy_error(&relocated)? == message);
+    anyhow::ensure!(
+        relocated.stdout == first.stdout,
+        "staging path changed the receipt"
+    );
     Ok(())
 }
 

@@ -6,7 +6,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-description.workspace = true
+description = "Command-line inspection and validation of XBRL documents and SEC inline filings"
 # The integration tests read the workspace corpus, fixtures and profiles, which
 # are not part of the package.
 exclude = ["tests/**"]

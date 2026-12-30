@@ -1,0 +1,4 @@
+facts:
+  - concept: "dei:DocumentType"
+    context: c1
+    value: "10-K"

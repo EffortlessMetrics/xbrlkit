@@ -8,9 +8,8 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-# CI also fires on tag pushes (its `push` trigger is unfiltered), so a tag
-# runs both workflows: wasteful but harmless (disjoint concurrency groups).
-# `tags-ignore` is intentionally not set so tag builds get the full gate set.
+# Normal CI runs on pushes to main and on pull requests. This workflow
+# runs its own verification on version tags and manual dispatches.
 
 concurrency:
   group: release-${{ github.ref }}

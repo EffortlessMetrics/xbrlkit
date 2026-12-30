@@ -33,3 +33,33 @@ Feature: Duplicate facts
     When I validate duplicate facts
     Then the validation report contains rule "XBRL.DUPLICATE_FACT.INCONSISTENT"
     And the validation report does not contain rule "XBRL.DUPLICATE_FACT.CONSISTENT"
+
+  @alpha-active
+  @AC-XK-DUPLICATES-004
+  @SCN-XK-DUPLICATES-004
+  @speed.fast
+  Scenario: Reject conflicting facts with equivalent contexts and units
+    Given the fixture directory "synthetic/facts/equivalent-references-01"
+    When I validate duplicate facts
+    Then the validation report contains rule "XBRL.DUPLICATE_FACT.INCONSISTENT"
+    And the validation report does not contain rule "XBRL.DUPLICATE_FACT.CONSISTENT"
+
+  @alpha-active
+  @AC-XK-DUPLICATES-005
+  @SCN-XK-DUPLICATES-005
+  @speed.fast
+  Scenario: Keep text in different languages separate
+    Given the fixture directory "synthetic/facts/language-alternatives-01"
+    When I validate duplicate facts
+    Then the validation report does not contain rule "XBRL.DUPLICATE_FACT.INCONSISTENT"
+    And the validation report does not contain rule "XBRL.DUPLICATE_FACT.CONSISTENT"
+
+  @alpha-active
+  @AC-XK-DUPLICATES-006
+  @SCN-XK-DUPLICATES-006
+  @speed.fast
+  Scenario: Distinguish a nil value from an empty string
+    Given the fixture directory "synthetic/facts/nil-empty-01"
+    When I validate duplicate facts
+    Then the validation report contains rule "XBRL.DUPLICATE_FACT.INCONSISTENT"
+    And the validation report does not contain rule "XBRL.DUPLICATE_FACT.CONSISTENT"

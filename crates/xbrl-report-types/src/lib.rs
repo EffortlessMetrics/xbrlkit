@@ -7,7 +7,7 @@ use std::str::FromStr;
 /// An XML expanded name: an optional namespace URI and a local name.
 ///
 /// The semantic identity of an XBRL element or `QName` value is independent of
-/// the document prefix used to write it. [`ExpandedName::key`] and [`Display`]
+/// the document prefix used to write it. [`ExpandedName::key`] and [`std::fmt::Display`]
 /// render the canonical Clark-style form (`{namespace}local`, or bare `local`
 /// when unqualified), which is the string stored in map keys and the context
 /// model.

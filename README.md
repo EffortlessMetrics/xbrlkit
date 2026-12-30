@@ -6,89 +6,135 @@
 [![MSRV](https://img.shields.io/badge/MSRV-1.100.1-blue.svg)](Cargo.toml)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
 
-Alpha Rust workspace for XBRL / iXBRL + EDGAR processing, aimed first at SEC operating-company filings.
+xbrlkit is an alpha Rust toolkit for reading and checking XBRL and inline XBRL,
+with an initial focus on SEC operating-company filings. It checks selected rules.
+A successful run does not establish full XBRL, dimensional or EFM conformance.
 
-Codecov is execution-surface telemetry only; see [Coverage](docs/ci/coverage.md) for what the badge does and does not claim.
+Use **Rust 1.100.1** (the [minimum and pinned toolchain](rust-toolchain.toml)).
+The [published packages](docs/release-campaign/publication-2026-12-14-alpha4.md)
+are **0.1.0-alpha.4**. This checkout develops **0.1.0-alpha.5**.
+See the [package and import migration map](docs/reference/repo-map.md) and
+[support limits and acceptance tests](docs/STATUS.md).
 
-## What this workspace is for
+**Alpha releases can break compatibility.** Pinning only the alpha.4 facade
+allows Cargo to select newer siblings on a fresh resolve or update. Keep
+a verified alpha.4 lockfile and build with `--locked`, or upgrade together.
+The [upgrade guide](docs/how-to/alpha5-migration.md) covers exact dependency
+pins, separate CLI installation roots, SEC profile migration and the report
+fields lost by a typed round trip through alpha.4.
 
-This workspace is designed as a governed foundation for a validating processor aimed first at SEC operating-company filings. The current design is built around:
+## Install the alpha.4 CLI
 
-- scenario-first development with Gherkin + sidecar metadata
-- narrow SRP microcrates
-- one canonical internal report model
-- versioned SEC profile packs as data
-- deterministic receipts at every stage
-- boring local commands and JSON outputs that outer automation can consume
+With Rust 1.100.1 installed through rustup and Cargo’s bin directory on your
+PATH, run these commands from any directory. If you already use another
+version, follow the [separate-root instructions](docs/how-to/alpha5-migration.md#cli)
+to keep both executables.
 
-## Install
-
-```bash
-cargo install xbrlkit-cli --version 0.1.0-alpha.4 --locked
+```sh
+cargo +1.100.1 install xbrlkit-cli --version '=0.1.0-alpha.4' --locked
 xbrlkit-cli describe-profile --profile sec/efm-77/opco --json
-xbrlkit-cli validate-fixture --profile sec/efm-77/opco --json fixtures/synthetic/inline/ixds-two-file-01/member-a.html
 ```
 
-Library consumers depend on the facade, which re-exports the types, submission loader, taxonomy loader and validation pipeline needed to build a workflow. The SEC profile ships with the library: call `load_packaged_profile("sec/efm-77/opco")`. The taxonomies a filing references are not packaged. The JSON export is a dump of the internal report, not an OIM format, and its context and unit references are not resolved. The [crate documentation](crates/xbrlkit-core/src/lib.rs) has a complete example.
+The binary embeds this profile. An explicit `--profile-root DIR` takes precedence
+and reads `DIR/profiles/<profile-id>/`. A missing or invalid override fails.
+Without the flag, the CLI never searches a checkout for this or another profile.
 
-```toml
-[dependencies]
-xbrlkit-rs = "0.1.0-alpha.4"
+For the following example, use the root of the
+[alpha.4 source tree](https://github.com/EffortlessMetrics/xbrlkit/tree/v0.1.0-alpha.4)
+or copy its [fixtures](https://github.com/EffortlessMetrics/xbrlkit/tree/v0.1.0-alpha.4/fixtures/synthetic)
+with the same directory structure. The CLI installation does not include them.
+
+```sh
+xbrlkit-cli validate-fixture --profile sec/efm-77/opco --json \
+  fixtures/synthetic/inline/ixds-two-file-01/member-a.html \
+  fixtures/synthetic/inline/ixds-two-file-01/member-b.html
+xbrlkit-cli inspect-taxonomy --json fixtures/synthetic/taxonomy/standard-location-01/schema.xsd
 ```
 
-Published cohort: `xbrlkit-rs`, `xbrlkit-cli`, `xbrlkit-contexts`, `xbrlkit-stream`, `xbrlkit-inline`, `xbrlkit-report-types`, `xbrlkit-receipts`, `xbrlkit-profiles`, `xbrlkit-taxonomy-types`, `xbrlkit-taxonomy-loader`, `xbrlkit-validation` (all `0.1.0-alpha.4`). The CLI is offline by default; `inspect-taxonomy --allow-network` opts into remote loading.
-## Workspace shape
+Expect two members, 14 facts, no findings and exit 0 from validation. Omit
+`member-b.html` and the missing registrant name and central index key give
+exit 1. Taxonomy inspection reads the local schema and linked files offline.
+Only `inspect-taxonomy --allow-network` permits remote fetching.
 
-- `contracts/` – JSON schemas and contract docs
-- `specs/` – spec ledger, Gherkin features, rule registry, devex flows
-- `profiles/` – versioned SEC profile packs
-- `fixtures/` – tiny synthetic inputs and goldens
-- `corpus/` – imported suites and pinned real filings
-- `crates/` – engine crates, semantic leaves, use-case crates, adapters, facade, CLI
-- `xtask/` – repo-local developer automation for feature-grid, bundle, impact, schema-check, and focused AC runs
+## Use the alpha.4 Rust facade
 
-## Supported surface
+Use this example only with an existing application that already depends on
+`xbrlkit-rs` at `=0.1.0-alpha.4` and has a known-good all-alpha.4
+`Cargo.lock`. **Do not generate a fresh lockfile from the facade pin alone.**
+Run `cargo +1.100.1 tree --locked` in the application and check that every
+XBRLKit entry is `0.1.0-alpha.4`. If the check fails, restore the verified
+lockfile before continuing.
 
-Working today:
+Without that lockfile, follow the [guide to pinning all nine alpha.4
+packages](docs/how-to/alpha5-migration.md#staying-on-alpha4) in a separate
+application. For a new alpha.5 project, wait until the full set is available
+and use the [alpha.5 Rust instructions](docs/how-to/alpha5-migration.md#rust).
 
-- profile-pack loading from disk for `profiles/sec/efm-77/opco`, with the same pack packaged in `xbrlkit-profiles` for library users and the installed CLI
-- `cargo run -p xbrlkit-cli -- describe-profile --profile sec/efm-77/opco --json`
-- `cargo run -p xbrlkit-cli -- validate-fixture --profile sec/efm-77/opco [--json] <files...>`
-- `cargo xtask doctor`
-- `cargo xtask feature-grid`
-- `cargo xtask impact --changed <paths...>`
-- `cargo xtask schema-check`
-- `cargo xtask bdd --tags @alpha-active` (47 alpha-active scenarios; @alpha-candidate adds 26)
-- `cargo xtask alpha-check`
-- `cargo xtask test-ac` for:
-  - `AC-XK-SEC-INLINE-001`
-  - `AC-XK-TAXONOMY-001`
-  - `AC-XK-TAXONOMY-002`
-  - `AC-XK-DUPLICATES-001`
-  - `AC-XK-IXDS-001`
-  - `AC-XK-IXDS-002`
+Save this as `src/main.rs` in a copy of the verified application and run
+`cargo +1.100.1 run --locked`. Its one-rule profile needs no external files.
 
-What remains intentionally out of scope for this campaign:
+```rust
+use xbrlkit_rs::{ProfilePack, RunResult, diff_reports, export_json, validate_html_members};
 
-- filing manifest derivation from raw submissions
-- required-facts enforcement from the SEC profile pack
-- mature BDD execution; `cargo xtask test-ac` is the authoritative scenario runner for active slices
-- oracle comparison and broad differential lanes
-- broad EDGAR / XBRL coverage beyond the active synthetic SEC slices
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let profile = ProfilePack {
+        required_facts: vec!["dei:DocumentType".into()],
+        ..ProfilePack::default()
+    };
+    let html = r#"<ix:nonNumeric name="dei:DocumentType" contextRef="c1">10-K</ix:nonNumeric>"#;
+    let run = validate_html_members(&[("cover.html", html)], &profile);
+    assert_eq!(run.receipt.result, RunResult::Success);
+    assert_eq!(run.report.facts[0].value, "10-K");
 
-## Quick start
+    let missing = validate_html_members(&[("cover.html", "<html></html>")], &profile);
+    assert_eq!(missing.receipt.result, RunResult::Error);
+    let (changes, _) = diff_reports(&missing.report, &run.report);
+    assert_eq!(changes.len(), 1);
 
-```bash
-cargo xtask doctor
-cargo xtask feature-grid
-cargo xtask schema-check
-cargo xtask bdd --tags @alpha-active
-cargo xtask impact --changed crates/validation-run/src/lib.rs
-cargo xtask test-ac AC-XK-IXDS-002
-cargo xtask alpha-check
-cargo run -p xbrlkit-cli -- describe-profile --profile sec/efm-77/opco --json
-cargo run -p xbrlkit-cli -- validate-fixture --profile sec/efm-77/opco --json fixtures/synthetic/inline/ixds-two-file-01/member-a.html fixtures/synthetic/inline/ixds-two-file-01/member-b.html
+    let (json, _) = export_json(&run.report)?;
+    println!("{json}");
+    Ok(())
+}
 ```
+
+For your own profile files, use `load_profile_from_workspace` or
+`load_profile_from_strs`. Only the alpha.4 CLI embeds the SEC pack.
+Use the separate `xbrlkit-taxonomy-loader` package for taxonomy I/O.
+Its `http` feature is off by default. The [alpha.4 facade exports](https://github.com/EffortlessMetrics/xbrlkit/blob/v0.1.0-alpha.4/crates/xbrlkit-core/src/lib.rs)
+include context and taxonomy types. JSON exports contain the internal report
+with unresolved context and unit IDs.
+
+## Work from source (unreleased alpha.5)
+
+From this checkout, run the candidate without replacing an installed CLI.
+
+```sh
+cargo +1.100.1 run --locked -p xbrlkit-cli -- --version
+cargo +1.100.1 run --locked -p xbrlkit-cli -- validate-filing \
+  corpus/sec/aapl-10-k-2026/0000320193-26-000026.txt \
+  --taxonomy-cache corpus/sec/aapl-10-k-2026/taxonomy-cache \
+  --profile sec/efm-77/opco --json
+```
+
+Check for `xbrlkit-cli 0.1.0-alpha.5` and a completed filing receipt.
+Exit 0 covers only the [implemented checks](docs/STATUS.md).
+
+The [source example](crates/xbrlkit-core/src/lib.rs) uses the new submission
+and filing APIs, `load_packaged_profile` and the re-exported `TaxonomyLoader`.
+The source CLI adds `inspect-submission` and `validate-filing` for filings
+with one inline primary document. See the [alpha.5 plan](plans/alpha5-readiness.md)
+for outstanding work.
+
+Use the [scenario ledger](specs/spec_ledger.yaml), [features and sidecars](specs/features)
+and [maintainer commands](docs/how-to/maintainer-commands.md) for source checks.
+`cargo xtask alpha-check` runs the active direct and BDD scenarios.
+[Coverage](docs/ci/coverage.md) measures code execution only.
+
+## Workspace layout
+
+- [Profiles](profiles/) hold versioned SEC rules. [Contracts](contracts/) define the JSON schemas.
+- [Fixtures](fixtures/) contain synthetic inputs. The [corpus](corpus/) holds pinned filings and taxonomy data.
+- [Crates](crates/) implement the libraries and CLI. [xtask](xtask/) runs repository checks and writes receipts.
 
 ## License and contributions
 
@@ -97,10 +143,3 @@ cargo run -p xbrlkit-cli -- validate-fixture --profile sec/efm-77/opco --json fi
 External contributions require signing the repository [CLA](./CLA.md). `xbrlkit`'s public alpha contribution policy is `AGPL-3.0-or-later` plus CLA, and accepted contributions remain under the same license.
 
 Please do not use public issues for security-sensitive reports. See [SECURITY.md](./SECURITY.md).
-
-## Next build milestones
-
-1. Keep the active alpha gate boring and stable as more slices land.
-2. Build the filing-manifest path from real fixture inputs instead of synthesized placeholders.
-3. Add the next real SEC slice on top of the same profile-pack and fixture-first loop.
-4. Broaden BDD coverage beyond the active alpha scenarios only after the next real slice exists.

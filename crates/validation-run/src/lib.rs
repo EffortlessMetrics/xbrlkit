@@ -6,6 +6,7 @@ pub mod dts;
 pub mod duplicate;
 pub mod efm;
 pub mod numeric;
+mod required;
 #[cfg(feature = "unit-rules")]
 pub mod unit;
 
@@ -19,7 +20,7 @@ use crate::efm::{
     validate_required_facts_for_form, validate_taxonomy_years,
 };
 use crate::numeric::validate_negative_values;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use xbrlkit_contexts::{ContextSet, parse_contexts};
 use xbrlkit_inline::{InlineDocument, UnitSet, assemble};
 use xbrlkit_profiles::ProfilePack;
@@ -40,6 +41,9 @@ pub struct TaxonomyResolutionRun {
     pub receipt: Receipt,
 }
 
+/// Scans text fixtures, comparing required names literally. This scanner
+/// cannot verify XML namespace identity. Use [`validate_filing`] with parsed
+/// members and expanded concepts to check a filing.
 #[must_use]
 pub fn validate_html_members(members: &[(&str, &str)], profile: &ProfilePack) -> ValidationRun {
     let mut report = assemble(members);
@@ -51,7 +55,7 @@ pub fn validate_html_members(members: &[(&str, &str)], profile: &ProfilePack) ->
     // Validate required facts after assembly
     report
         .findings
-        .extend(validate_required_facts(&report.facts, profile));
+        .extend(efm::validate_fixture_required_facts(&report.facts, profile));
     // Validate negative values where prohibited
     let prohibited_concepts = profile
         .numeric_rules
@@ -65,10 +69,18 @@ pub fn validate_html_members(members: &[(&str, &str)], profile: &ProfilePack) ->
     finalize_validation(report, subject)
 }
 
+/// Checks duplicates within a [`CanonicalReport`]. This API compares context
+/// and unit IDs literally and treats reported non-numeric languages as
+/// applicable. It cannot resolve aliases or determine concept types.
+/// See [`validate_filing`] and [`FilingRunInput::with_text_fact_types`].
 #[must_use]
 pub fn validate_duplicate_report(report: CanonicalReport) -> ValidationRun {
     let subject = format!("{} members", report.members.len());
-    finalize_validation(report, subject)
+    let mut run = finalize_validation(report, subject);
+    run.receipt.notes.push(
+        "Report only. Context and unit IDs compared literally. Non-numeric languages assumed applicable.".into(),
+    );
+    run
 }
 
 #[must_use]
@@ -110,8 +122,17 @@ pub fn resolve_taxonomy_entry_points(
     TaxonomyResolutionRun { dts, receipt }
 }
 
-fn finalize_validation(mut report: CanonicalReport, subject: String) -> ValidationRun {
-    apply_duplicate_fact_findings(&mut report);
+fn finalize_validation(report: CanonicalReport, subject: String) -> ValidationRun {
+    let disposition = classify(&report);
+    finalize_with_duplicates(report, subject, &disposition)
+}
+
+fn finalize_with_duplicates(
+    mut report: CanonicalReport,
+    subject: String,
+    disposition: &DuplicateDisposition,
+) -> ValidationRun {
+    apply_duplicate_fact_findings(&mut report, disposition);
     let mut receipt = Receipt::new("validation.report", subject, run_result(&report));
     if !report.findings.is_empty() {
         receipt
@@ -121,8 +142,8 @@ fn finalize_validation(mut report: CanonicalReport, subject: String) -> Validati
     ValidationRun { report, receipt }
 }
 
-fn apply_duplicate_fact_findings(report: &mut CanonicalReport) {
-    match classify(report) {
+fn apply_duplicate_fact_findings(report: &mut CanonicalReport, disposition: &DuplicateDisposition) {
+    match disposition {
         DuplicateDisposition::None => {}
         DuplicateDisposition::Consistent => {
             report.findings.push(ValidationFinding::new(
@@ -357,10 +378,11 @@ pub struct FilingRunInput<'a> {
     pub units: &'a UnitSet,
     pub taxonomy: &'a DimensionTaxonomy,
     pub profile: &'a ProfilePack,
-    /// The parsed inline members, used for profile inline restrictions.
+    /// Parsed members supply inline restrictions and required-value evidence.
     pub members: &'a [&'a InlineDocument],
     /// The submission header; `None` when the caller has no submission.
     pub header: Option<&'a FilingHeader>,
+    text_fact_types: Option<&'a BTreeMap<String, bool>>,
 }
 
 impl<'a> FilingRunInput<'a> {
@@ -381,7 +403,18 @@ impl<'a> FilingRunInput<'a> {
             profile,
             members,
             header: None,
+            text_fact_types: None,
         }
+    }
+
+    /// Supplies the OIM text classification by expanded concept name. Use
+    /// `true` for text facts and `false` for non-text facts (e.g. dates and
+    /// Booleans). Omit unresolved concepts. If language would change a group
+    /// whose type is unknown, the run separates languages and reports the gap.
+    #[must_use]
+    pub fn with_text_fact_types(mut self, types: &'a BTreeMap<String, bool>) -> Self {
+        self.text_fact_types = Some(types);
+        self
     }
 
     /// Supplies the submission header.
@@ -432,7 +465,7 @@ pub fn validate_filing(input: &FilingRunInput<'_>) -> ValidationRun {
                 "XBRL.DIMENSION.UNVERIFIED",
                 "info",
                 format!(
-                    "{} dimension(s) could not be verified because the resolved taxonomy does not define their domain: {}",
+                    "{} dimension(s) could not be verified because the resolved taxonomy does not define their domain, or their value type is not supported: {}",
                     unverified.len(),
                     unverified.into_iter().collect::<Vec<_>>().join(", ")
                 ),
@@ -455,21 +488,25 @@ pub fn validate_filing(input: &FilingRunInput<'_>) -> ValidationRun {
         &report.facts,
         &prohibited_concepts,
     ));
-    let form = input
-        .header
-        .and_then(|header| header.form.as_deref())
-        .filter(|form| !form.trim().is_empty());
-    report.findings.extend(match form {
-        Some(form) => validate_required_facts_for_form(&report.facts, form, input.profile),
-        None => validate_required_facts(&report.facts, input.profile),
-    });
+    report.findings.extend(required::validate(input));
 
     let subject = format!(
         "{} facts in {} member(s)",
         report.facts.len(),
         report.members.len()
     );
-    let mut run = finalize_validation(report, subject);
+    let (disposition, unknown) = duplicate::classify_filing(input);
+    if !unknown.is_empty() {
+        report.findings.push(ValidationFinding::new(
+            "XBRL.FACT.LANGUAGE_UNVERIFIED",
+            "warning",
+            format!(
+                "Compared languages separately because text status is unknown for: {}",
+                unknown.into_iter().collect::<Vec<_>>().join(", ")
+            ),
+        ));
+    }
+    let mut run = finalize_with_duplicates(report, subject, &disposition);
     let profile_digest = {
         use sha2::Digest as _;
         let serialized = serde_json::to_string(input.profile).unwrap_or_default();
@@ -485,7 +522,8 @@ pub fn validate_filing(input: &FilingRunInput<'_>) -> ValidationRun {
 ///
 /// `XBRL.DIMENSION.UNKNOWN` and `XBRL.DIMENSION.NO_DOMAIN` mean the resolved
 /// taxonomy cannot decide the pair, not that the filing is wrong: the loader
-/// only sees the linkbases it could resolve. They are collapsed into one
+/// only sees the linkbases it could resolve. `TYPED_VALUE_NOT_CHECKED` means the
+/// engine cannot check the value type. They are collapsed into one
 /// explicit "unverified" informational finding instead of being reported as
 /// filing errors or silently dropped.
 fn partition_dimension_findings(
@@ -495,7 +533,9 @@ fn partition_dimension_findings(
     let mut unverified = BTreeSet::new();
     for finding in findings {
         match finding.rule_id.as_str() {
-            "XBRL.DIMENSION.UNKNOWN" | "XBRL.DIMENSION.NO_DOMAIN" => {
+            "XBRL.DIMENSION.UNKNOWN"
+            | "XBRL.DIMENSION.NO_DOMAIN"
+            | "XBRL.DIMENSION.TYPED_VALUE_NOT_CHECKED" => {
                 if let Some(dimension) = finding.member {
                     unverified.insert(dimension);
                 }
@@ -566,6 +606,76 @@ mod tests {
     }
 
     #[test]
+    fn typed_values_are_checked_against_the_domain_element_of_a_loaded_taxonomy()
+    -> anyhow::Result<()> {
+        let findings = |domain_type: &str, value: &str| -> anyhow::Result<Vec<_>> {
+            let dir = tempfile::tempdir().context("temp dir")?;
+            let path = dir.path().join("t.xsd");
+            let schema = format!(
+                r##"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:t"
+                    xmlns:xbrldt="http://xbrl.org/2005/xbrldt"
+                    xmlns:xbrli="http://www.xbrl.org/2003/instance">
+                <xs:element name="Axis" substitutionGroup="xbrldt:dimensionItem"
+                    type="xbrli:stringItemType" xbrldt:typedDomainRef="#domain"/>
+                <xs:element name="Domain" id="domain" type="{domain_type}"/></xs:schema>"##
+            );
+            std::fs::write(&path, schema).context("write schema")?;
+            let taxonomy = taxonomy_loader::TaxonomyLoader::offline()
+                .load(&path.to_string_lossy())
+                .context("load")?;
+            let html = format!(
+                r#"<html xmlns:ix="http://www.xbrl.org/2013/inlineXBRL" xmlns:t="urn:t"
+                    xmlns:x="http://www.xbrl.org/2003/instance"
+                    xmlns:d="http://xbrl.org/2006/xbrldi">
+                <ix:header><ix:resources><x:context id="c"><x:entity>
+                    <x:identifier scheme="s">1</x:identifier><x:segment>
+                    <d:typedMember dimension="t:Axis"><t:Domain>{value}</t:Domain></d:typedMember>
+                    </x:segment></x:entity>
+                    <x:period><x:instant>2024-12-31</x:instant></x:period></x:context>
+                </ix:resources></ix:header>
+                <ix:nonNumeric name="t:Fact" contextRef="c">text</ix:nonNumeric></html>"#
+            );
+            let document = parse_inline_document(&html, "member.htm").context("parse")?;
+            let report = document.to_report();
+            Ok(validate_filing(&FilingRunInput::new(
+                &report,
+                &document.contexts,
+                &document.units,
+                &taxonomy,
+                &ProfilePack::default(),
+                &[&document],
+            ))
+            .report
+            .findings
+            .into_iter()
+            .filter(|finding| finding.rule_id.starts_with("XBRL.DIMENSION."))
+            .collect::<Vec<_>>())
+        };
+
+        anyhow::ensure!(findings("xs:date", "2024-12-31")?.is_empty());
+        let invalid = findings("xs:date", "not-a-date")?;
+        anyhow::ensure!(invalid.len() == 1, "{invalid:?}");
+        anyhow::ensure!(
+            invalid.first().context("finding")?.rule_id == "XBRL.DIMENSION.INVALID_TYPED_VALUE"
+        );
+        anyhow::ensure!(invalid.first().context("finding")?.severity == "error");
+        let unchecked = findings("xs:QName", "t:Fact")?;
+        anyhow::ensure!(unchecked.len() == 1, "{unchecked:?}");
+        anyhow::ensure!(
+            unchecked.first().context("finding")?.rule_id == "XBRL.DIMENSION.UNVERIFIED"
+        );
+        anyhow::ensure!(
+            unchecked
+                .first()
+                .context("finding")?
+                .message
+                .contains("{urn:t}Axis")
+        );
+
+        Ok(())
+    }
+
+    #[test]
     fn filing_restrictions_see_nested_hidden_and_aliased_markup_but_not_comments()
     -> anyhow::Result<()> {
         let profile = ProfilePack {
@@ -598,6 +708,10 @@ mod tests {
     fn required_facts_follow_the_form_in_the_header() -> anyhow::Result<()> {
         let profile = ProfilePack {
             required_facts: vec!["dei:Always".to_string(), "dei:Annual".to_string()],
+            required_fact_namespaces: BTreeMap::from([(
+                "dei".to_string(),
+                vec!["urn:dei".to_string()],
+            )]),
             required_fact_forms: BTreeMap::from([(
                 "dei:Annual".to_string(),
                 vec!["10-K".to_string()],
@@ -629,6 +743,10 @@ mod tests {
         let mut profile = ProfilePack {
             forms: vec!["10-K".to_string(), "10-Q".to_string()],
             required_facts: vec!["dei:Always".to_string(), "dei:Annual".to_string()],
+            required_fact_namespaces: BTreeMap::from([(
+                "dei".to_string(),
+                vec!["urn:dei".to_string()],
+            )]),
             required_fact_forms: BTreeMap::from([(
                 "dei:Annual".to_string(),
                 vec!["10-K".to_string()],

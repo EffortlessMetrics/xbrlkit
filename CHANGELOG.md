@@ -4,6 +4,15 @@
 
 ### 0.1.0-alpha.5 (unreleased)
 
+- **Breaking alpha upgrade.** Upgrade the eleven packages together. Alpha.5 pins its sibling dependencies exactly. A fresh or updated alpha.4 dependency graph can still select incompatible alpha.5 siblings. Keep a known-good application lockfile or follow the [upgrade guide](docs/how-to/alpha5-migration.md).
+- Add `xbrlkit-cli --version`. Install each CLI into its own root to keep both binaries.
+- Scope annual and fiscal requirements by submission form. Saved operating-company profiles need the form mapping as well as the namespace bindings to match the embedded policy.
+- Accept signed changes in accounts receivable and payable. Apply the count and headcount heuristic to local name components, including `countOfCustomers` and `EmployeeHeadcount`.
+- Treat a cleared default namespace as unqualified HTML in both readers, including an explicit closing tag on an empty void element. Charge nested copies of resolved relative links against the member's URI expansion budget.
+- Preserve escaped inline content and continuations in the supported cases. Resolve equivalent context and unit declarations for duplicate comparisons. Distinguish nil, language and conflicting values. An alpha.4 typed report round trip drops the new nil and language fields.
+- Require complete ballot glyphs and English durations. Add the SEC state or province, exchange, filer category and week transforms. The HTTPS namespace alias is a Rust extension.
+- Reject incomplete namespace maps before reporting missing required facts. Check filing evidence for DocumentType, CIK and period end under the [v77 operating-company profile](crates/sec-profile-types/MIGRATION.md). A current nil with an earlier usable duration can produce a stricter verdict. Read the [acceptance limits](docs/STATUS.md).
+
 - Add an offline SEC submission-to-verdict CLI path with namespace-aware facts, pinned taxonomy inputs, and a profile-bound receipt. The pinned Apple and Boot Barn filings exercise selected rules; this is not a full EFM conformance claim.
 - `validate-filing` validates only the primary document. A submission with inline XBRL in any other document, or with none at all, is refused as unsupported (exit code 2) and the documents are named. An inline filing fee exhibit only adds an `XBRL.INLINE.MEMBER_NOT_VALIDATED` warning.
 - A complete EDGAR submission with fewer documents than its header declares now carries a count warning. An unterminated shortfall or extra documents still fail. The CLI displays co-registrants and receipt notes in text mode.
@@ -16,6 +25,18 @@
 - The JSON export is documented as a dump of the internal report. It was called OIM before, but it never had that structure.
 - Fragment scanning follows scoped namespace aliases and nested inline markup, including hidden elements. Only a schema-instance `nil` attribute marks a fact as nil. Text in comments and CDATA cannot introduce inline elements.
 - The English month-name date transform requires a year and expands two-digit years. The SEC year duration transform converts fractional years into whole years, months and days.
+- `DimensionTaxonomy::domains_for_dimension` iterates all domains. The first name remains in `dimension_domains` for alpha.4 compatibility. The remaining names are in `additional_dimension_domains`. New fields `dimension_defaults` and `dimension_members` record defaults and per-axis restrictions. Handle the new `DimensionValidationError::DefaultMemberReported` variant when matching errors.
+- Domains follow the `domain-member` network of each link role: `domains` lists only the targets of `dimension-domain` arcs, not line items, and a domain is a member of itself unless `xbrldt:usable` is false. A dimension accepts only members that it reaches itself. Members are ordered by the number in `order`.
+- `validate-filing` reports the default member of a dimension in a context as the error `XBRL.DIMENSION.DEFAULT_MEMBER_REPORTED`, so filings that passed in alpha.4 can now exit with 1.
+- Taxonomy loader: definition linkbases are selected by role instead of filename, are also read when embedded in a schema, and bring in the schemas that their locators name. A taxonomy cache that was complete for alpha.4 can lack some of these documents and then fails offline with `XBRL.TAXONOMY.UNRESOLVED`; run once with `--allow-network` to add them.
+- Definition arcs relate all locators that share their labels and retain exact decimal order for equivalence and traversal. A missing linkbase, over 1,000,000 relationships or over 256 MiB of expanded relationship data fails the load. `notAll` hypercubes no longer require dimensions. Their exclusions remain unchecked.
+- Typed dimension values are checked against the type of the domain element that `xbrldt:typedDomainRef` names, so `Dimension::Typed::value_type` holds that type instead of the item type of the axis. Values of types that cannot be checked, such as `xs:QName`, `xs:anyURI` and restrictions with facets, are reported as `XBRL.DIMENSION.UNVERIFIED`.
+- Definition locators resolve ids in the schema they name, and a schema without a target namespace takes that of the schema that includes it. An include of a schema with a different namespace is an error.
+- Taxonomy discovery honors XML Base and encoded fragment IDs. A reference to an embedded linkbase selects that ID only. Each load is limited to 1,024 distinct requests and 256 MiB of XML across all document views. An unusable member stays excluded across all domain roots in the same axis role.
+- `validate-filing` records a SHA-256 of the resolved taxonomy documents in the receipt, from the new `TaxonomyLoader::dts_digest`.
+- Taxonomy loader: schema and linkbase references resolve as URIs to one canonical location, so circular imports through `..` terminate, mixed-case schemes and percent-encoded paths load, and equivalent URLs share a cache entry. References to UNC, device and `file:` locations are refused, import chains are limited to 128 schemas, and `TaxonomyLoader::with_local_root` confines a filed schema to its own attachments.
+- Taxonomy cache: only a complete schema or linkbase is stored, and entries are written atomically. An error in a cached document names its URL and cache file. The loader no longer prints cache-write failures; read them from `TaxonomyLoader::cache_write_errors`. DNS failures are reported as failed requests, not as unsupported URLs.
+- Taxonomy fetching: IPv6 addresses outside global unicast space, and NAT64 and 6to4 addresses that embed a private IPv4 address, are refused. The HTTP client is built by the first fetch, so cached and offline loaders work inside an async runtime. The `http` feature requires `reqwest` 0.12.5 or later.
 
 ### 0.1.0-alpha.4 - 2026-12-14 (published)
 

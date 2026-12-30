@@ -1,0 +1,9 @@
+facts:
+  - concept: "{urn:example}Description"
+    context: c1
+    language: en-US
+    value: "Example"
+  - concept: "{urn:example}Description"
+    context: c1
+    language: fr
+    value: "Exemple"

@@ -278,11 +278,16 @@ pub(crate) fn handle_given(
     }
 
     // Context completeness Given steps
-    if step.text.starts_with("an XBRL report with context ") {
+    if step.text.starts_with("an XBRL report with context ")
+        || step.text.starts_with("an XBRL report with contexts ")
+    {
         // Parse contexts from the step text
         // Format: "an XBRL report with context \"ctx-1\"" or "an XBRL report with contexts \"ctx-1\" and \"ctx-2\""
         let contexts = parse_quoted_strings(&step.text)
             .context("invalid context specification: unbalanced quotes")?;
+        if contexts.is_empty() || contexts.iter().any(|id| id.trim().is_empty()) {
+            anyhow::bail!("expected quoted context IDs in {}", step.text);
+        }
 
         for ctx_id in contexts {
             let context = xbrlkit_contexts::Context {

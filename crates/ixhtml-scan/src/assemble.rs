@@ -1,45 +1,135 @@
 //! IXDS assembly from one or more inline members (folded from the former
 //! `xbrlkit-ixds-assemble` package).
 
-use crate::{Scanned, scan_fragments};
-use xbrlkit_report_types::{CanonicalReport, Fact};
+use crate::{Scanned, continuation::Links, markup, scan_fragments};
+use xbrlkit_report_types::{CanonicalReport, Fact, ValidationFinding};
+
+impl Scanned {
+    fn attr(&self, name: &str) -> Option<&str> {
+        self.fragment.attributes.get(name).map(String::as_str)
+    }
+
+    fn part(&self, escaped: bool) -> Result<&str, &'static str> {
+        if self.location.range.is_empty() {
+            return Err("unclosed inline element");
+        }
+        if escaped {
+            self.markup.as_deref().map_err(|e| *e)
+        } else {
+            Ok(&self.fragment.value)
+        }
+    }
+
+    fn resolve(&self, links: &Links<'_, &Self>, member: &str) -> Result<String, ValidationFinding> {
+        let fragment = &self.fragment;
+        let concept = fragment
+            .fact_name
+            .as_ref()
+            .unwrap_or(&fragment.element_name);
+        let problem = |reason: &str| {
+            ValidationFinding::new(
+                "XBRL.INLINE.ESCAPE",
+                "error",
+                format!("Cannot extract escaped content for '{concept}': {reason}"),
+            )
+            .with_member(member)
+            .with_subject(concept.clone())
+        };
+        let escaped = markup::escaped(self.attr("escape")).map_err(problem)?;
+        let mut value = self.part(escaped).map_err(problem)?.to_string();
+        if let Some(next) = self.attr("continuedAt") {
+            let tail = links.follow(&self.location, Some(next)).map_err(|reason| {
+                crate::inline::finding_for_continuation(member, concept, &reason)
+            })?;
+            for part in tail {
+                value.push_str(part.part(escaped).map_err(problem)?);
+            }
+        }
+        Ok(if escaped {
+            value
+        } else {
+            value.trim().to_owned()
+        })
+    }
+}
+
+pub(super) fn resolved(members: &[(&str, &str)]) -> (Vec<Scanned>, Vec<ValidationFinding>) {
+    let mut other_ids = Vec::new();
+    let mut fragments: Vec<_> = members
+        .iter()
+        .enumerate()
+        .flat_map(|(index, (member, html))| scan_fragments(html, index, member, &mut other_ids))
+        .collect();
+    let mut links = Links::new();
+    for id in &other_ids {
+        links.other_id(id);
+    }
+    for part in &fragments {
+        let next = part.attr("continuedAt");
+        links.reference(next);
+        if part.fragment.element_name == "ix:continuation"
+            && let Some(id) = part.attr("id")
+        {
+            links.insert(id, part.location.clone(), next, part);
+        }
+    }
+    // Resolve against the original buffers before trimming or joining any
+    // part. A continuation can precede the fact or live in a different file.
+    let mut findings = Vec::new();
+    let values: Vec<_> = fragments
+        .iter()
+        .map(|part| {
+            if part.fragment.element_name != "ix:nonNumeric" {
+                return part.fragment.value.trim().to_owned();
+            }
+            match part.resolve(&links, members[part.location.member].0) {
+                Ok(value) => value,
+                Err(error) => {
+                    findings.push(error);
+                    String::new()
+                }
+            }
+        })
+        .collect();
+    for (part, value) in fragments.iter_mut().zip(values) {
+        part.fragment.value = value;
+    }
+    (fragments, findings)
+}
 
 #[must_use]
 pub fn assemble(members: &[(&str, &str)]) -> CanonicalReport {
-    let member_names = members
-        .iter()
-        .map(|(name, _)| (*name).to_string())
-        .collect::<Vec<_>>();
-    let facts = members
-        .iter()
-        .flat_map(|(member, html)| {
-            scan_fragments(html)
-                .into_iter()
-                .filter(|Scanned { fragment, .. }| {
-                    matches!(
-                        fragment.element_name.as_str(),
-                        "ix:nonNumeric" | "ix:nonFraction"
-                    )
-                })
-                .map(|Scanned { fragment, nil }| Fact {
-                    nil,
-                    concept: fragment
-                        .fact_name
-                        .unwrap_or_else(|| fragment.element_name.clone()),
-                    context_ref: fragment.context_ref.unwrap_or_default(),
-                    unit_ref: fragment.unit_ref,
-                    decimals: fragment.decimals,
-                    value: if nil { String::new() } else { fragment.value },
-                    member: (*member).to_string(),
-                    ..Fact::default()
-                })
-                .collect::<Vec<_>>()
+    let (fragments, findings) = resolved(members);
+    let facts = fragments
+        .into_iter()
+        .filter(|item| {
+            matches!(
+                item.fragment.element_name.as_str(),
+                "ix:nonNumeric" | "ix:nonFraction"
+            )
         })
+        .map(
+            |Scanned {
+                 fragment,
+                 nil,
+                 location,
+                 ..
+             }| Fact {
+                nil,
+                concept: fragment.fact_name.unwrap_or(fragment.element_name),
+                context_ref: fragment.context_ref.unwrap_or_default(),
+                unit_ref: fragment.unit_ref,
+                decimals: fragment.decimals,
+                value: if nil { String::new() } else { fragment.value },
+                member: members[location.member].0.to_owned(),
+                ..Fact::default()
+            },
+        )
         .collect();
     CanonicalReport {
-        members: member_names,
+        members: members.iter().map(|(name, _)| (*name).to_owned()).collect(),
         facts,
-        findings: Vec::new(),
+        findings,
     }
 }
 

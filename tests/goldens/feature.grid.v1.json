@@ -1074,6 +1074,141 @@
       ]
     },
     {
+      "scenario_id": "SCN-XK-DUPLICATES-004",
+      "ac_id": "AC-XK-DUPLICATES-004",
+      "req_id": "REQ-XK-DUPLICATES",
+      "feature_file": "specs/features/foundation/duplicate_facts.feature",
+      "sidecar_file": "specs/features/foundation/duplicate_facts.meta.yaml",
+      "layer": "standard",
+      "module": "FEAT-XK-DUPLICATES:xbrlkit-validation",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-scenario-runner",
+        "xbrlkit-report-types",
+        "xbrlkit-rs",
+        "xbrlkit-contexts",
+        "xbrlkit-inline"
+      ],
+      "fixtures": [
+        "synthetic/facts/equivalent-references-01"
+      ],
+      "profile_pack": null,
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "crates/scenario-runner",
+        "specs/features/foundation",
+        "specs/spec_ledger.yaml",
+        "tests/goldens/feature.grid.v1.json",
+        "fixtures/synthetic/facts",
+        "crates/xbrl-contexts",
+        "crates/ixhtml-scan"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-DUPLICATES",
+        "@layer.standard",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-DUPLICATES-004",
+        "@SCN-XK-DUPLICATES-004",
+        "@speed.fast"
+      ]
+    },
+    {
+      "scenario_id": "SCN-XK-DUPLICATES-005",
+      "ac_id": "AC-XK-DUPLICATES-005",
+      "req_id": "REQ-XK-DUPLICATES",
+      "feature_file": "specs/features/foundation/duplicate_facts.feature",
+      "sidecar_file": "specs/features/foundation/duplicate_facts.meta.yaml",
+      "layer": "standard",
+      "module": "FEAT-XK-DUPLICATES:xbrlkit-validation",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-scenario-runner",
+        "xbrlkit-report-types",
+        "xbrlkit-inline",
+        "xbrlkit-cli"
+      ],
+      "fixtures": [
+        "synthetic/facts/language-alternatives-01"
+      ],
+      "profile_pack": null,
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "crates/scenario-runner",
+        "specs/features/foundation",
+        "specs/spec_ledger.yaml",
+        "tests/goldens/feature.grid.v1.json",
+        "fixtures/synthetic/facts",
+        "crates/ixhtml-scan",
+        "crates/xbrlkit-cli"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-DUPLICATES",
+        "@layer.standard",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-DUPLICATES-005",
+        "@SCN-XK-DUPLICATES-005",
+        "@speed.fast"
+      ]
+    },
+    {
+      "scenario_id": "SCN-XK-DUPLICATES-006",
+      "ac_id": "AC-XK-DUPLICATES-006",
+      "req_id": "REQ-XK-DUPLICATES",
+      "feature_file": "specs/features/foundation/duplicate_facts.feature",
+      "sidecar_file": "specs/features/foundation/duplicate_facts.meta.yaml",
+      "layer": "standard",
+      "module": "FEAT-XK-DUPLICATES:xbrlkit-validation",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-scenario-runner",
+        "xbrlkit-report-types"
+      ],
+      "fixtures": [
+        "synthetic/facts/nil-empty-01"
+      ],
+      "profile_pack": null,
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "crates/scenario-runner",
+        "specs/features/foundation",
+        "specs/spec_ledger.yaml",
+        "tests/goldens/feature.grid.v1.json",
+        "fixtures/synthetic/facts"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-DUPLICATES",
+        "@layer.standard",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-DUPLICATES-006",
+        "@SCN-XK-DUPLICATES-006",
+        "@speed.fast"
+      ]
+    },
+    {
       "scenario_id": "SCN-XK-EXPORT-001",
       "ac_id": "AC-XK-EXPORT-001",
       "req_id": "REQ-XK-EXPORT",
@@ -1206,6 +1341,50 @@
         "@alpha-active",
         "@AC-XK-IXDS-002",
         "@SCN-XK-IXDS-002",
+        "@speed.fast"
+      ]
+    },
+    {
+      "scenario_id": "SCN-XK-IXDS-003",
+      "ac_id": "AC-XK-IXDS-002",
+      "req_id": "REQ-XK-IXDS",
+      "feature_file": "specs/features/inline/ixds_assembly.feature",
+      "sidecar_file": "specs/features/inline/ixds_assembly.meta.yaml",
+      "layer": "standard",
+      "module": "FEAT-XK-IXDS:inline-xbrl-1.1",
+      "crates": [
+        "xbrlkit-inline",
+        "xbrlkit-validation",
+        "xbrlkit-scenario-runner"
+      ],
+      "fixtures": [
+        "synthetic/inline/ixds-two-file-01",
+        "synthetic/inline/ixds-escaped-01"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "ixds.assembly.v1",
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/ixhtml-scan",
+        "crates/scenario-runner",
+        "fixtures/synthetic/inline/ixds-escaped-01",
+        "specs/features/inline",
+        "tests/goldens/feature.grid.v1.json",
+        "Cargo.lock"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-IXDS",
+        "@layer.standard",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-IXDS-002",
+        "@SCN-XK-IXDS-003",
         "@speed.fast"
       ]
     },
@@ -1864,6 +2043,423 @@
       ]
     },
     {
+      "scenario_id": "SCN-XK-SEC-DEI-001",
+      "ac_id": "AC-XK-SEC-DEI-001",
+      "req_id": "REQ-XK-SEC-DEI",
+      "feature_file": "specs/features/sec/filing_dei.feature",
+      "sidecar_file": "specs/features/sec/filing_dei.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-DEI:filing-dei",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-rs",
+        "xbrlkit-scenario-runner",
+        "xbrlkit-cli",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/sec/required-facts/filing"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "crates/scenario-runner",
+        "crates/xbrlkit-cli/tests",
+        "specs/features/sec",
+        "specs/spec_ledger.yaml",
+        "fixtures/synthetic/sec/required-facts",
+        "tests/goldens/feature.grid.v1.json"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-DEI",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-DEI-001",
+        "@SCN-XK-SEC-DEI-001",
+        "@speed.fast"
+      ]
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-DEI-002",
+      "ac_id": "AC-XK-SEC-DEI-002",
+      "req_id": "REQ-XK-SEC-DEI",
+      "feature_file": "specs/features/sec/filing_dei.feature",
+      "sidecar_file": "specs/features/sec/filing_dei.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-DEI:filing-dei",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-rs",
+        "xbrlkit-scenario-runner",
+        "xbrlkit-cli",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/sec/required-facts/filing",
+        "synthetic/sec/required-facts/nil-document"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "crates/scenario-runner",
+        "crates/xbrlkit-cli/tests",
+        "specs/features/sec",
+        "specs/spec_ledger.yaml",
+        "fixtures/synthetic/sec/required-facts",
+        "tests/goldens/feature.grid.v1.json"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-DEI",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-DEI-002",
+        "@SCN-XK-SEC-DEI-002",
+        "@speed.fast"
+      ]
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-DEI-003",
+      "ac_id": "AC-XK-SEC-DEI-003",
+      "req_id": "REQ-XK-SEC-DEI",
+      "feature_file": "specs/features/sec/filing_dei.feature",
+      "sidecar_file": "specs/features/sec/filing_dei.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-DEI:filing-dei",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-rs",
+        "xbrlkit-scenario-runner",
+        "xbrlkit-cli",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/sec/required-facts/filing",
+        "synthetic/sec/required-facts/wrong-form"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "crates/scenario-runner",
+        "crates/xbrlkit-cli/tests",
+        "specs/features/sec",
+        "specs/spec_ledger.yaml",
+        "fixtures/synthetic/sec/required-facts",
+        "tests/goldens/feature.grid.v1.json"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-DEI",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-DEI-003",
+        "@SCN-XK-SEC-DEI-003",
+        "@speed.fast"
+      ]
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-DEI-004",
+      "ac_id": "AC-XK-SEC-DEI-004",
+      "req_id": "REQ-XK-SEC-DEI",
+      "feature_file": "specs/features/sec/filing_dei.feature",
+      "sidecar_file": "specs/features/sec/filing_dei.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-DEI:filing-dei",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-rs",
+        "xbrlkit-scenario-runner",
+        "xbrlkit-cli",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/sec/required-facts/filing",
+        "synthetic/sec/required-facts/product-context"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "crates/scenario-runner",
+        "crates/xbrlkit-cli/tests",
+        "specs/features/sec",
+        "specs/spec_ledger.yaml",
+        "fixtures/synthetic/sec/required-facts",
+        "tests/goldens/feature.grid.v1.json"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-DEI",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-DEI-004",
+        "@SCN-XK-SEC-DEI-004",
+        "@speed.fast"
+      ]
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-DEI-005",
+      "ac_id": "AC-XK-SEC-DEI-005",
+      "req_id": "REQ-XK-SEC-DEI",
+      "feature_file": "specs/features/sec/filing_dei.feature",
+      "sidecar_file": "specs/features/sec/filing_dei.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-DEI:filing-dei",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-rs",
+        "xbrlkit-scenario-runner",
+        "xbrlkit-cli",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/sec/required-facts/filing",
+        "synthetic/sec/required-facts/wrong-cik"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "crates/scenario-runner",
+        "crates/xbrlkit-cli/tests",
+        "specs/features/sec",
+        "specs/spec_ledger.yaml",
+        "fixtures/synthetic/sec/required-facts",
+        "tests/goldens/feature.grid.v1.json"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-DEI",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-DEI-005",
+        "@SCN-XK-SEC-DEI-005",
+        "@speed.fast"
+      ]
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-DEI-006",
+      "ac_id": "AC-XK-SEC-DEI-006",
+      "req_id": "REQ-XK-SEC-DEI",
+      "feature_file": "specs/features/sec/filing_dei.feature",
+      "sidecar_file": "specs/features/sec/filing_dei.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-DEI:filing-dei",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-rs",
+        "xbrlkit-scenario-runner",
+        "xbrlkit-cli",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/sec/required-facts/filing",
+        "synthetic/sec/required-facts/period-warning"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "crates/scenario-runner",
+        "crates/xbrlkit-cli/tests",
+        "specs/features/sec",
+        "specs/spec_ledger.yaml",
+        "fixtures/synthetic/sec/required-facts",
+        "tests/goldens/feature.grid.v1.json"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-DEI",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-DEI-006",
+        "@SCN-XK-SEC-DEI-006",
+        "@speed.fast"
+      ]
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-DEI-007",
+      "ac_id": "AC-XK-SEC-DEI-007",
+      "req_id": "REQ-XK-SEC-DEI",
+      "feature_file": "specs/features/sec/filing_dei.feature",
+      "sidecar_file": "specs/features/sec/filing_dei.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-DEI:filing-dei",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-rs",
+        "xbrlkit-scenario-runner",
+        "xbrlkit-cli",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/sec/required-facts/filing",
+        "synthetic/sec/required-facts/unverified-format"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "crates/scenario-runner",
+        "crates/xbrlkit-cli/tests",
+        "specs/features/sec",
+        "specs/spec_ledger.yaml",
+        "fixtures/synthetic/sec/required-facts",
+        "tests/goldens/feature.grid.v1.json"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-DEI",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-DEI-007",
+        "@SCN-XK-SEC-DEI-007",
+        "@speed.fast"
+      ]
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-DEI-008",
+      "ac_id": "AC-XK-SEC-DEI-008",
+      "req_id": "REQ-XK-SEC-DEI",
+      "feature_file": "specs/features/sec/filing_dei.feature",
+      "sidecar_file": "specs/features/sec/filing_dei.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-DEI:filing-dei",
+      "crates": [
+        "xbrlkit-profiles",
+        "xbrlkit-validation",
+        "xbrlkit-rs",
+        "xbrlkit-scenario-runner",
+        "xbrlkit-cli",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/sec/required-facts/quarterly"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "profiles/sec/efm-77/opco",
+        "crates/sec-profile-types",
+        "crates/validation-run",
+        "crates/scenario-runner",
+        "crates/xbrlkit-cli/tests",
+        "specs/features/sec",
+        "specs/spec_ledger.yaml",
+        "fixtures/synthetic/sec/required-facts",
+        "tests/goldens/feature.grid.v1.json"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-DEI",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-DEI-008",
+        "@SCN-XK-SEC-DEI-008",
+        "@speed.fast"
+      ]
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-DEI-009",
+      "ac_id": "AC-XK-SEC-DEI-009",
+      "req_id": "REQ-XK-SEC-DEI",
+      "feature_file": "specs/features/sec/filing_dei.feature",
+      "sidecar_file": "specs/features/sec/filing_dei.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-DEI:filing-dei",
+      "crates": [
+        "xbrlkit-profiles",
+        "xbrlkit-validation",
+        "xbrlkit-rs",
+        "xbrlkit-scenario-runner",
+        "xbrlkit-cli",
+        "xtask"
+      ],
+      "fixtures": [
+        "synthetic/sec/required-facts/current-report"
+      ],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "profiles/sec/efm-77/opco",
+        "crates/sec-profile-types",
+        "crates/validation-run",
+        "crates/scenario-runner",
+        "crates/xbrlkit-cli/tests",
+        "specs/features/sec",
+        "specs/spec_ledger.yaml",
+        "fixtures/synthetic/sec/required-facts",
+        "tests/goldens/feature.grid.v1.json"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-DEI",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-DEI-009",
+        "@SCN-XK-SEC-DEI-009",
+        "@speed.fast"
+      ]
+    },
+    {
       "scenario_id": "SCN-XK-SEC-INLINE-001",
       "ac_id": "AC-XK-SEC-INLINE-001",
       "req_id": "REQ-XK-SEC-INLINE",
@@ -2177,6 +2773,47 @@
       ]
     },
     {
+      "scenario_id": "SCN-XK-SEC-NEGATIVE-006",
+      "ac_id": "AC-XK-SEC-NEGATIVE-006",
+      "req_id": "REQ-XK-SEC-NEGATIVE",
+      "feature_file": "specs/features/sec/negative_values.feature",
+      "sidecar_file": "specs/features/sec/negative_values.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-NEGATIVE:xbrlkit-validation",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-profiles",
+        "xbrlkit-report-types",
+        "xbrlkit-bdd",
+        "xbrlkit-bdd-steps"
+      ],
+      "fixtures": [],
+      "profile_pack": "sec/efm-77/opco",
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "crates/sec-profile-types",
+        "specs/features/sec",
+        "specs/spec_ledger.yaml",
+        "tests/goldens/feature.grid.v1.json"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "bdd",
+      "tags": [
+        "@REQ-XK-SEC-NEGATIVE",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-candidate",
+        "@AC-XK-SEC-NEGATIVE-006",
+        "@SCN-XK-SEC-NEGATIVE-006",
+        "@speed.fast"
+      ]
+    },
+    {
       "scenario_id": "SCN-XK-SEC-REQUIRED-001",
       "ac_id": "AC-XK-SEC-REQUIRED-001",
       "req_id": "REQ-XK-SEC-REQUIRED",
@@ -2279,6 +2916,98 @@
         "@alpha-active",
         "@AC-XK-SEC-REQUIRED-002",
         "@SCN-XK-SEC-REQUIRED-002",
+        "@speed.fast"
+      ]
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-REQUIRED-003",
+      "ac_id": "AC-XK-SEC-REQUIRED-003",
+      "req_id": "REQ-XK-SEC-REQUIRED",
+      "feature_file": "specs/features/sec/required_facts.feature",
+      "sidecar_file": "specs/features/sec/required_facts.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-REQUIRED:required-facts",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-profiles",
+        "xbrlkit-rs",
+        "scenario-runner",
+        "xbrlkit-cli"
+      ],
+      "fixtures": [
+        "synthetic/sec/required-facts/decoded-unmapped"
+      ],
+      "profile_pack": null,
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "crates/sec-profile-types",
+        "crates/scenario-runner",
+        "fixtures/synthetic/sec/required-facts",
+        "crates/xbrlkit-cli",
+        "specs/features/sec",
+        "specs/spec_ledger.yaml",
+        "tests/goldens/feature.grid.v1.json"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-REQUIRED",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-REQUIRED-003",
+        "@SCN-XK-SEC-REQUIRED-003",
+        "@speed.fast"
+      ]
+    },
+    {
+      "scenario_id": "SCN-XK-SEC-REQUIRED-004",
+      "ac_id": "AC-XK-SEC-REQUIRED-004",
+      "req_id": "REQ-XK-SEC-REQUIRED",
+      "feature_file": "specs/features/sec/required_facts.feature",
+      "sidecar_file": "specs/features/sec/required_facts.meta.yaml",
+      "layer": "sec",
+      "module": "FEAT-XK-SEC-REQUIRED:required-facts",
+      "crates": [
+        "xbrlkit-validation",
+        "xbrlkit-profiles",
+        "xbrlkit-rs",
+        "scenario-runner",
+        "xbrlkit-cli"
+      ],
+      "fixtures": [
+        "synthetic/sec/required-facts/unexpanded-concept"
+      ],
+      "profile_pack": null,
+      "receipts": [
+        "validation.report.v1",
+        "scenario.run.v1"
+      ],
+      "allowed_edit_roots": [
+        "crates/validation-run",
+        "crates/sec-profile-types",
+        "crates/scenario-runner",
+        "fixtures/synthetic/sec/required-facts",
+        "crates/xbrlkit-cli",
+        "specs/features/sec",
+        "specs/spec_ledger.yaml",
+        "tests/goldens/feature.grid.v1.json"
+      ],
+      "suite": "synthetic",
+      "speed": "fast",
+      "execution": "direct",
+      "tags": [
+        "@REQ-XK-SEC-REQUIRED",
+        "@layer.sec",
+        "@suite.synthetic",
+        "@alpha-active",
+        "@AC-XK-SEC-REQUIRED-004",
+        "@SCN-XK-SEC-REQUIRED-004",
         "@speed.fast"
       ]
     },
@@ -3117,7 +3846,9 @@
       "module": "FEAT-XK-WORKFLOW-PACKAGE:package-check",
       "crates": [
         "xtask",
-        "xbrlkit-rs"
+        "xbrlkit-rs",
+        "xbrlkit-cli",
+        "xbrlkit-bdd-steps"
       ],
       "fixtures": [],
       "profile_pack": null,
@@ -3126,6 +3857,7 @@
       ],
       "allowed_edit_roots": [
         "Cargo.toml",
+        "Cargo.lock",
         "CHANGELOG.md",
         "crates",
         "docs/how-to",

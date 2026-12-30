@@ -6,12 +6,10 @@
 //! is the clearest example: the document says "September 26, 2026" and the
 //! fact is `2026-09-26`.
 //!
-//! Only transformations whose result is fully determined by the lexical text
-//! are implemented here. The SEC transformation registry also contains
-//! name-normalizing transforms (`ixt-sec:exchnameen`,
-//! `ixt-sec:stateprovnameen`, `ixt-sec:entityfilercategoryen`) that require the
-//! registry's own tables; those are reported by the caller as untransformed
-//! rather than guessed.
+//! SEC exchange, state/province and filer names use the versioned SEC
+//! tables. Other registries and unknown formats remain unsupported.
+
+mod sec;
 
 const TR_2020: &str = "http://www.xbrl.org/inlineXBRL/transformation/2020-02-12";
 const TR_2022: &str = "http://www.xbrl.org/inlineXBRL/transformation/2022-02-16";
@@ -36,7 +34,8 @@ pub enum TransformError {
 /// `namespace` is the registry namespace that the `format` prefix is bound to
 /// at the fact, so the caller resolves the prefix in the scope of that node
 /// and the prefix itself never matters. An implemented transformation is
-/// matched only in the registries that define it.
+/// matched by registry. For compatibility xbrlkit also accepts HTTPS for the
+/// SEC 2015 namespace. The SEC plugin itself registers only the HTTP URI.
 ///
 /// # Errors
 /// [`TransformError::UnsupportedFormat`] when no transformation is implemented
@@ -47,28 +46,37 @@ pub fn transform_by_name(
     local: &str,
     raw: &str,
 ) -> Result<String, TransformError> {
-    let text = normalize_space(raw);
-    let value = match (namespace, local) {
-        (TR_2020 | TR_2022, "fixed-true") => Some("true".to_string()),
-        (TR_2020 | TR_2022, "fixed-false") => Some("false".to_string()),
-        (TR_2020 | TR_2022, "fixed-zero") => Some("0".to_string()),
-        (TR_2020 | TR_2022, "date-monthname-day-year-en") => month_day_year(&text),
-        (TR_2020 | TR_2022, "date-monthname-day-en") => month_day(&text),
-        (SEC_2015 | SEC_2015_HTTPS, "boolballotbox") => ballot_box(&text),
-        (SEC_2015 | SEC_2015_HTTPS, "duryear") => duration_years(&text),
-        (SEC_2015 | SEC_2015_HTTPS, "durmonth") => duration_months(&text),
-        (SEC_2015 | SEC_2015_HTTPS, "durwordsen") => duration_words(&text),
-        _ => {
-            return Err(TransformError::UnsupportedFormat {
-                namespace: namespace.to_string(),
-                local: local.to_string(),
-            });
-        }
-    };
-    value.ok_or(TransformError::InvalidInput {
+    let invalid = |input| TransformError::InvalidInput {
         local: local.to_string(),
-        input: text,
-    })
+        input,
+    };
+    let normalized = |parse: fn(&str) -> Option<String>| {
+        let text = normalize_space(raw);
+        parse(&text).ok_or_else(|| invalid(text))
+    };
+    // These SEC patterns need the original separators. Build the normalized
+    // error payload only on rejection.
+    let original =
+        |parse: fn(&str) -> Option<String>| parse(raw).ok_or_else(|| invalid(normalize_space(raw)));
+    match (namespace, local) {
+        (TR_2020 | TR_2022, "fixed-true") => Ok("true".to_string()),
+        (TR_2020 | TR_2022, "fixed-false") => Ok("false".to_string()),
+        (TR_2020 | TR_2022, "fixed-zero") => Ok("0".to_string()),
+        (TR_2020 | TR_2022, "date-monthname-day-year-en") => normalized(month_day_year),
+        (TR_2020 | TR_2022, "date-monthname-day-en") => normalized(month_day),
+        (SEC_2015 | SEC_2015_HTTPS, "boolballotbox") => original(ballot_box),
+        (SEC_2015 | SEC_2015_HTTPS, "duryear") => normalized(duration_years),
+        (SEC_2015 | SEC_2015_HTTPS, "durmonth") => normalized(duration_months),
+        (SEC_2015 | SEC_2015_HTTPS, "durwordsen") => original(duration_words),
+        (SEC_2015 | SEC_2015_HTTPS, "durweek") => original(sec::weeks),
+        (SEC_2015 | SEC_2015_HTTPS, "stateprovnameen") => original(sec::state_province),
+        (SEC_2015 | SEC_2015_HTTPS, "exchnameen") => original(sec::exchange),
+        (SEC_2015 | SEC_2015_HTTPS, "entityfilercategoryen") => original(sec::filer_category),
+        _ => Err(TransformError::UnsupportedFormat {
+            namespace: namespace.to_string(),
+            local: local.to_string(),
+        }),
+    }
 }
 
 /// Applies a transformation named with a conventional `ixt:` or `ixt-sec:`
@@ -89,19 +97,35 @@ pub fn transform_non_numeric(raw: &str, format: Option<&str>) -> Option<String> 
 /// Collapses whitespace, including the non-breaking spaces that HTML
 /// entities leave between a month name and a day.
 fn normalize_space(raw: &str) -> String {
-    raw.replace(['\u{a0}', '\u{2007}', '\u{202f}'], " ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut words = raw.split_whitespace();
+    let Some(first) = words.next() else {
+        return String::new();
+    };
+    // InvalidInput owns the normalized text. Size it without a temporary
+    // copy of the input or a vector of every word in a malformed fact.
+    let len = words
+        .clone()
+        .fold(first.len(), |n, word| n + 1 + word.len());
+    let mut text = String::with_capacity(len);
+    text.push_str(first);
+    for word in words {
+        text.push(' ');
+        text.push_str(word);
+    }
+    text
 }
 
-fn ballot_box(text: &str) -> Option<String> {
-    if text.contains(['\u{2612}', '\u{2611}', 'x', 'X']) {
-        Some("true".to_string())
-    } else if text.contains(['\u{2610}', '\u{25a1}']) {
-        Some("false".to_string())
-    } else {
-        None
+// The SEC patterns allow XML whitespace at the edges, not arbitrary
+// Unicode whitespace. Match against the original input.
+fn trim_xml(text: &str) -> &str {
+    text.trim_matches([' ', '\t', '\n', '\r'])
+}
+
+fn ballot_box(raw: &str) -> Option<String> {
+    match trim_xml(raw) {
+        "☐" => Some("false".to_string()),
+        "☑" | "☒" => Some("true".to_string()),
+        _ => None,
     }
 }
 
@@ -244,25 +268,129 @@ fn format_duration(negative: bool, components: &[(f64, char)]) -> String {
     out
 }
 
-fn duration_words(text: &str) -> Option<String> {
-    let lowered = text.to_ascii_lowercase();
-    let mut parts = lowered.split_whitespace();
-    let count = words_to_number(parts.next()?)?;
-    let unit = parts.next()?;
-    let suffix = if unit.starts_with("year") {
-        "Y"
-    } else if unit.starts_with("month") {
-        "M"
-    } else if unit.starts_with("day") {
-        "D"
-    } else {
+// EDGAR 26.1 durwordsen allows an initial capital on each word except "and".
+// Leave the separator in the tail, as its meaning depends on the preceding word.
+fn duration_token(text: &str) -> Option<(&str, &str)> {
+    let end = text
+        .find(|ch: char| !ch.is_ascii_alphanumeric())
+        .unwrap_or(text.len());
+    let (word, tail) = text.split_at_checked(end)?;
+    if word.is_empty() || word.bytes().skip(1).any(|b| b.is_ascii_uppercase()) {
         return None;
-    };
-    Some(format!("P{count}{suffix}"))
+    }
+    Some((word, tail))
 }
 
-fn words_to_number(word: &str) -> Option<u32> {
-    const WORDS: [(&str, u32); 20] = [
+fn duration_separator(text: &str) -> Option<&str> {
+    const DASHES: &str =
+        "-\u{058a}\u{05be}\u{2010}\u{2011}\u{2012}\u{2013}\u{2014}\u{2015}\u{fe58}\u{fe63}\u{ff0d}";
+    text.strip_prefix(|ch: char| DASHES.contains(ch))
+        .or_else(|| text.strip_prefix(char::is_whitespace).map(str::trim_start))
+}
+
+fn skip_and(text: &str) -> &str {
+    text.strip_prefix("and")
+        .and_then(|tail| tail.strip_prefix(char::is_whitespace))
+        .map_or(text, str::trim_start)
+}
+
+// One through nineteen, or a multiple of ten optionally followed by one
+// through nine. Require the separator before the next word or unit.
+fn under_hundred(text: &str) -> Option<(u16, &str)> {
+    let (word, tail) = duration_token(text)?;
+    let value = words_to_number(word)?;
+    let rest = duration_separator(tail)?;
+    if value >= 20
+        && let Some((next, tail)) = duration_token(rest)
+        && let Some(ones @ 1..=9) = words_to_number(next)
+    {
+        return Some((value + ones, duration_separator(tail)?));
+    }
+    Some((value, rest))
+}
+
+fn duration_count<'a>(text: &'a str, out: &mut String) -> Option<&'a str> {
+    use std::fmt::Write;
+
+    let (word, tail) = duration_token(text)?;
+    if word.eq_ignore_ascii_case("zero") || word.eq_ignore_ascii_case("no") {
+        return duration_separator(tail);
+    }
+    // Unlike zero words, digit strings keep the unit and any leading zeros.
+    if word.len() <= 4 && word.bytes().all(|b| b.is_ascii_digit()) {
+        out.push_str(word);
+        return duration_separator(tail);
+    }
+
+    // Only one through nineteen can multiply "hundred", so the largest
+    // spelled count is 19 * 100 + 99.
+    let (mut value, mut rest) = under_hundred(text)?;
+    if value < 20
+        && let Some((next, tail)) = duration_token(rest)
+        && next.eq_ignore_ascii_case("hundred")
+    {
+        value *= 100;
+        rest = duration_separator(tail)?;
+        // EDGAR's text2num preprocessing removes "and" only between spaces.
+        // "hundred-three" works, but "hundred-and three" does not.
+        let remainder = if tail.starts_with(char::is_whitespace) {
+            skip_and(rest)
+        } else {
+            rest
+        };
+        // With no low part, leave rest intact. A dangling "and" then
+        // fails the required unit match.
+        if let Some((low, tail)) = under_hundred(remainder) {
+            value += low;
+            rest = tail;
+        }
+    }
+    write!(out, "{value}").ok()?;
+    Some(rest)
+}
+
+fn duration_words(raw: &str) -> Option<String> {
+    let mut text = raw.trim_start_matches([' ', '\t', '\n', '\r']);
+    let mut units = [("year", 'Y'), ("month", 'M'), ("day", 'D')].into_iter();
+    // P plus at most three four-digit counts and their designators.
+    let mut out = String::with_capacity(16);
+    out.push('P');
+    loop {
+        let before = out.len();
+        let rest = duration_count(text, &mut out)?;
+        let (unit, tail) = duration_token(rest)?;
+        let unit = unit.strip_suffix('s').unwrap_or(unit);
+        // Advancing the iterator enforces order even for omitted zero words.
+        let (_, suffix) = units.find(|(name, _)| unit.eq_ignore_ascii_case(name))?;
+        if out.len() > before {
+            out.push(suffix);
+        }
+
+        // Years and months can consume a separator and optional "and" even
+        // when no smaller unit follows. Days allow only XML edge whitespace.
+        if suffix == 'D' {
+            if !trim_xml(tail).is_empty() {
+                return None;
+            }
+            break;
+        }
+        if tail.is_empty() {
+            break;
+        }
+        let after_comma = tail.strip_prefix(',').unwrap_or(tail);
+        text = skip_and(duration_separator(after_comma)?);
+        if trim_xml(text).is_empty() {
+            break;
+        }
+    }
+    if out == "P" {
+        out.push_str("0D");
+    }
+    Some(out)
+}
+
+fn words_to_number(word: &str) -> Option<u16> {
+    const WORDS: [(&str, u16); 27] = [
         ("one", 1),
         ("two", 2),
         ("three", 3),
@@ -283,10 +411,17 @@ fn words_to_number(word: &str) -> Option<u32> {
         ("eighteen", 18),
         ("nineteen", 19),
         ("twenty", 20),
+        ("thirty", 30),
+        ("forty", 40),
+        ("fifty", 50),
+        ("sixty", 60),
+        ("seventy", 70),
+        ("eighty", 80),
+        ("ninety", 90),
     ];
     WORDS
         .iter()
-        .find(|(name, _)| *name == word)
+        .find(|(name, _)| word.eq_ignore_ascii_case(name))
         .map(|(_, value)| *value)
 }
 
@@ -308,7 +443,7 @@ mod tests {
                 })
         );
         for (namespace, local) in [
-            (SEC_2015, "stateprovnameen"),
+            (SEC_2015, "edgarprovcountryen"),
             (SEC_2015, "fixed-true"),
             ("urn:foreign", "fixed-true"),
         ] {
@@ -377,7 +512,7 @@ mod tests {
     #[test]
     fn leaves_unknown_formats_untransformed() {
         assert_eq!(
-            transform_non_numeric("California", Some("ixt-sec:stateprovnameen")),
+            transform_non_numeric("California", Some("ixt-sec:edgarprovcountryen")),
             None
         );
         assert_eq!(transform_non_numeric("10-K", None), None);

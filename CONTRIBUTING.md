@@ -49,4 +49,7 @@ cargo xtask alpha-check
 cargo test --workspace
 ```
 
-For the current alpha surface, `cargo xtask test-ac` and `cargo xtask bdd --tags @alpha-active` both execute the same active slices through the shared scenario runner.
+The [scenario grid](tests/goldens/feature.grid.v1.json) assigns each scenario
+to a runner. Use `cargo xtask test-ac` for direct criteria and
+`cargo xtask bdd --tags @alpha-active` for the active BDD scenarios.
+`cargo xtask alpha-check` covers both groups.

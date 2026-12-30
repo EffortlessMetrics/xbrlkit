@@ -1,23 +1,33 @@
 # xbrlkit-cli
 
-Command-line interface for the xbrlkit XBRL toolkit.
+## 0.1.0-alpha.5
 
-## Installation
+With Rust 1.100.1, install the candidate into a dedicated root once the
+cohort is available in your registry. The executable is named `xbrlkit-cli`
+in both releases. Calling the absolute path selects the intended version.
 
-```bash
-cargo install xbrlkit-cli --version 0.1.0-alpha.2
+```sh
+cargo +1.100.1 install xbrlkit-cli --locked --version '=0.1.0-alpha.5' --root "$HOME/.xbrlkit/0.1.0-alpha.5"
+"$HOME/.xbrlkit/0.1.0-alpha.5/bin/xbrlkit-cli" --version
 ```
 
-The `sec/efm-77/opco` profile pack is compiled into the binary, so an
-installed binary works without a workspace checkout. The installed binary
-always uses its packaged snapshot (fixed at compile time), even when
-invoked inside a checkout. Other profile packs
-resolve from a workspace checkout as before.
+See the [upgrade guide](https://github.com/EffortlessMetrics/xbrlkit/blob/ab80aa924e1947e23b8b08e4f192a79789302bf9/docs/how-to/alpha5-migration.md) for the
+source install and saved-profile changes.
 
-## Usage
+## Published alpha.4
 
-```bash
-xbrlkit-cli --help
+Install the published CLI with Rust 1.100.1.
+
+```sh
+cargo +1.100.1 install xbrlkit-cli --locked --version '=0.1.0-alpha.4' --root "$HOME/.xbrlkit/0.1.0-alpha.4"
+"$HOME/.xbrlkit/0.1.0-alpha.4/bin/xbrlkit-cli" describe-profile --profile sec/efm-77/opco --json
 ```
 
-See [xbrlkit](https://github.com/EffortlessMetrics/xbrlkit) for more.
+By default the CLI uses its embedded `sec/efm-77/opco` snapshot, even inside
+a checkout. Use `--profile-root DIR` to load `DIR/profiles/<id>/` instead.
+An invalid override fails without fallback. Other profile IDs require this flag.
+
+The [alpha.4 quickstart](https://github.com/EffortlessMetrics/xbrlkit/blob/ab80aa924e1947e23b8b08e4f192a79789302bf9/README.md) validates two HTML fixtures and
+inspects a local taxonomy. Taxonomy inspection is offline unless you pass
+`--allow-network`. The [unreleased alpha.5 commands](https://github.com/EffortlessMetrics/xbrlkit/blob/ab80aa924e1947e23b8b08e4f192a79789302bf9/docs/STATUS.md)
+include `inspect-submission` and `validate-filing`.

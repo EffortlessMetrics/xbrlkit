@@ -1,0 +1,3 @@
+id: sample
+label: Required facts
+required_facts: [dei:DocumentType]

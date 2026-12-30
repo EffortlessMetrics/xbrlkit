@@ -6,7 +6,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 authors.workspace = true
-description.workspace = true
+description = "XBRL entity, period and dimensional context parsing for xbrlkit"
 
 [lib]
 path = "src/lib.rs"
