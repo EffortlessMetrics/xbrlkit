@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-### 0.2.0-alpha.5 (unreleased)
+### 0.1.0-alpha.5 (unreleased)
 
-- Move the eleven public packages to a separate numeric line and pin sibling requirements exactly. Published alpha.4 consumers can resolve their original libraries. See the [upgrade guide](docs/how-to/alpha5-migration.md) before changing versions.
+- **Breaking alpha upgrade.** Upgrade the eleven packages together. Alpha.5 pins its sibling dependencies exactly. A fresh or updated alpha.4 dependency graph can still select incompatible alpha.5 siblings. Keep a known-good application lockfile or follow the [upgrade guide](docs/how-to/alpha5-migration.md).
 - Add `xbrlkit-cli --version`. Install each CLI into its own root to keep both binaries.
 - Scope annual and fiscal requirements by submission form. Saved operating-company profiles need the form mapping as well as the namespace bindings to match the embedded policy.
 - Accept signed changes in accounts receivable and payable. Apply the count and headcount heuristic to local name components, including `countOfCustomers` and `EmployeeHeadcount`.

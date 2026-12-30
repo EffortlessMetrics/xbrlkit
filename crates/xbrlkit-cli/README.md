@@ -1,14 +1,14 @@
 # xbrlkit-cli
 
-## 0.2.0-alpha.5
+## 0.1.0-alpha.5
 
 With Rust 1.100.1, install the candidate into a dedicated root once the
 cohort is available in your registry. The executable is named `xbrlkit-cli`
 in both releases. Calling the absolute path selects the intended version.
 
 ```sh
-cargo +1.100.1 install xbrlkit-cli --locked --version '=0.2.0-alpha.5' --root "$HOME/.xbrlkit/0.2.0-alpha.5"
-"$HOME/.xbrlkit/0.2.0-alpha.5/bin/xbrlkit-cli" --version
+cargo +1.100.1 install xbrlkit-cli --locked --version '=0.1.0-alpha.5' --root "$HOME/.xbrlkit/0.1.0-alpha.5"
+"$HOME/.xbrlkit/0.1.0-alpha.5/bin/xbrlkit-cli" --version
 ```
 
 See the [upgrade guide](../../docs/how-to/alpha5-migration.md) for the

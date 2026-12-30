@@ -2,20 +2,20 @@
 
 XBRL taxonomy loading from XSD and linkbase files.
 
-## 0.2.0-alpha.5 usage
+## 0.1.0-alpha.5 usage
 
 Use this exact version when it is available in your registry.
 
 ```toml
 [dependencies]
-xbrlkit-taxonomy-loader = "=0.2.0-alpha.5"
+xbrlkit-taxonomy-loader = "=0.1.0-alpha.5"
 ```
 
 This loads local files and documents already in the loader's cache. To fetch
 `http` and `https` taxonomies, enable the `http` feature:
 
 ```toml
-xbrlkit-taxonomy-loader = { version = "=0.2.0-alpha.5", features = ["http"] }
+xbrlkit-taxonomy-loader = { version = "=0.1.0-alpha.5", features = ["http"] }
 ```
 
 Loading blocks the calling thread. In async code, run it inside

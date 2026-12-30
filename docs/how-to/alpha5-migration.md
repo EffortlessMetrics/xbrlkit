@@ -1,9 +1,44 @@
-# Moving from 0.1.0-alpha.4 to 0.2.0-alpha.5
+# Moving from 0.1.0-alpha.4 to 0.1.0-alpha.5
 
-Choose the release deliberately. The new numeric line keeps the prerelease
-ranges published with alpha.4 from selecting the changed types. All eleven
-new packages request their siblings at exactly `=0.2.0-alpha.5`. Existing
-alpha.4 applications can keep their release and lockfile.
+**Upgrade the XBRLKit dependencies together.** Alpha releases may break
+source and behavior compatibility. Each alpha.5 package requests its
+siblings at exactly `=0.1.0-alpha.5`. Wait until the entire cohort is
+available before upgrading. Use the [Rust](#rust), [CLI](#cli) and
+[profile](#sec-profiles) steps below.
+
+## Staying on alpha.4
+
+The published alpha.4 manifests allow later prereleases on the same
+numeric line. Even `xbrlkit-rs = "=0.1.0-alpha.4"` pins only the facade.
+Fresh resolution or a full update can select alpha.5 siblings. These
+mixed graphs are unsupported. They can fail to compile or change validation
+results. [Issue #529](https://github.com/EffortlessMetrics/xbrlkit/issues/529)
+records a case where present facts were reported missing. Exact pins in
+the new packages cannot change the old requirements. No upload order
+protects every old consumer.
+
+Restore the application's known-good `Cargo.lock`, verify every XBRLKit
+entry with `cargo +1.100.1 tree --locked` and use `--locked` for builds and
+tests. A library's own lockfile does not constrain downstream applications.
+For a fresh copy of the [alpha.4 facade example](../../README.md#use-the-alpha4-rust-facade)
+without that lockfile, pin its entire XBRLKit graph in the application.
+
+```toml
+[dependencies]
+xbrlkit-rs = "=0.1.0-alpha.4"
+xbrlkit-contexts = "=0.1.0-alpha.4"
+xbrlkit-inline = "=0.1.0-alpha.4"
+xbrlkit-profiles = "=0.1.0-alpha.4"
+xbrlkit-receipts = "=0.1.0-alpha.4"
+xbrlkit-report-types = "=0.1.0-alpha.4"
+xbrlkit-stream = "=0.1.0-alpha.4"
+xbrlkit-taxonomy-types = "=0.1.0-alpha.4"
+xbrlkit-validation = "=0.1.0-alpha.4"
+```
+
+Generate and verify the application lockfile. If you also use the separate
+taxonomy loader, pin it to `=0.1.0-alpha.4` too. Remove any pins added only for
+this example when migrating.
 
 ## CLI
 
@@ -21,8 +56,8 @@ cargo +1.100.1 install xbrlkit-cli --locked --version '=0.1.0-alpha.4' --root "$
 Before publication, install the candidate from the repository root.
 
 ```sh
-cargo +1.100.1 install --locked --path crates/xbrlkit-cli --root "$HOME/.xbrlkit/0.2.0-alpha.5-source"
-"$HOME/.xbrlkit/0.2.0-alpha.5-source/bin/xbrlkit-cli" --version
+cargo +1.100.1 install --locked --path crates/xbrlkit-cli --root "$HOME/.xbrlkit/0.1.0-alpha.5-source"
+"$HOME/.xbrlkit/0.1.0-alpha.5-source/bin/xbrlkit-cli" --version
 ```
 
 Once all eleven packages are available in your registry, install in a
@@ -31,21 +66,21 @@ the same version. Confirm the package source in Cargo’s installation
 record before relying on the registry result.
 
 ```sh
-cargo +1.100.1 install xbrlkit-cli --locked --version '=0.2.0-alpha.5' --root "$HOME/.xbrlkit/0.2.0-alpha.5"
+cargo +1.100.1 install xbrlkit-cli --locked --version '=0.1.0-alpha.5' --root "$HOME/.xbrlkit/0.1.0-alpha.5"
 ```
 
 Verify the registry executable, then run a pinned filing from the repository
 root. For a source build, use the directory ending in `-source` for both commands.
 
 ```sh
-"$HOME/.xbrlkit/0.2.0-alpha.5/bin/xbrlkit-cli" --version
-"$HOME/.xbrlkit/0.2.0-alpha.5/bin/xbrlkit-cli" validate-filing \
+"$HOME/.xbrlkit/0.1.0-alpha.5/bin/xbrlkit-cli" --version
+"$HOME/.xbrlkit/0.1.0-alpha.5/bin/xbrlkit-cli" validate-filing \
   corpus/sec/aapl-10-k-2026/0000320193-26-000026.txt \
   --taxonomy-cache corpus/sec/aapl-10-k-2026/taxonomy-cache \
   --profile sec/efm-77/opco --json
 ```
 
-Expect `xbrlkit-cli 0.2.0-alpha.5` and an exit status of 0 for the sample.
+Expect `xbrlkit-cli 0.1.0-alpha.5` and an exit status of 0 for the sample.
 The corpus lives in the checkout. No network access is needed for this
 filing. The new version flag is absent from the alpha.4 executable.
 
@@ -53,12 +88,18 @@ filing. The new version flag is absent from the alpha.4 executable.
 
 After publication, set the facade dependency in the consuming project.
 Use the same exact version for any direct dependencies on its sibling
-crates. Review `cargo tree` and commit the resulting application lockfile.
+crates. Remove obsolete direct pins and update your code and profiles
+before interpreting validation results.
 
 ```toml
 [dependencies]
-xbrlkit-rs = "=0.2.0-alpha.5"
+xbrlkit-rs = "=0.1.0-alpha.5"
 ```
+
+Run `cargo +1.100.1 check` to resolve from the existing lockfile or start
+fresh. Inspect `cargo +1.100.1 tree --locked` for a single XBRLKit version,
+`0.1.0-alpha.5`. Run `cargo +1.100.1 test --locked` and commit the reviewed
+application lockfile. Verify both a valid filing and a missing-fact control.
 
 The [facade example](../../crates/xbrlkit-core/src/lib.rs) shows the new
 submission and filing APIs. Update literals for `Fact` (`nil`, `language`),

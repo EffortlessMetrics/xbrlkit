@@ -16,9 +16,9 @@ When the new version is available in your registry, use the following pin.
 
 ```toml
 [dependencies]
-xbrlkit-profiles = "=0.2.0-alpha.5"
+xbrlkit-profiles = "=0.1.0-alpha.5"
 ```
 
 [Migrate saved packs](MIGRATION.md) before checking filings.
-The 0.2.0-alpha.5 library adds
+The 0.1.0-alpha.5 library adds
 [`load_packaged_profile("sec/efm-77/opco")`](src/packaged.rs).

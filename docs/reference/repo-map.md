@@ -4,9 +4,9 @@ Use the [alpha.4 quickstart](../../README.md) for registry installs. The
 [publication record](../release-campaign/publication-2026-12-14-alpha4.md)
 identifies the eleven packages released at `0.1.0-alpha.4`. Both the
 [release workspace](https://github.com/EffortlessMetrics/xbrlkit/blob/v0.1.0-alpha.4/Cargo.toml)
-and [0.2.0-alpha.5 workspace](../../Cargo.toml) use those public names.
-See the [upgrade guide](../how-to/alpha5-migration.md) for the new version
-line and the changes to profiles, reports and command installation.
+and [0.1.0-alpha.5 workspace](../../Cargo.toml) use those public names.
+See the [upgrade guide](../how-to/alpha5-migration.md) for lockfile precautions
+and the changes to profiles, reports and command installation.
 
 These tables track all 49 members of the
 [original workspace](https://github.com/EffortlessMetrics/xbrlkit/blob/e4d941c11ceb753866548a6a6b920917959dc456/Cargo.toml)

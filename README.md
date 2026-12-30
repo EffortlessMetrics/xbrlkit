@@ -12,10 +12,13 @@ A successful run does not establish full XBRL, dimensional or EFM conformance.
 
 Use **Rust 1.100.1** (the [minimum and pinned toolchain](rust-toolchain.toml)).
 The [published packages](docs/release-campaign/publication-2026-12-14-alpha4.md)
-are **0.1.0-alpha.4**. This checkout develops **0.2.0-alpha.5**.
+are **0.1.0-alpha.4**. This checkout develops **0.1.0-alpha.5**.
 See the [package and import migration map](docs/reference/repo-map.md) and
 [support limits and acceptance tests](docs/STATUS.md).
 
+**Alpha releases can break compatibility.** Pinning only the alpha.4 facade
+allows Cargo to select newer siblings on a fresh resolve or update. Keep
+a verified alpha.4 lockfile and build with `--locked`, or upgrade together.
 The [upgrade guide](docs/how-to/alpha5-migration.md) covers exact dependency
 pins, separate CLI installation roots, SEC profile migration and the report
 fields lost by a typed round trip through alpha.4.
@@ -28,7 +31,7 @@ version, follow the [separate-root instructions](docs/how-to/alpha5-migration.md
 to keep both executables.
 
 ```sh
-cargo +1.100.1 install xbrlkit-cli --version 0.1.0-alpha.4 --locked
+cargo +1.100.1 install xbrlkit-cli --version '=0.1.0-alpha.4' --locked
 xbrlkit-cli describe-profile --profile sec/efm-77/opco --json
 ```
 
@@ -55,17 +58,20 @@ Only `inspect-taxonomy --allow-network` permits remote fetching.
 
 ## Use the alpha.4 Rust facade
 
-Outside this workspace, run `cargo +1.100.1 new --bin filing-demo` and
-`cd filing-demo`. Set the dependency section of `Cargo.toml` as shown to
-pin the published facade.
+Use this example only with an existing application that already depends on
+`xbrlkit-rs` at `=0.1.0-alpha.4` and has a known-good all-alpha.4
+`Cargo.lock`. **Do not generate a fresh lockfile from the facade pin alone.**
+Run `cargo +1.100.1 tree --locked` in the application and check that every
+XBRLKit entry is `0.1.0-alpha.4`. If the check fails, restore the verified
+lockfile before continuing.
 
-```toml
-[dependencies]
-xbrlkit-rs = "=0.1.0-alpha.4"
-```
+Without that lockfile, follow the [guide to pinning all nine alpha.4
+packages](docs/how-to/alpha5-migration.md#staying-on-alpha4) in a separate
+application. For a new alpha.5 project, wait until the full set is available
+and use the [alpha.5 Rust instructions](docs/how-to/alpha5-migration.md#rust).
 
-Save this as `src/main.rs` and run `cargo +1.100.1 run`. The example uses its
-own one-rule profile so it needs no checkout or external files.
+Save this as `src/main.rs` in a copy of the verified application and run
+`cargo +1.100.1 run --locked`. Its one-rule profile needs no external files.
 
 ```rust
 use xbrlkit_rs::{ProfilePack, RunResult, diff_reports, export_json, validate_html_members};
@@ -110,7 +116,7 @@ cargo +1.100.1 run --locked -p xbrlkit-cli -- validate-filing \
   --profile sec/efm-77/opco --json
 ```
 
-Check for `xbrlkit-cli 0.2.0-alpha.5` and a completed filing receipt.
+Check for `xbrlkit-cli 0.1.0-alpha.5` and a completed filing receipt.
 Exit 0 covers only the [implemented checks](docs/STATUS.md).
 
 The [source example](crates/xbrlkit-core/src/lib.rs) uses the new submission

@@ -1,7 +1,10 @@
 # xbrlkit-rs
 
 The [alpha.4 quickstart](../../README.md) validates inline HTML, compares
-reports and exports JSON using just the published facade on Rust 1.100.1.
+reports and exports JSON on Rust 1.100.1 with an all-alpha.4 lockfile.
+The facade pin alone permits incompatible siblings. See the
+[lockfile guidance](../../docs/how-to/alpha5-migration.md#staying-on-alpha4)
+before resolving or updating.
 
 ```toml
 [dependencies]
@@ -12,13 +15,13 @@ Import `xbrlkit_rs`. Supply a profile with `load_profile_from_workspace` or
 `load_profile_from_strs`. For taxonomy loading, depend separately on
 `xbrlkit-taxonomy-loader`. See the [migration map](../../docs/reference/repo-map.md).
 
-## 0.2.0-alpha.5
+## 0.1.0-alpha.5
 
 When available in your registry, use this exact facade version.
 
 ```toml
 [dependencies]
-xbrlkit-rs = "=0.2.0-alpha.5"
+xbrlkit-rs = "=0.1.0-alpha.5"
 ```
 
 Read the [upgrade guide](../../docs/how-to/alpha5-migration.md) before

@@ -1,14 +1,15 @@
-# 0.2.0-alpha.5 release plan
+# 0.1.0-alpha.5 release plan
 
 Start from [#524](https://github.com/EffortlessMetrics/xbrlkit/pull/524) and the
-[scenario ledger](../specs/spec_ledger.yaml). Keep the
-[alpha.4 packages](../docs/release-campaign/publication-2026-12-14-alpha4.md)
-installable. The target is a reproducible verdict for a single inline primary
+[scenario ledger](../specs/spec_ledger.yaml). Alpha releases can break
+compatibility. Record the impact on the
+[alpha.4 packages](../docs/release-campaign/publication-2026-12-14-alpha4.md).
+The target is a reproducible verdict for a single inline primary
 in an SEC submission, offline, with the bundled `sec/efm-77/opco` rules and a
 local taxonomy cache. The verdict covers selected rules only.
 
 The candidate keeps [the eleven public names](../docs/reference/repo-map.md)
-and pins internal requirements to `=0.2.0-alpha.5`. See the
+and pins internal requirements to `=0.1.0-alpha.5`. See the
 [upgrade guide](../docs/how-to/alpha5-migration.md) for application changes
 and the [evidence limits](../docs/STATUS.md) for the current v77 scope.
 The steps below describe the integration plan. Publication requires a separate
@@ -26,8 +27,8 @@ decision on the final reviewed commit.
    - [#526](https://github.com/EffortlessMetrics/xbrlkit/pull/526) integrates
      loader I/O and definition networks. Check both HTTP
      feature states, local path confinement, defaults, typed values, the two
-     pinned submissions and `@REQ-XK-TAXONOMY-LOADER`. Preserve the alpha.4
-     string-valued domain map and test the published validator against it.
+     pinned submissions and `@REQ-XK-TAXONOMY-LOADER`. Check the string-valued
+     domain map and the additional domains on the selected source.
      Include a negative control for excessive sibling references and check
      membership across roots, roles and namespace-free schema includes.
    - Then integrate namespace-aware contexts and the plain instance reader.
@@ -57,6 +58,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo build --workspace --locked
 cargo test --workspace --locked
 cargo xtask alpha-check
+cargo xtask bdd --tags @SCN-XK-WORKFLOW-006
 cargo xtask package-check
 cargo xtask publish-plan
 cargo audit
@@ -64,14 +66,21 @@ cargo deny check
 cargo publish --workspace --dry-run --locked --registry crates-io
 ```
 
-Confirm the eleven-package set against the registry, exercise the installed
-CLI outside the checkout, and build an external facade consumer. Verify
-the exact alpha.4 facade with both cohorts visible. Fresh, retained and
-updated locks must resolve only alpha.4 siblings. The profile from the
-alpha.4 CLI archive must still give 14 required facts and zero missing-fact
-errors on the valid fixture. Check each dependency-closed subset. With
-the new CLI, check that an unmigrated pack reports a configuration failure,
-then verify the migrated pack. Keep the two executables in separate roots.
+Stage the eleven actual archives in a disposable registry alongside the
+published alpha.4 archives. Verify source IDs, checksums and exact sibling
+requirements, including renamed and development dependencies. At each
+dependency-closed subset, exercise the visible alpha.5 packages from
+outside the workspace. Fresh and retained alpha.5 consumers must resolve
+only alpha.5 siblings. Test the facade upgrade from an alpha.4 lockfile.
+
+Record the exact alpha.4 facade's fresh, retained and full-update outcomes
+separately. The published requirements can admit incompatible siblings.
+Mixed-alpha builds and verdicts are unsupported. Document failures and
+distinguish a configuration refusal from a missing-fact verdict.
+Install the CLIs in separate roots. With alpha.5, require a configuration
+failure for the unmodified alpha.4 pack, then verify the migrated pack
+against the embedded one. Check the correct namespace and a same-local-name
+negative control as well as the pinned 10-Ks and their failure controls.
 Run the [non-annual replay](#quarterly-and-current-report-replay) against
 both the embedded and migrated packs.
 Use `cargo xtask publish-plan` for order. The taxonomy loader must be

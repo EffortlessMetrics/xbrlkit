@@ -6,6 +6,9 @@ Start with the [installed CLI and external Rust example](../README.md).
 The [publication record](release-campaign/publication-2026-12-14-alpha4.md)
 ties the registry archives and consumer checks to `45dee33` on Rust 1.100.1.
 The [package map](reference/repo-map.md) lists public imports and retired names.
+These results apply to an all-alpha.4 graph. A fresh or updated alpha.4
+application may select incompatible alpha.5 siblings. See the
+[lockfile and migration guidance](how-to/alpha5-migration.md).
 
 | Operation | What the release checks | Evidence at the release tag |
 | --- | --- | --- |
@@ -47,7 +50,7 @@ The release provides no public submission importer or filing verdict.
 [features]: https://github.com/EffortlessMetrics/xbrlkit/blob/v0.1.0-alpha.4/crates/taxonomy-loader/Cargo.toml
 [edgar]: https://github.com/EffortlessMetrics/xbrlkit/blob/v0.1.0-alpha.4/crates/edgar-identity/src/lib.rs
 
-## Unreleased 0.2.0-alpha.5 source
+## Unreleased 0.1.0-alpha.5 source
 
 - **Submission manifest.** `inspect-submission` and `load_from_submission`
   read SEC headers and document blocks and retain co-registrants. A count
@@ -82,7 +85,7 @@ The release provides no public submission importer or filing verdict.
   JSON is an internal report projection. It lacks the context and unit
   definitions needed for an OIM exchange document.
 
-## Filing limits in 0.2.0-alpha.5
+## Filing limits in 0.1.0-alpha.5
 
 The v77 operating-company profile checks required names against configured
 namespaces. The [profile migration](../crates/sec-profile-types/MIGRATION.md)

@@ -74,8 +74,8 @@ def main():
     info = subprocess.run(
         [*cli, "--version"], check=False, timeout=30, stdout=subprocess.PIPE
     )
-    if info.returncode != 0 or info.stdout.strip() != b"xbrlkit-cli 0.2.0-alpha.5":
-        raise SystemExit("Expected the 0.2.0-alpha.5 CLI")
+    if info.returncode != 0 or info.stdout.strip() != b"xbrlkit-cli 0.1.0-alpha.5":
+        raise SystemExit("Expected the 0.1.0-alpha.5 CLI")
     print("CLI SHA-256", hashlib.sha256(cli[0].read_bytes()).hexdigest())
     if options.profile_root:
         cli.extend(["--profile-root", options.profile_root.resolve(strict=True)])

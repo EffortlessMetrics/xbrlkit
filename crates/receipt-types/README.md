@@ -2,13 +2,13 @@
 
 Receipt types and sensor report projection for xbrlkit runs.
 
-## 0.2.0-alpha.5 dependency
+## 0.1.0-alpha.5 dependency
 
 Use this exact version when it is available in your registry.
 
 ```toml
 [dependencies]
-xbrlkit-receipts = "=0.2.0-alpha.5"
+xbrlkit-receipts = "=0.1.0-alpha.5"
 ```
 
 ## Published alpha.4 dependency

@@ -10,13 +10,13 @@ base URI expansion. Each nested escaped value that retains a relative
 link counts toward that budget. It does not bound total filing size,
 plain text, absolute links or all memory used by the parser.
 
-## 0.2.0-alpha.5 dependency
+## 0.1.0-alpha.5 dependency
 
 Use this exact version when it is available in your registry.
 
 ```toml
 [dependencies]
-xbrlkit-inline = "=0.2.0-alpha.5"
+xbrlkit-inline = "=0.1.0-alpha.5"
 ```
 
 ## Published alpha.4 dependency
